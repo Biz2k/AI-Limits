@@ -10,13 +10,15 @@ import tkinter as tk
 import agent_hub as H
 from i18n import T
 from ui_cards import _set
-from ui_theme import BG, BLUE, CARD, CARD_HI, FAINT, FG, FONT, FONT_D, FlatButton, GREEN, LINE, MUTED, RED, Tooltip, YELLOW
+from ui_theme import (BG, BLUE, CARD, CARD_HI, FAINT, FG, FONT, FONT_D, FlatButton, GREEN, LINE, MUTED, RED,
+                      ThinScrollbar, Tooltip, YELLOW, dark_title)
 
 STATE_VIEW = {  # состояние → (надпись, цвет)
     "starting": ("запуск", MUTED), "working": ("работает", BLUE), "permission": ("ждёт разрешения", YELLOW),
     "idle": ("ждёт сообщения", GREEN), "error": ("ошибка", RED), "suspended": ("приостановлена", FAINT),
     "closed": ("закрыта", FAINT)}
 REFRESH_MS = 150
+PERM_LINES, PERM_CHARS = 5, 360  # длинный запрос (скрипт) в полосе разрешения — обрезается; целиком — в ленте
 SHOW_CLOSED = 10  # сколько последних закрытых сессий показывать в списке
 
 
@@ -95,6 +97,7 @@ class SessionsMixin:
         w.geometry(self.s.get("sessions_geometry") or "980x620")
         w.minsize(640, 380)
         w.protocol("WM_DELETE_WINDOW", self.close_sessions)
+        dark_title(w)  # тёмный заголовок, как у основного окна (владелец)
         left = tk.Frame(w, bg=CARD, width=290)
         left.pack(side="left", fill="y")
         left.pack_propagate(False)
@@ -125,24 +128,26 @@ class SessionsMixin:
         # полосу разрешения и поле ввода из окна)
         self._sess_text = tk.Text(body, height=8, bg=CARD, fg=FG, insertbackground=FG, relief="flat", wrap="word",
                                   font=(FONT, 10), padx=12, pady=10, highlightthickness=0, state="disabled")
-        sb = tk.Scrollbar(body, command=self._sess_text.yview)
+        self._sess_text.pack(fill="both", expand=True)
+        sb = ThinScrollbar(body, self._sess_text, x=-3, bg=CARD)  # тонкая полоса в стиле программы (владелец)
         self._sess_text.configure(yscrollcommand=sb.set)
-        sb.pack(side="right", fill="y")
-        self._sess_text.pack(side="left", fill="both", expand=True)
         for tag, color, font in (("who_user", BLUE, (FONT, 9, "bold")), ("who_agent", GREEN, (FONT, 9, "bold")),
                                  ("time", FAINT, (FONT, 8)), ("thought", FAINT, (FONT, 9, "italic")),
                                  ("tool", MUTED, (FONT, 9)), ("perm", YELLOW, (FONT, 9, "bold")),
                                  ("error", RED, (FONT, 10)), ("note", FAINT, (FONT, 9, "italic")),
                                  ("agent", FG, (FONT, 10)), ("user", FG, (FONT, 10))):
             self._sess_text.tag_configure(tag, foreground=color, font=font)
-        self._sess_perm = tk.Frame(right, bg=CARD_HI)
-        self._sess_perm_lb = tk.Label(self._sess_perm, text="", bg=CARD_HI, fg=YELLOW, font=(FONT, 10), anchor="w",
-                                      justify="left", wraplength=520, padx=12, pady=8)
-        self._sess_perm_lb.pack(side="left", fill="x", expand=True)
-        FlatButton(self._sess_perm, T("Отклонить"), lambda: self._sess_do_answer(False), fg=RED).pack(
-            side="right", padx=(4, 10), pady=6)
-        FlatButton(self._sess_perm, T("Разрешить"), lambda: self._sess_do_answer(True), fg=GREEN).pack(
-            side="right", pady=6)
+        # полоса запроса разрешения: текст слева, кнопки «Разрешить» и «Отклонить» столбиком справа (как «Отправить»)
+        self._sess_perm = tk.Frame(right, bg=BG)
+        btns = tk.Frame(self._sess_perm, bg=BG)
+        btns.pack(side="right", anchor="n")
+        self._sess_allow_btn = FlatButton(btns, T("Разрешить"), lambda: self._sess_do_answer(True), fg=GREEN)
+        self._sess_allow_btn.pack(fill="x")
+        self._sess_reject_btn = FlatButton(btns, T("Отклонить"), lambda: self._sess_do_answer(False), fg=RED)
+        self._sess_reject_btn.pack(fill="x", pady=(6, 0))
+        self._sess_perm_lb = tk.Label(self._sess_perm, text="", bg=CARD, fg=YELLOW, font=(FONT, 10), anchor="nw",
+                                      justify="left", wraplength=560, padx=12, pady=8)
+        self._sess_perm_lb.pack(side="left", fill="both", expand=True, padx=(0, 8))
         inp = tk.Frame(right, bg=BG)
         inp.pack(fill="x", side="bottom", padx=16, pady=(0, 14))
         self._sess_inp_row = inp
@@ -281,7 +286,7 @@ class SessionsMixin:
         _vis_btn(self._sess_close_btn, s.state != "closed")
         if snap.get("pending_permission"):
             p = snap["pending_permission"]
-            _set(self._sess_perm_lb, text=T("Агент просит разрешения: {what}", what=p["title"]))
+            _set(self._sess_perm_lb, text=T("Агент просит разрешения: {what}", what=short_request(p["title"])))
             if not self._sess_perm.winfo_ismapped():
                 self._sess_perm.pack(fill="x", padx=16, pady=(0, 8), before=self._sess_inp_row)
         else:
@@ -374,6 +379,15 @@ class SessionsMixin:
 
     def _sess_do_close(self):
         self._sess_run(lambda s: s.close("владелец"), T("Сессия закрыта"))
+
+
+def short_request(text):
+    """Запрос разрешения для полосы: не больше PERM_LINES строк и PERM_CHARS знаков (целиком — в ленте)."""
+    lines = (text or "").strip().splitlines()
+    out = "\n".join(lines[:PERM_LINES])
+    if len(out) > PERM_CHARS:
+        out = out[:PERM_CHARS].rstrip()
+    return out + ("\n…" if len(lines) > PERM_LINES or len(out) < len("\n".join(lines)) else "")
 
 
 def _vis_btn(btn, show):

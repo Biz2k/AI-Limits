@@ -603,7 +603,7 @@ def main():
                 if "Карточки в две колонки" in texts(w))
     item.winfo_children()[-1].event_generate("<Button-1>")              # галочка в меню — как щелчком
     yield wait(0.5)
-    right = app.refresh_btn.winfo_rootx() + app.refresh_btn.winfo_width()
+    right = app.menu_btn.winfo_rootx() + app.menu_btn.winfo_width()       # ⚙ — крайняя справа (1.6.3)
     assert app.menu_win and abs(app.menu_win.winfo_rootx() + app.menu_win.winfo_width() - right) < 4,         "меню не переехало за кнопкой ⚙"
     # галочка «MCP-сервер» (1.6.3): сервер по ссылке внутри окна; «Скопировать промт» — текст со ссылкой и ключом
     import json as _json
@@ -689,6 +689,8 @@ def main():
     card = app.cards["a@example.com"]
     assert [m.cget("text") for m in card.sess_marks] == ["1"], "нет значка сессии на плитке"
     assert app.sessions_btn.cget("text") == "Сессии · 1", app.sessions_btn.cget("text")
+    # шапка (владелец 28.11.2026): слева направо «Сессии», «Обновить», ⚙
+    assert app.sessions_btn.winfo_rootx() < app.refresh_btn.winfo_rootx() < app.menu_btn.winfo_rootx()
     assert not app.cards["b@example.com"].sess_marks                     # у другого аккаунта значков нет
     yield wait(0.3)                                                    # значок показан на экране
     sess_errors = []
@@ -702,6 +704,16 @@ def main():
     lent = app._sess_text.get("1.0", "end")
     assert "Сделай отчёт" in lent and "Remove-Item x" in lent and "Claude Code" in lent, lent
     assert app._sess_perm.winfo_ismapped() and "Remove-Item x" in app._sess_perm_lb.cget("text")
+    # «Разрешить» и «Отклонить» — кнопки столбиком справа, как «Отправить»; прокрутка ленты — тонкая, своя
+    ab, rb = app._sess_allow_btn, app._sess_reject_btn
+    assert ab.winfo_rootx() == rb.winfo_rootx() and ab.winfo_rooty() < rb.winfo_rooty()
+    assert ab.winfo_rootx() > app._sess_perm_lb.winfo_rootx() and ab.cget("bg") != app._sess_perm.cget("bg")
+    assert not [w for w in walk_all(win) if isinstance(w, tk.Scrollbar)], "системная полоса прокрутки"
+    assert any(type(w).__name__ == "ThinScrollbar" for w in walk_all(win))
+    import ui_sessions
+    long_cmd = "\n".join(f"line {i}" for i in range(20))
+    short = ui_sessions.short_request(long_cmd)
+    assert short.count("\n") == ui_sessions.PERM_LINES and short.endswith("…"), short
     assert "Alpha · 1" in app._sess_rows[sid]["name"].cget("text") and "ждёт разрешения" in app._sess_rows[sid]["st"].cget("text")
     allow_btn = next(w for w in walk_all(app._sess_perm) if isinstance(w, tk.Label) and w.cget("text") == "Разрешить")
     allow_btn.event_generate("<Button-1>")

@@ -99,13 +99,14 @@ class App(PopupsMixin, TrayMixin, HistoryMixin, LayoutMixin, AccountsMixin, Sess
         hdr = tk.Frame(root, bg=BG)
         hdr.pack(fill="x", padx=20, pady=(18, 6))
         tk.Label(hdr, text="AI Limits", bg=BG, fg=FG, font=(FONT_D, 18, "bold")).pack(side="left")
-        # справа налево: Обновить, ⚙, [↑ версия]  → на экране: [↑ версия], ⚙, Обновить
-        self.refresh_btn = FlatButton(hdr, T("⟳  Обновить"), self.refresh)
-        self.refresh_btn.pack(side="right")
+        # справа налево: ⚙, Обновить, Сессии, [↑ версия] → на экране: [↑ версия], Сессии, Обновить, ⚙
+        # (1.6.3, владелец: ⚙ и «Обновить» поменять местами — ⚙ теперь крайняя справа)
         self.menu_btn = FlatButton(hdr, "⚙", self.open_menu)
-        self.menu_btn.pack(side="right", padx=(0, 6))
+        self.menu_btn.pack(side="right")
         self.menu_tip = Tooltip(self.menu_btn, T("Настройки"))
-        # «Сессии» — окно сессий агентов (1.6.3): слева от ⚙; число — открытые сессии
+        self.refresh_btn = FlatButton(hdr, T("⟳  Обновить"), self.refresh)
+        self.refresh_btn.pack(side="right", padx=(0, 6))
+        # «Сессии» — окно сессий агентов (1.6.3): слева от «Обновить»; число — открытые сессии
         self.sessions_btn = FlatButton(hdr, T("Сессии"), self.open_sessions)
         self.sessions_btn.pack(side="right", padx=(0, 6))
         Tooltip(self.sessions_btn, lambda: T("Сессии агентов, запущенные моделями через MCP-сервер"))

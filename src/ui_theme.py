@@ -84,6 +84,20 @@ def fade_in(win, ms=FADE_IN_MS, alpha=1.0):
     win.after(0, tick, 1)
 
 
+def dark_title(win):
+    """Тёмная полоса заголовка окна Windows 11 (как у основного окна): DWMWA_USE_IMMERSIVE_DARK_MODE."""
+    if os.name != "nt":
+        return
+    try:
+        import ctypes
+        win.update_idletasks()
+        hwnd = ctypes.windll.user32.GetParent(win.winfo_id())
+        v = ctypes.c_int(1)
+        ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, 20, ctypes.byref(v), ctypes.sizeof(v))
+    except Exception:
+        pass
+
+
 def _topmost_noactivate(win):
     """Окно — поверх всех, не делая его активным: `attributes("-topmost")` в Windows активирует окно, и меню ⚙
     (теряет фокус — закрывается) уходило бы. Так же поднимается само меню (_menu_raise)."""

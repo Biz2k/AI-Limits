@@ -463,7 +463,7 @@ class PopupsMixin:
                 max_first = max(0.0, 1.0 - vis_h / req_h)
                 if first > max_first:
                     cv.yview_moveto(max_first)
-        right = self.refresh_btn.winfo_rootx() + self.refresh_btn.winfo_width()
+        right = self.menu_btn.winfo_rootx() + self.menu_btn.winfo_width()  # ⚙ — крайняя справа (1.6.3)
         x = max(left + 8, min(bx, right - (req_w + 2)))
         geo = f"{req_w + 2}x{vis_h + 2}+{x}+{y}"
         if getattr(p, "_geo", None) != geo:
@@ -739,7 +739,7 @@ class PopupsMixin:
         w, h = p.winfo_reqwidth(), p.winfo_reqheight()
         anchor = self.update_btn if self.update_btn.winfo_manager() else self.menu_btn
         ax, ay = anchor.winfo_rootx(), anchor.winfo_rooty() + anchor.winfo_height() + 4
-        right = self.refresh_btn.winfo_rootx() + self.refresh_btn.winfo_width()
+        right = self.menu_btn.winfo_rootx() + self.menu_btn.winfo_width()  # ⚙ — крайняя справа (1.6.3)
         left, top, work_right, bottom = self._work_area(ax, ay)
         x = max(left + 8, min(ax, min(right, work_right) - w))
         y = ay if ay + h <= bottom - 8 else max(top + 8, bottom - h - 8)

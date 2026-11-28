@@ -434,7 +434,15 @@ def test_mcp_http():
     except (urllib.error.URLError, ConnectionError):
         stopped = True
     check(stopped, "stop() — сервер больше не отвечает")
+    i18n.set_lang("en")  # промт — на языке программы (владелец просил проверить)
+    en = M.prompt("http://127.0.0.1:1/mcp?key=k")
+    i18n.set_lang("uk")
+    uk = M.prompt("http://127.0.0.1:1/mcp?key=k")
+    i18n.set_lang("ru")
+    check(en.startswith("Connect the MCP server") and uk.startswith("Підключи собі") and "http://127.0.0.1:1/mcp?key=k" in en + uk,
+          "промт — на английском и украинском, если такой язык выбран")
     text = M.prompt("http://127.0.0.1:1/mcp?key=k")
+    check(text.startswith("Подключи себе"), "промт — на русском, если выбран русский")
     check("http://127.0.0.1:1/mcp?key=k" in text and "--scope user" in text and "codex mcp add" in text
           and "agy mcp add" in text, "промт: ссылка и команды трёх программ")
 
