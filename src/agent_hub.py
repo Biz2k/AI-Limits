@@ -456,6 +456,23 @@ class AcpSession:
         self.info.update(pid=None, ended=time.strftime("%Y-%m-%d %H:%M:%S"))
         self._set_state("suspended" if suspend else "closed")
 
+    def rename(self, title):
+        """Название сессии от владельца (окно сессий): заголовки agy его больше не меняют."""
+        title = " ".join((title or "").split())[:80]
+        if not title:
+            raise S.SessionError("пустое название")
+        with self.lock:
+            self.info.update(title=title, title_set=True)
+        self._save()
+        self._changed()
+
+    def resume(self, who):
+        """Снова запустить приостановленную или закрытую сессию (session/load — агент помнит разговор)."""
+        if self.proc and self.proc.poll() is None and self.state not in ("suspended", "closed"):
+            raise S.SessionError("сессия уже работает")
+        self.start(resume=True)
+        self._event("note", "сессия возобновлена", who=who)
+
     def close(self, who):
         self._seal()
         self._event("note", "сессия закрыта", who=who)

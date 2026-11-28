@@ -329,6 +329,20 @@ def test_hub():
     check(hub2.number(again) == 1 and hub2.by_account("a@example.com") == [again], "номер сессии у аккаунта")
     again.close("Orch")
     check(again.state == "closed" and hub2.number(again) == 0 and not os.path.exists(tok), "закрытие")
+    again.rename("  Новое   название ")
+    with open(os.path.join(S.session_dir(again.id), "session.json"), encoding="utf-8") as f:
+        saved_title = json.load(f)["title"]
+    check(again.info["title"] == "Новое название" and again.info["title_set"] and saved_title == "Новое название",
+          "переименование владельцем: сохраняется в session.json")
+    again.resume("владелец")
+    check(again.state == "idle" and acp_reports("session/load")[-1]["session"] == "fake-acp-1"
+          and again.events[-1]["text"] == "сессия возобновлена", "«Возобновить»: закрытая сессия снова работает (session/load)")
+    try:
+        again.resume("владелец")
+        check(False, "повторное «Возобновить» работающей сессии")
+    except S.SessionError:
+        check(True, "повторное «Возобновить» работающей сессии — отказ")
+    again.close("Orch")
     check(H.rule_allows(["command(dotnet *)"], {"kind": "execute", "rawInput": {"CommandLine": "dotnet build"}})
           and not H.rule_allows(["command(git)"], {"kind": "execute", "rawInput": {"CommandLine": "gitx"}})
           and H.rule_allows(["mcp(siemens-toolkit/*)"], {"name": "siemens-toolkit__tia_read"})

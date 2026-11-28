@@ -61,6 +61,10 @@ def local_time(iso):
 
 # ---------------------------------------------------------------- виджеты
 FADE_IN_MS = 250  # плавное появление всплывающих окон — как у предупреждения о пороге
+# Принцип для всех подсказок (владелец 29.11.2026): как мини-окно у иконки трея — появляется, если мышь задержалась
+# на элементе TOOLTIP_DELAY_MS, и плавно проявляется (fade_in). Все всплывающие окна (меню, подтверждения) —
+# тоже с плавным появлением.
+TOOLTIP_DELAY_MS = 1000
 
 
 def fade_in(win, ms=FADE_IN_MS, alpha=1.0):
@@ -97,13 +101,14 @@ def _select_all(w):
 
 def popup_menu(w, x, y, items):
     """Своё тёмное меню у точки (x, y) экрана — как меню иконки трея: рамка цвета линий, отступы, пункты-надписи.
-    items — (надпись, команда, доступен ли) или None (разделитель). Недоступный пункт — серый, на наведение и
+    items — (надпись, команда, доступен ли[, подсказка]) или None (разделитель). Недоступный пункт — серый, на наведение и
     щелчок не отвечает (владелец: в системном меню Windows серым он становился только при наведении).
     Закрывается выбором, Esc, щелчком мимо и уходом фокуса."""
     old = getattr(w, "_popup", None)
     if old is not None and old.winfo_exists():
         old.destroy()
     p = tk.Toplevel(w)
+    fade_in(p)
     p.overrideredirect(True)
     p.configure(bg=LINE)
     w._popup = p
@@ -123,7 +128,7 @@ def popup_menu(w, x, y, items):
         if it is None:
             tk.Frame(box, bg=LINE, height=1).pack(fill="x", pady=5, padx=4)
             continue
-        label, cmd, enabled = it
+        label, cmd, enabled = it[:3]
         lb = tk.Label(box, text=label, bg=CARD, fg=FG if enabled else FAINT, font=(FONT, 10), anchor="w", padx=14,
                       pady=5, cursor="hand2" if enabled else "arrow")
         lb.pack(fill="x")
@@ -132,6 +137,8 @@ def popup_menu(w, x, y, items):
             lb.bind("<Enter>", lambda e, lb=lb: lb.config(bg=CARD_HI))
             lb.bind("<Leave>", lambda e, lb=lb: lb.config(bg=CARD))
             lb.bind("<ButtonRelease-1>", lambda e, c=cmd: (close(), c()))
+        if len(it) > 3 and it[3]:
+            lb.tip = Tooltip(lb, it[3])
     p.update_idletasks()
     pw, ph = p.winfo_reqwidth(), p.winfo_reqheight()
     sw, sh = p.winfo_screenwidth(), p.winfo_screenheight()
@@ -237,9 +244,23 @@ class Tooltip:
     WRAP = 300
 
     def __init__(self, w, text):
-        self.w, self.text, self.tip = w, text, None
-        w.bind("<Enter>", self.show, add="+")
+        self.w, self.text, self.tip, self.job = w, text, None, None
+        w.bind("<Enter>", self.enter, add="+")
         w.bind("<Leave>", self.hide, add="+")
+        w.bind("<ButtonPress>", self.hide, add="+")
+
+    def enter(self, _):
+        """Подсказка — через TOOLTIP_DELAY_MS, если мышь всё ещё на элементе (как мини-окно у трея)."""
+        self.hide(None)
+        self.job = self.w.after(TOOLTIP_DELAY_MS, self._due)
+
+    def _due(self):
+        self.job = None
+        try:
+            if self.w.winfo_exists() and self.w.winfo_ismapped():
+                self.show(None)
+        except tk.TclError:
+            pass
 
     def show(self, _):
         text = self.text() if callable(self.text) else self.text
@@ -248,6 +269,7 @@ class Tooltip:
         self.hide(None)
         x, y = self.w.winfo_rootx() + 10, self.w.winfo_rooty() + self.w.winfo_height() + 4
         self.tip = tk.Toplevel(self.w)
+        fade_in(self.tip)
         self.tip.wm_overrideredirect(True)
         tk.Label(self.tip, text=text, bg="#2a2f3a", fg=FG, font=(FONT, 9), justify="left",
                  wraplength=self.WRAP, padx=8, pady=4).pack()
@@ -258,6 +280,12 @@ class Tooltip:
         _topmost_noactivate(self.tip)
 
     def hide(self, _):
+        job, self.job = self.job, None
+        if job:
+            try:
+                self.w.after_cancel(job)
+            except tk.TclError:
+                pass
         if self.tip:
             self.tip.destroy()
             self.tip = None

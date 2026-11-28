@@ -631,9 +631,15 @@ def main():
         assert copy_btn.winfo_ismapped() and copy_btn.master is mcp_item("MCP-сервер")   # в строке чекбокса
         assert copy_btn.winfo_rootx() > mcp_item("MCP-сервер").winfo_children()[1].winfo_rootx()  # справа
         copy_btn.event_generate("<Enter>")
-        yield wait(0.2)
+        yield wait(0.5)
+        assert copy_btn.tip.tip is None, "подсказка появилась раньше секунды"
+        yield wait(0.6)
         tip = copy_btn.tip.tip
         assert tip and "строку сообщения" in texts(tip)[0], "нет подсказки у «Скопировать промт»"
+        alpha = float(tip.attributes("-alpha"))
+        assert alpha < 1.0, f"подсказка не проявляется плавно (alpha {alpha})"
+        yield wait(0.4)
+        assert float(tip.attributes("-alpha")) > alpha, "подсказка не проявилась"
         copy_btn.event_generate("<Leave>")
         copy_btn.event_generate("<Button-1>")
         yield wait(0.5)
@@ -648,7 +654,7 @@ def main():
         yield wait(0.5)
         pen = next(w for w in walk_all(app.menu_win) if isinstance(w, tk.Label) and w.cget("text") == "✎")
         pen.event_generate("<Enter>")
-        yield wait(0.2)
+        yield wait(1.3)
         tips = [w for w in walk_all(pen) if isinstance(w, tk.Toplevel)]
         assert tips and "Переименовать" in texts(tips[0])[0], "нет подсказки у ✎"
         pen.event_generate("<Leave>")
@@ -769,6 +775,41 @@ def main():
     yield wait(2, lambda: ("send", "Поправь вывод", "владелец") in calls and "Поправь вывод" in app._sess_text.get("1.0", "end"),
                "сообщение владельца не отправилось")
     assert app._sess_input.get("1.0", "end").strip() == ""
+    # меню правой кнопки у сессии в списке (владелец 29.11.2026)
+    assert "<Button-3>" in app._sess_rows[sid]["title"].bind()
+    pm = app._sess_menu(sid, 200, 200)
+    items = {w.cget("text"): w for w in walk_all(pm) if isinstance(w, tk.Label) and w.cget("text")}
+    assert list(items) == ["Прервать сессию", "Закрыть сессию", "Возобновить", "Разрешить", "Отклонить",
+                           "Переименовать", "Рабочая папка", "Скопировать ID"], list(items)
+    on = {k for k, w in items.items() if w.bind("<ButtonRelease-1>")}
+    want = {"Прервать сессию", "Закрыть сессию", "Переименовать", "Скопировать ID"}  # сессия работает, разрешения нет
+    if os.path.isdir("D:\\Work"):
+        want.add("Рабочая папка")
+    assert on == want, on
+    assert all(getattr(w, "tip", None) for w in items.values()), "у пунктов нет подсказок"
+    assert float(pm.attributes("-alpha")) < 1.0, "меню не проявляется плавно"
+    # наведение — прямо через подсказку: меню держит захват мыши, и Tk сразу шлёт <Leave> (мыши над пунктом нет)
+    items["Скопировать ID"].tip.enter(None)
+    yield wait(0.5)
+    assert items["Скопировать ID"].tip.tip is None
+    yield wait(0.8)
+    assert pm.winfo_exists(), "меню закрылось само"
+    assert items["Скопировать ID"].tip.tip and "оркестратор" in texts(items["Скопировать ID"].tip.tip)[0]
+    items["Скопировать ID"].event_generate("<ButtonRelease-1>")
+    yield wait(0.2)
+    assert not pm.winfo_exists() and root.clipboard_get() == sid, "ID не скопирован"
+    ent = app._sess_rename(sid)
+    assert ent.get() == "Проверка окна"
+    ent.delete(0, "end")
+    ent.insert(0, "Отчёт по сборке")
+    ent._done(True)
+    yield wait(0.4)
+    assert sess.info["title"] == "Отчёт по сборке" and app._sess_rows[sid]["title"].cget("text") == "Отчёт по сборке"
+    assert app._sess_rows[sid]["title"].winfo_ismapped() and not ent.winfo_exists()
+    ent = app._sess_rename(sid)
+    ent.insert(0, "лишнее")
+    ent._done(False)                                                     # Esc — без изменений
+    assert sess.info["title"] == "Отчёт по сборке"
     app.close_sessions()
     assert app.sessions_win is None and not win.winfo_exists()
     # «mcp» слева от Google-аккаунта в «Управлении аккаунтами» — исключить из MCP и вернуть (владелец)

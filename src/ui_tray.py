@@ -254,6 +254,7 @@ class TrayMixin:
         self.close_tray_menu()
         self.hide_popup()
         p = tk.Toplevel(self.root)
+        fade_in(p)
         p.overrideredirect(True)
         p.attributes("-topmost", True)
         p.configure(bg=LINE)

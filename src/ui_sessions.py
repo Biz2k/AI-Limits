@@ -4,6 +4,7 @@
 оркестратором — кто первый), прерывает ход и закрывает сессию. Открывается кнопкой «Сессии» в шапке, пунктом
 меню трея и значками с номерами сессий на плитках аккаунтов (открывает сразу нужную сессию).
 """
+import os
 import threading
 import tkinter as tk
 
@@ -11,7 +12,7 @@ import agent_hub as H
 from i18n import T
 from ui_cards import _set
 from ui_theme import (BG, BLUE, CARD, CARD_HI, FAINT, FG, FONT, FONT_D, FlatButton, GREEN, LINE, MUTED, RED,
-                      ThinScrollbar, Tooltip, YELLOW, dark_title, edit_support)
+                      ThinScrollbar, Tooltip, YELLOW, dark_title, edit_support, popup_menu)
 
 STATE_VIEW = {  # состояние → (надпись, цвет)
     "starting": ("запуск", MUTED), "working": ("работает", BLUE), "permission": ("ждёт разрешения", YELLOW),
@@ -235,6 +236,7 @@ class SessionsMixin:
         parts = (row, box, top, name, st, title, owner)
         for wdg in parts:
             wdg.bind("<Button-1>", lambda e, i=s.id: self._sess_select(i))
+            wdg.bind("<Button-3>", lambda e, i=s.id: self._sess_menu(i, e.x_root, e.y_root))
         return {"row": row, "strip": strip, "parts": parts, "name": name, "st": st, "title": title, "owner": owner}
 
     def _sess_row_update(self, s):
@@ -253,6 +255,81 @@ class SessionsMixin:
         title = s.info.get("title") or T("без названия")
         _set(r["title"], text=title if len(title) <= 40 else title[:39] + "…")
         _set(r["owner"], text=T("запустил: {who}", who=s.info.get("owner") or "—") + "  ·  " + (s.info.get("started") or "")[5:16])
+
+    def _sess_menu(self, sid, x, y):
+        """Меню правой кнопки у сессии в списке (владелец 29.11.2026). Пункты, которые сейчас не к месту, — серые."""
+        self._sess_select(sid)
+        s = self._sess_current()
+        if not s:
+            return None
+        st, cwd = s.state, s.spec.get("cwd") or ""
+        items = [(T("Прервать сессию"), self._sess_do_cancel, st in ("working", "permission"),
+                  lambda: T("Остановить текущий ход агента")),
+                 (T("Закрыть сессию"), self._sess_do_close, st != "closed",
+                  lambda: T("Остановить агента; позже сессию можно продолжить сообщением")),
+                 (T("Возобновить"), self._sess_do_resume, st in ("suspended", "closed"),
+                  lambda: T("Снова запустить агента в этой сессии — он помнит прежний разговор")),
+                 None,
+                 (T("Разрешить"), lambda: self._sess_do_answer(True), st == "permission",
+                  lambda: T("Разрешить действие, о котором просит агент")),
+                 (T("Отклонить"), lambda: self._sess_do_answer(False), st == "permission",
+                  lambda: T("Отклонить действие, о котором просит агент")),
+                 None,
+                 (T("Переименовать"), lambda: self._sess_rename(sid), True, lambda: T("Изменить название сессии")),
+                 (T("Рабочая папка"), lambda: self._sess_open_folder(cwd), bool(cwd) and os.path.isdir(cwd),
+                  lambda: T("Открыть в Проводнике папку, в которой работает агент")),
+                 (T("Скопировать ID"), lambda: self._sess_copy_id(sid), True,
+                  lambda: T("Скопировать ID сессии — по нему оркестратор продолжает работу в ней"))]
+        return popup_menu(self._sess_list, x, y, items)
+
+    def _sess_rename(self, sid):
+        """Название сессии — полем ввода прямо в строке списка: Enter или щелчок мимо — сохранить, Esc — отмена."""
+        r = self._sess_rows.get(sid)
+        s = H.HUB.get(sid) if r else None
+        if not s or getattr(r["title"], "_rename_ent", None):
+            return
+        lb = r["title"]
+        ent = tk.Entry(lb.master, bg=CARD_HI, fg=FG, insertbackground=FG, relief="flat", font=(FONT, 9),
+                       highlightthickness=1, highlightbackground=LINE, highlightcolor=BLUE)
+        ent.insert(0, s.info.get("title") or "")
+        ent.select_range(0, "end")
+        lb.pack_forget()
+        ent.pack(fill="x", before=r["owner"])
+        lb._rename_ent = ent
+        edit_support(ent)
+
+        def done(save):
+            if not ent.winfo_exists():
+                return
+            text = ent.get()
+            ent.destroy()
+            lb._rename_ent = None
+            lb.pack(fill="x", before=r["owner"])
+            if save and text.strip() and text.strip() != (s.info.get("title") or ""):
+                try:
+                    s.rename(text)
+                except Exception as e:
+                    _set(self._sess_status, text=str(e), fg=RED)
+            self._sess_list_render()
+            self._sess_view_render()
+        ent.bind("<Return>", lambda e: (done(True), "break")[1])
+        ent.bind("<Escape>", lambda e: (done(False), "break")[1])
+        ent.bind("<FocusOut>", lambda e: done(True))
+        ent._done = done  # для проверок
+        ent.focus_set()
+        return ent
+
+    def _sess_open_folder(self, cwd):
+        try:
+            os.startfile(cwd)
+        except OSError as e:
+            _set(self._sess_status, text=str(e), fg=RED)
+
+    def _sess_copy_id(self, sid):
+        w = self.sessions_win or self.root
+        w.clipboard_clear()
+        w.clipboard_append(sid)
+        _set(self._sess_status, text=T("ID сессии скопирован: {id}", id=sid), fg=FAINT)
 
     def _sess_select(self, sid):
         self._sess_sel = sid
@@ -428,6 +505,9 @@ class SessionsMixin:
 
     def _sess_do_close(self):
         self._sess_run(lambda s: s.close("владелец"), T("Сессия закрыта"))
+
+    def _sess_do_resume(self):
+        self._sess_run(lambda s: s.resume("владелец"), T("Сессия возобновлена"))
 
 
 def short_request(text):
