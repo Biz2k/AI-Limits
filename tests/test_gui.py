@@ -603,9 +603,9 @@ def main():
                 if "Карточки в две колонки" in texts(w))
     item.winfo_children()[-1].event_generate("<Button-1>")              # галочка в меню — как щелчком
     yield wait(0.5)
-    right = app.menu_btn.winfo_rootx() + app.menu_btn.winfo_width()       # ⚙ — крайняя справа (1.6.3)
+    right = app.menu_btn.winfo_rootx() + app.menu_btn.winfo_width()       # ⚙ — крайняя справа (1.7.0)
     assert app.menu_win and abs(app.menu_win.winfo_rootx() + app.menu_win.winfo_width() - right) < 4,         "меню не переехало за кнопкой ⚙"
-    # галочка «MCP-сервер» (1.6.3): сервер по ссылке внутри окна; «Скопировать промт» — текст со ссылкой и ключом
+    # галочка «MCP-сервер» (1.7.0): сервер по ссылке внутри окна; «Скопировать промт» — текст со ссылкой и ключом
     import json as _json
     import socket as _socket
     import urllib.request as _ur
@@ -644,7 +644,7 @@ def main():
         assert app.s.get("mcp_server") is False and "остановлен" in app.status.cget("text")
         yield wait(0.2)
         assert not app._menu["copy_prompt"].winfo_ismapped()               # выключили — кнопка исчезла
-        app._menu_toggle("manage", True)                                    # подсказки у кнопок аккаунтов (1.6.3)
+        app._menu_toggle("manage", True)                                    # подсказки у кнопок аккаунтов (1.7.0)
         yield wait(0.5)
         pen = next(w for w in walk_all(app.menu_win) if isinstance(w, tk.Label) and w.cget("text") == "✎")
         pen.event_generate("<Enter>")
@@ -656,7 +656,7 @@ def main():
         app.stop_mcp()
         app.status_sticky = 0  # сообщение о MCP — не мешать следующим шагам
         app.set_status_updated()
-    # окно «Сессии агентов» (1.6.3): значок на плитке, кнопка в шапке, лента, разрешение, сообщение владельца
+    # окно «Сессии агентов» (1.7.0): значок на плитке, кнопка в шапке, лента, разрешение, сообщение владельца
     import agent_hub
     hub = agent_hub.HUB
     sid = "20261128-120000-aaaa"
@@ -715,6 +715,28 @@ def main():
     short = ui_sessions.short_request(long_cmd)
     assert short.count("\n") == ui_sessions.PERM_LINES and short.endswith("…"), short
     assert "Alpha · 1" in app._sess_rows[sid]["name"].cget("text") and "ждёт разрешения" in app._sess_rows[sid]["st"].cget("text")
+    # копирование из ленты и вставка в поле — по коду клавиши (любая раскладка), контекстное меню (владелец)
+    app._sess_text.tag_add("sel", "1.0", "end-1c")
+    root.clipboard_clear()
+    app._sess_text._edit_key(types.SimpleNamespace(state=4, keycode=67))  # Ctrl + клавиша C
+    assert "Сделай отчёт" in root.clipboard_get(), "Ctrl+C из ленты не скопировал"
+    root.clipboard_clear()
+    root.clipboard_append("вставка из буфера")
+    app._sess_input._edit_key(types.SimpleNamespace(state=4, keycode=86))  # Ctrl + клавиша V
+    assert app._sess_input.get("1.0", "end").strip() == "вставка из буфера", "Ctrl+V в поле ввода не вставил"
+    app._sess_input.delete("1.0", "end")
+    labels = [app._sess_input._edit_menu.entrycget(i, "label") for i in range(app._sess_input._edit_menu.index("end") + 1)
+              if app._sess_input._edit_menu.type(i) == "command"] if app._sess_input._edit_menu.index("end") is not None else []
+    assert "<Button-3>" in app._sess_input.bind() and "<Button-3>" in app._sess_text.bind(), "нет контекстного меню"
+    # итог команды в ленте: ✕ код N и вывод красным
+    sess.events.append({"t": "12:00:04", "kind": "tool", "text": "Get-Item nope", "status": "completed", "exit": 1,
+                        "output": "Get-Item : Cannot find path"})
+    hub._notify(sess)
+    yield wait(0.4)
+    lent = app._sess_text.get("1.0", "end")
+    assert "✕ код 1" in lent and "Cannot find path" in lent, lent
+    bad = app._sess_text.tag_ranges("out_bad")
+    assert bad and "Cannot find path" in app._sess_text.get(bad[0], bad[1])
     allow_btn = next(w for w in walk_all(app._sess_perm) if isinstance(w, tk.Label) and w.cget("text") == "Разрешить")
     allow_btn.event_generate("<Button-1>")
     yield wait(2, lambda: ("answer", True, "владелец") in calls and not app._sess_perm.winfo_ismapped(),
@@ -727,6 +749,18 @@ def main():
     assert app._sess_input.get("1.0", "end").strip() == ""
     app.close_sessions()
     assert app.sessions_win is None and not win.winfo_exists()
+    # «mcp» слева от Google-аккаунта в «Управлении аккаунтами» — исключить из MCP и вернуть (владелец)
+    app._show_menu(False)
+    app._menu_toggle("manage", True)
+    yield wait(0.5)
+    marks = [w for w in walk_all(app.menu_win) if getattr(w, "_mcp_key", None) == "a@example.com"]
+    assert len(marks) == 1 and marks[0].cget("text") == "mcp", "нет кнопки mcp у Google-аккаунта"
+    marks[0].event_generate("<Button-1>")
+    assert app.s.get("mcp_off") == ["a@example.com"] and "overstrike" in str(marks[0].cget("font"))
+    marks[0].event_generate("<Button-1>")
+    assert app.s.get("mcp_off") == [] and "overstrike" not in str(marks[0].cget("font"))
+    app._menu_toggle("manage", False)                                   # меню остаётся открытым — дальше его шаги
+    yield wait(0.4)
     del hub.sessions[sid]
     app.update_session_badges()
     assert not card.sess_marks and app.sessions_btn.cget("text") == "Сессии"

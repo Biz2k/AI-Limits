@@ -1,4 +1,4 @@
-"""Сессии агентов agy (Antigravity CLI) под сохранёнными Google-аккаунтами AI Limits (1.6.3) — без браузера,
+"""Сессии агентов agy (Antigravity CLI) под сохранёнными Google-аккаунтами AI Limits (1.7.0) — без браузера,
 параллельно, у каждой сессии свой набор навыков, MCP-серверов, плагинов и разрешений. Ими пользуется MCP-сервер
 (mcp_server.py, внутри окна AI Limits); из исходников — и вручную:
 
@@ -91,16 +91,17 @@ def load_accounts():
     """Google-аккаунты AI Limits: [{"email", "name", "refresh_token"}] (токен расшифрован; наружу не выводить)."""
     try:
         with open(os.path.join(storage.APPDIR, "gui.json"), encoding="utf-8") as f:
-            names = json.load(f).get("names", {})
+            gui = json.load(f)
     except Exception:
-        names = {}
+        gui = {}
+    names, mcp_off = gui.get("names", {}), {e.lower() for e in gui.get("mcp_off") or []}
     out = []
     for a in cloud.load_accounts():
         email = (a.get("email") or "").strip()
         if email:
             out.append({"email": email, "name": names.get(email.lower()) or email.split("@")[0],
                         "refresh_token": a.get("refresh_token") or "", "client_id": a.get("client_id"),
-                        "client_secret": a.get("client_secret")})
+                        "client_secret": a.get("client_secret"), "mcp": email.lower() not in mcp_off})
     return out
 
 
@@ -533,7 +534,7 @@ def open_session(a, kind):
             "profile": profile, "spec": spec,
             "agy_model": margs, "started": dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S"), "ended": None}
     _write_json(os.path.join(session_dir(sid), "session.json"), info)
-    # agy -p принимает только accept-edits | auto | plan; обычный режим — без ключа (1.6.3: «default» давал warning)
+    # agy -p принимает только accept-edits | auto | plan; обычный режим — без ключа (1.7.0: «default» давал warning)
     agy = margs + (["--mode", spec["mode"]] if spec.get("mode") and spec["mode"] != "default" else [])
     agy += ["--settings", json.dumps({"permissions": {"allow": spec["allow"]}}, ensure_ascii=False)]
     agy += ["--continue"] if a.session else []

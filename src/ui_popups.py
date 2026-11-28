@@ -332,7 +332,7 @@ class PopupsMixin:
             self.s["forecast_alerts"] = not self.s.get("forecast_alerts")
             self.persist()
 
-        def toggle_mcp():  # 1.6.3: MCP-сервер для моделей внутри окна (по ссылке)
+        def toggle_mcp():  # 1.7.0: MCP-сервер для моделей внутри окна (по ссылке)
             self.s["mcp_server"] = not self.s.get("mcp_server")
             self.persist()
             if self.s["mcp_server"]:
@@ -356,7 +356,7 @@ class PopupsMixin:
                 ("Карточки в две колонки", toggle_two_columns, True, lambda: self.s.get("two_columns")),
                 ("MCP-сервер", toggle_mcp, True, lambda: self.s.get("mcp_server"))):
             rows[text] = item(box, text, lambda fn=fn: (fn(), self._menu_sync()), enabled=enabled, check=check)
-        # «Скопировать промт» — в строке «MCP-сервер», справа, только когда сервер включён (1.6.3, владелец)
+        # «Скопировать промт» — в строке «MCP-сервер», справа, только когда сервер включён (1.7.0, владелец)
         copy_btn = tr(tk.Label(rows["MCP-сервер"], text=T("Скопировать промт"), bg=CARD, fg=BLUE, font=(FONT, 9),
                                cursor="hand2", padx=8, pady=2), "Скопировать промт")
         copy_btn.bind("<Button-1>", lambda e: (self.copy_mcp_prompt(), "break")[1])
@@ -463,7 +463,7 @@ class PopupsMixin:
                 max_first = max(0.0, 1.0 - vis_h / req_h)
                 if first > max_first:
                     cv.yview_moveto(max_first)
-        right = self.menu_btn.winfo_rootx() + self.menu_btn.winfo_width()  # ⚙ — крайняя справа (1.6.3)
+        right = self.menu_btn.winfo_rootx() + self.menu_btn.winfo_width()  # ⚙ — крайняя справа (1.7.0)
         x = max(left + 8, min(bx, right - (req_w + 2)))
         geo = f"{req_w + 2}x{vis_h + 2}+{x}+{y}"
         if getattr(p, "_geo", None) != geo:
@@ -739,7 +739,7 @@ class PopupsMixin:
         w, h = p.winfo_reqwidth(), p.winfo_reqheight()
         anchor = self.update_btn if self.update_btn.winfo_manager() else self.menu_btn
         ax, ay = anchor.winfo_rootx(), anchor.winfo_rooty() + anchor.winfo_height() + 4
-        right = self.menu_btn.winfo_rootx() + self.menu_btn.winfo_width()  # ⚙ — крайняя справа (1.6.3)
+        right = self.menu_btn.winfo_rootx() + self.menu_btn.winfo_width()  # ⚙ — крайняя справа (1.7.0)
         left, top, work_right, bottom = self._work_area(ax, ay)
         x = max(left + 8, min(ax, min(right, work_right) - w))
         y = ay if ay + h <= bottom - 8 else max(top + 8, bottom - h - 8)

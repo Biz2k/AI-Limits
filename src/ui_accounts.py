@@ -474,7 +474,10 @@ class AccountsMixin:
 
     def _account_row(self, box, kind, ident, name, email, stored, redraw=None, prof=None):
         row = tk.Frame(box, bg=CARD)
-        row.pack(fill="x", padx=(36, 2), pady=1)
+        mcp_toggle = kind == "google" and stored  # сессии агентов — только у сохранённых Google-аккаунтов
+        row.pack(fill="x", padx=(4 if mcp_toggle else 36, 2), pady=1)
+        if mcp_toggle:
+            self._mcp_toggle(row, email)
         text = tk.Frame(row, bg=CARD)
         text.pack(side="left", fill="x", expand=True)
         title = tk.Label(text, text=name or A.PRODUCT[kind], bg=CARD, fg=FG if name else MUTED, font=(FONT, 10), anchor="w")
@@ -489,13 +492,39 @@ class AccountsMixin:
             b.bind("<Leave>", lambda e: b.config(bg=CARD, fg=MUTED))
             b.bind("<Button-1>", lambda e: tip_cmd(b))
             return b
-        if stored:  # подсказки у всех кнопок (1.6.3, владелец)
+        if stored:  # подсказки у всех кнопок (1.7.0, владелец)
             Tooltip(button("✕", lambda b: self.remove_account(ident, b)), T("Удалить аккаунт из AI Limits"))
         Tooltip(button("✎", lambda b: self._rename_entry(title, ident, name or "", on_done=redraw or self.show_accounts)),
                 T("Переименовать"))
         if stored and (kind == "google" or prof):  # ↻ — войти заново, обновить токены (1.5.4)
             Tooltip(button("↻", lambda b: self.relogin(kind, ident, email, prof)),
                     T("Войти в аккаунт заново — обновить вход"))
+
+    def _mcp_toggle(self, row, email):
+        """Кнопка «mcp» слева от аккаунта (1.7.0, владелец): включена — аккаунт доступен оркестраторам через
+        MCP-сервер; выключена — MCP его не показывает и сессий на нём не открывает (gui.json → mcp_off)."""
+        b = tk.Label(row, text="mcp", bg=CARD, font=(FONT, 8), cursor="hand2", padx=3, pady=0, width=4)
+        b.pack(side="left", padx=(0, 4), anchor="n", pady=(3, 0))
+        key = email.lower()
+
+        def draw():
+            off = key in (self.s.get("mcp_off") or [])
+            b.config(fg=FAINT if off else BLUE, bg=CARD if off else CARD_HI,
+                     font=(FONT, 8, "overstrike") if off else (FONT, 8, "bold"))
+
+        def flip(_e=None):
+            off = set(self.s.get("mcp_off") or [])
+            off ^= {key}
+            self.s["mcp_off"] = sorted(off)
+            self.persist()
+            draw()
+        b.bind("<Button-1>", flip)
+        Tooltip(b, lambda: T("Исключён из MCP: оркестраторы не видят аккаунт и не открывают на нём сессии")
+                if key in (self.s.get("mcp_off") or []) else
+                T("Доступен оркестраторам через MCP-сервер — щёлкните, чтобы исключить"))
+        draw()
+        b._mcp_key = key
+        return b
 
     # ------------------------------------------------ переименование
     def _rename_entry(self, label, ident, current, on_done=None, font=None):

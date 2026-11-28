@@ -159,7 +159,7 @@ class CardView:
         self.badge = tk.Label(h, bg=CARD_HI, fg=accent, font=(FONT, 8, "bold"), padx=7, pady=1)
         self.badge.grid(row=0, column=2, padx=8)
         self.badge_tip = Tooltip(self.badge, "")
-        # значки сессий агентов (1.6.3): номера открытых сессий аккаунта, щелчок — окно с этой сессией
+        # значки сессий агентов (1.7.0): номера открытых сессий аккаунта, щелчок — окно с этой сессией
         self.sess_box = tk.Frame(h, bg=CARD)
         self.sess_box.grid(row=0, column=3, sticky="w")
         self.sess_box.grid_remove()  # пустая рамка места не занимает (иначе длинное имя подрезалось бы лишнего)
@@ -210,7 +210,7 @@ class CardView:
         if width <= 1:
             return
         pads = {self.arrow: 6, self.badge: 16, self.summary: 8, self.ide: 10}
-        if getattr(self, "sess_marks", None):  # значки сессий агентов (1.6.3)
+        if getattr(self, "sess_marks", None):  # значки сессий агентов (1.7.0)
             pads[self.sess_box] = 4
         room = width - sum(w.winfo_reqwidth() + pad for w, pad in pads.items() if getattr(w, "_on", True)) - 8
         font = tkfont.Font(font=self.title.cget("font"))

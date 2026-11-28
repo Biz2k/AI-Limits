@@ -90,7 +90,10 @@ def prompt(mid, sid, text, first):
         out = (ans.get("result") or {}).get("outcome") or {}
         ok = out.get("optionId") in ("allow", "always")
         report(method="permission_answer", outcome=out)
-        update(sid, sessionUpdate="tool_call_update", toolCallId="call_1", status="completed" if ok else "failed")
+        code = 1 if "FAILCODE" in cmd else 0
+        out = f"Created At: x\nCommand exited with code {code}.\n\nCommand output:\nline A\nline B of {cmd}\n"
+        update(sid, sessionUpdate="tool_call_update", toolCallId="call_1", status="completed" if ok else "failed",
+               **({"rawOutput": {"output": out, "exit_code": code}} if ok else {}))
         chunk(sid, "agent_message_chunk", "allowed" if ok else "denied")
     elif text == "SLOW":
         chunk(sid, "agent_message_chunk", "working")

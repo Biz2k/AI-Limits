@@ -1,4 +1,4 @@
-"""Сессии агентов agy по протоколу ACP (`agy acp`, 1.6.3): долгоживущие, их держит окно AI Limits.
+"""Сессии агентов agy по протоколу ACP (`agy acp`, 1.7.0): долгоживущие, их держит окно AI Limits.
 
 Сессией управляют оркестратор (MCP-сервер, mcp_server.py) и владелец (окно «Сессии агентов», ui_sessions.py).
 Дом, вход и набор сессии готовит agent_sessions.open_session. Опыты 28.11.2026 (agy 1.5.19):
@@ -27,6 +27,32 @@ STATES = ("starting", "working", "permission", "idle", "error", "suspended", "cl
 OPEN = ("starting", "working", "permission", "idle", "error")  # процесс есть
 EFFORT_ACP = {"low": "low", "medium": "medium", "high": "high", "xhigh": "xhigh", "max": "xhigh"}
 MAX_EVENTS = 2000
+OUT_LINES, OUT_CHARS = 6, 700  # сколько вывода команды держать в ленте (последние строки)
+
+
+def tool_result(u):
+    """(код завершения или None, последние строки вывода) из tool_call_update agy: rawOutput {output, exit_code}
+    или content[].content.text; из текста agy берётся часть после «Command output:»."""
+    raw = u.get("rawOutput") if isinstance(u.get("rawOutput"), dict) else {}
+    text = raw.get("output") if isinstance(raw.get("output"), str) else ""
+    if not text:
+        for c in u.get("content") or []:
+            inner = c.get("content") if isinstance(c, dict) else None
+            if isinstance(inner, dict) and isinstance(inner.get("text"), str):
+                text += inner["text"]
+    code = raw.get("exit_code")
+    if code is None and "Command exited with code " in text:
+        try:
+            code = int(text.split("Command exited with code ", 1)[1].split(".", 1)[0])
+        except ValueError:
+            code = None
+    if "Command output:" in text:
+        text = text.split("Command output:", 1)[1]
+    lines = [ln.rstrip() for ln in text.replace("\r\n", "\n").split("\n") if ln.strip()]
+    out = "\n".join(lines[-OUT_LINES:])
+    if len(out) > OUT_CHARS:
+        out = "…" + out[-OUT_CHARS:]
+    return code, out
 
 
 def _ns(**kw):
@@ -111,12 +137,20 @@ class AcpSession:
         return os.path.join(S.session_dir(self.id), name)
 
     def _read_events(self):
-        out = []
+        out, tools = [], {}
         try:
             with open(self._path("events.jsonl"), encoding="utf-8") as f:
                 for line in f:
-                    if line.strip():
-                        out.append(json.loads(line))
+                    if not line.strip():
+                        continue
+                    ev = json.loads(line)
+                    if ev.get("kind") == "tool_status":  # итог команды — к её строке, отдельно не показывается
+                        if ev.get("tool_id") in tools:
+                            tools[ev["tool_id"]].update({k: ev[k] for k in ("status", "exit", "output") if k in ev})
+                        continue
+                    if ev.get("kind") == "tool" and ev.get("tool_id"):
+                        tools[ev["tool_id"]] = ev
+                    out.append(ev)
         except (OSError, ValueError):
             pass
         return out[-MAX_EVENTS:]
@@ -235,11 +269,19 @@ class AcpSession:
             self._event("tool", u.get("title") or u.get("name") or "", tool_id=u.get("toolCallId"),
                         tool_kind=u.get("kind"), status=u.get("status"))
         elif kind == "tool_call_update" and u.get("status") in ("completed", "failed"):
+            code, output = tool_result(u)
+            rec = {"kind": "tool_status", "tool_id": u.get("toolCallId"), "status": u["status"], "exit": code,
+                   "output": output}
             with self.lock:
                 ev = next((e for e in reversed(self.events)
                            if e["kind"] == "tool" and e.get("tool_id") == u.get("toolCallId")), None)
                 if ev:
-                    ev["status"] = u["status"]
+                    ev.update(status=u["status"], exit=code, output=output)
+                try:  # сохранить итог — после перезапуска ✓/✕ и вывод на месте
+                    with open(self._path("events.jsonl"), "a", encoding="utf-8") as f:
+                        f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+                except OSError:
+                    pass
             self._changed()
         elif kind == "session_info_update" and u.get("title"):
             with self.lock:
@@ -437,8 +479,8 @@ class AcpSession:
             if self.pending:
                 snap["pending_permission"] = {"title": self.pending["title"], "kind": self.pending["tool"].get("kind")}
             if events:
-                snap["events"] = [{k: e[k] for k in ("t", "kind", "text", "who", "decision", "status") if k in e}
-                                  for e in self.events[-events:]]
+                snap["events"] = [{k: e[k] for k in ("t", "kind", "text", "who", "decision", "status", "exit", "output")
+                                   if k in e} for e in self.events[-events:]]
         return snap
 
 

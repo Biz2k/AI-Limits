@@ -2,8 +2,8 @@
 
 🌐 **🇬🇧 English** | [🇷🇺 Русский](README.ru.md) | [🇺🇦 Українська](README.ua.md)
 
-[![Version](https://img.shields.io/badge/version-v1.6.3-2f7de1.svg)](https://github.com/Biz2k/AI-Limits/releases/tag/v1.6.3)
-[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![Version](https://img.shields.io/badge/version-v1.7.0-2f7de1.svg)](https://github.com/Biz2k/AI-Limits/releases/tag/v1.7.0)
+[![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-blue.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Windows%2011-0078D6.svg)](https://github.com/Biz2k/AI-Limits)
 [![Python](https://img.shields.io/badge/Python-3.13-orange.svg)](https://www.python.org)
 [![Zero Dependencies](https://img.shields.io/badge/dependencies-0-10b981.svg)](src/limits_gui.pyw)
@@ -81,7 +81,7 @@ window.
 - Pop-up warning above the clock when a limit crosses the threshold you chose (70–95 %, or off). Pop-up forecast
   warnings are off by default (⚙ → Forecast warnings).
 
-**MCP server for AI agents** (new in 1.6.3, ⚙ → MCP server, off by default)
+**MCP server for AI agents** (new in 1.7.0, ⚙ → MCP server, off by default)
 - While AI Limits is running it serves the MCP server `ai-limits` at a local link
   (`http://127.0.0.1:47811/mcp?key=…`, this PC only, with an access key). AI Limits does not change the settings of
   other apps: the **Copy prompt** button next to ⚙ → MCP server puts a ready prompt with the link on the clipboard — paste it to
@@ -252,4 +252,4 @@ This is not an official mechanism. It may stop working after Antigravity update,
 
 ## 📄 License
 
-[MIT](LICENSE)
+[GNU AGPL-3.0](LICENSE) — from version 1.7.0. Versions up to 1.6.x were released under the MIT License.

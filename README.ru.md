@@ -2,8 +2,8 @@
 
 🌐 [🇬🇧 English](README.md) | **🇷🇺 Русский** | [🇺🇦 Українська](README.ua.md)
 
-[![Version](https://img.shields.io/badge/version-v1.6.3-2f7de1.svg)](https://github.com/Biz2k/AI-Limits/releases/tag/v1.6.3)
-[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![Version](https://img.shields.io/badge/version-v1.7.0-2f7de1.svg)](https://github.com/Biz2k/AI-Limits/releases/tag/v1.7.0)
+[![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-blue.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Windows%2011-0078D6.svg)](https://github.com/Biz2k/AI-Limits)
 [![Python](https://img.shields.io/badge/Python-3.13-orange.svg)](https://www.python.org)
 [![Zero Dependencies](https://img.shields.io/badge/dependencies-0-10b981.svg)](src/limits_gui.pyw)
@@ -83,7 +83,7 @@
 - Всплывающее предупреждение над часами, когда лимит пересекает выбранный порог (70–95 % или выключено).
   Всплывающие предупреждения по прогнозу по умолчанию выключены (⚙ → «Предупреждения по прогнозу»).
 
-**MCP-сервер для ИИ-агентов** (новое в 1.6.3, ⚙ → MCP-сервер, по умолчанию выключен)
+**MCP-сервер для ИИ-агентов** (новое в 1.7.0, ⚙ → MCP-сервер, по умолчанию выключен)
 - Пока AI Limits запущен, он держит MCP-сервер `ai-limits` по локальной ссылке
   (`http://127.0.0.1:47811/mcp?key=…`, только с этого ПК, с ключом доступа). Настройки других программ AI Limits
   не меняет: кнопка **«Скопировать промт»** рядом с ⚙ → MCP-сервер кладёт в буфер обмена готовый промт со ссылкой — вставьте
@@ -255,4 +255,4 @@ Antigravity, закрывает Antigravity, записывает токен в 
 
 ## 📄 Лицензия
 
-[MIT](LICENSE)
+[GNU AGPL-3.0](LICENSE) — с версии 1.7.0. Версии до 1.6.x выпускались под лицензией MIT.

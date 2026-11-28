@@ -84,6 +84,69 @@ def fade_in(win, ms=FADE_IN_MS, alpha=1.0):
     win.after(0, tick, 1)
 
 
+_EDIT_KEYS = {67: "<<Copy>>", 86: "<<Paste>>", 88: "<<Cut>>"}  # коды клавиш C, V, X — одинаковы при любой раскладке
+
+
+def _select_all(w):
+    if isinstance(w, tk.Text):
+        w.tag_add("sel", "1.0", "end-1c")
+    else:
+        w.select_range(0, "end")
+        w.icursor("end")
+
+
+def edit_support(w, readonly=False):
+    """Копирование и вставка в поле Text/Entry (1.7.0, владелец: в окне сессий не работали Ctrl+C, Ctrl+V и правая
+    кнопка). Сочетания — по коду клавиши: при русской раскладке Tk получает «с»/«м», а не «c»/«v», и стандартные
+    привязки молчат. readonly — только копировать и выделить всё (лента). Правая кнопка — тёмное меню."""
+    from i18n import T
+
+    def on_key(e):
+        if not e.state & 0x4:  # Control
+            return None
+        if e.keycode == 65:  # A — выделить всё
+            _select_all(w)
+            return "break"
+        ev = _EDIT_KEYS.get(e.keycode)
+        if ev and (not readonly or ev == "<<Copy>>"):
+            w.event_generate(ev)
+            return "break"
+        return None
+    w.bind("<Control-KeyPress>", on_key, add="+")
+    w._edit_key = on_key  # для проверок: клавиатурные события Tk идут только окну с фокусом
+    if readonly:  # недоступный для ввода Text сам фокус не берёт — без фокуса не работает Ctrl+C
+        w.bind("<Button-1>", lambda e: w.focus_set(), add="+")
+    menu = tk.Menu(w, tearoff=0, bg=CARD, fg=FG, activebackground=CARD_HI, activeforeground=FG,
+                   disabledforeground=FAINT, bd=0, relief="flat", font=(FONT, 10))
+
+    def popup(e):
+        menu.delete(0, "end")
+        try:
+            has_sel = bool(w.tag_ranges("sel")) if isinstance(w, tk.Text) else w.selection_present()
+        except tk.TclError:
+            has_sel = False
+        try:
+            has_clip = bool(w.clipboard_get())
+        except tk.TclError:
+            has_clip = False
+        st = lambda ok: "normal" if ok else "disabled"  # noqa: E731
+        if not readonly:
+            menu.add_command(label=T("Вырезать"), command=lambda: w.event_generate("<<Cut>>"), state=st(has_sel))
+        menu.add_command(label=T("Копировать"), command=lambda: w.event_generate("<<Copy>>"), state=st(has_sel))
+        if not readonly:
+            menu.add_command(label=T("Вставить"), command=lambda: w.event_generate("<<Paste>>"), state=st(has_clip))
+        menu.add_separator()
+        menu.add_command(label=T("Выделить всё"), command=lambda: _select_all(w))
+        w.focus_set()
+        try:
+            menu.tk_popup(e.x_root, e.y_root)
+        finally:
+            menu.grab_release()
+    w.bind("<Button-3>", popup, add="+")
+    w._edit_menu = menu
+    return menu
+
+
 def dark_title(win):
     """Тёмная полоса заголовка окна Windows 11 (как у основного окна): DWMWA_USE_IMMERSIVE_DARK_MODE."""
     if os.name != "nt":
@@ -114,7 +177,7 @@ def _topmost_noactivate(win):
 
 
 class Tooltip:
-    """Всплывающая подсказка. text — строка или функция (1.6.3: текст на нынешнем языке в момент показа).
+    """Всплывающая подсказка. text — строка или функция (1.7.0: текст на нынешнем языке в момент показа).
     Окно подсказки — поверх всех: меню ⚙ бывает поверх всех, и подсказка иначе уходила бы под него."""
     WRAP = 300
 

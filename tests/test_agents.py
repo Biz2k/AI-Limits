@@ -1,4 +1,4 @@
-"""Проверки агентов (1.6.3): сессии agy под аккаунтами AI Limits (agent_sessions) и MCP-сервер по ссылке
+"""Проверки агентов (1.7.0): сессии agy под аккаунтами AI Limits (agent_sessions) и MCP-сервер по ссылке
 (mcp_server: протокол, HTTP, ключ, Origin, окно agy, уборка). Вымышленные данные, без сети и настоящего agy.
 
     python tests\\test_agents.py
@@ -277,6 +277,12 @@ def test_hub():
     sess.send("PERM git status", "Orch")
     snap = sess.wait(10)
     check(snap["last_response"] == "allowed" and "pending_permission" not in snap, "правило command(git) — разрешено само")
+    tool_ev = next(e for e in reversed(sess.events) if e["kind"] == "tool")
+    check(tool_ev.get("status") == "completed" and tool_ev.get("exit") == 0 and tool_ev.get("output") == "line A\nline B of git status",
+          "итог команды: статус, код, вывод после «Command output:»")
+    check(H.tool_result({"rawOutput": {"output": "Command exited with code 3.\n\nCommand output:\n" +
+                                       "\n".join(f"l{i}" for i in range(20)), "exit_code": 3}})
+          == (3, "\n".join(f"l{i}" for i in range(14, 20))), "итог команды: последние 6 строк, код")
     check(any(e["kind"] == "permission" and e.get("who") == "правило" for e in sess.events), "в ленте — кто разрешил")
     sess.send("PERM Remove-Item x", "Orch")
     snap = sess.wait(10)
@@ -312,6 +318,9 @@ def test_hub():
     again = hub2.get(sess.id)
     check(again.state == "suspended" and [e["kind"] for e in again.events][:3] == ["user", "thought", "agent"],
           "после перезапуска: сессия и её лента — с диска")
+    saved = [e for e in again.events if e["kind"] == "tool"]
+    check(saved and saved[0].get("exit") == 0 and saved[0].get("output") and
+          not any(e["kind"] == "tool_status" for e in again.events), "после перезапуска: ✓/✕, код и вывод команд — на месте")
     again.send("resume", "Orch")
     snap = again.wait(10)
     check(acp_reports("session/load")[-1]["session"] == "fake-acp-1" and snap["last_response"] == "echo: resume",
@@ -365,6 +374,18 @@ def test_mcp_tools():
     check(r["isError"] and "s1" in err, "неизвестный навык — ошибка с подсказкой")
     r, err = tool("send_message", session="19990101-000000-0000", text="x")
     check(r["isError"], "неизвестная сессия — ошибка")
+    gp = os.path.join(storage.APPDIR, "gui.json")
+    gui = json.load(open(gp, encoding="utf-8"))
+    json.dump(dict(gui, mcp_off=["b@example.com"]), open(gp, "w", encoding="utf-8"))
+    try:
+        _, acc = tool("list_accounts")
+        check([a["name"] for a in acc["accounts"]] == ["Alpha"], "исключённый из MCP аккаунт оркестратору не виден")
+        r, err = tool("start_session", account="b", cwd=WORK)
+        check(r["isError"] and "исключил из MCP" in err, "на исключённом аккаунте сессию не открыть")
+        r, err = tool("run_task", account="b@example.com", prompt="x", cwd=WORK)
+        check(r["isError"] and "исключил из MCP" in err, "run_task — тоже")
+    finally:
+        json.dump(gui, open(gp, "w", encoding="utf-8"))
 
 
 def post(url, body, origin=None, raw=None, headers=None, want_headers=False):

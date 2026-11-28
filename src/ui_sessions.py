@@ -1,4 +1,4 @@
-"""Окно «Сессии агентов» (1.6.3): сессии agy, запущенные оркестраторами через MCP-сервер (agent_hub).
+"""Окно «Сессии агентов» (1.7.0): сессии agy, запущенные оркестраторами через MCP-сервер (agent_hub).
 
 Владелец видит ленту каждой сессии, пишет в неё, разрешает или отклоняет вызовы инструментов (вместе с
 оркестратором — кто первый), прерывает ход и закрывает сессию. Открывается кнопкой «Сессии» в шапке, пунктом
@@ -11,7 +11,7 @@ import agent_hub as H
 from i18n import T
 from ui_cards import _set
 from ui_theme import (BG, BLUE, CARD, CARD_HI, FAINT, FG, FONT, FONT_D, FlatButton, GREEN, LINE, MUTED, RED,
-                      ThinScrollbar, Tooltip, YELLOW, dark_title)
+                      ThinScrollbar, Tooltip, YELLOW, dark_title, edit_support)
 
 STATE_VIEW = {  # состояние → (надпись, цвет)
     "starting": ("запуск", MUTED), "working": ("работает", BLUE), "permission": ("ждёт разрешения", YELLOW),
@@ -131,9 +131,12 @@ class SessionsMixin:
         self._sess_text.pack(fill="both", expand=True)
         sb = ThinScrollbar(body, self._sess_text, x=-3, bg=CARD)  # тонкая полоса в стиле программы (владелец)
         self._sess_text.configure(yscrollcommand=sb.set)
+        edit_support(self._sess_text, readonly=True)  # выделить и скопировать из ленты (Ctrl+C, правая кнопка)
         for tag, color, font in (("who_user", BLUE, (FONT, 9, "bold")), ("who_agent", GREEN, (FONT, 9, "bold")),
                                  ("time", FAINT, (FONT, 8)), ("thought", FAINT, (FONT, 9, "italic")),
                                  ("tool", MUTED, (FONT, 9)), ("perm", YELLOW, (FONT, 9, "bold")),
+                                 ("out", FAINT, ("Consolas", 9)), ("out_bad", RED, ("Consolas", 9)),
+                                 ("ok", GREEN, (FONT, 9, "bold")), ("bad", RED, (FONT, 9, "bold")),
                                  ("error", RED, (FONT, 10)), ("note", FAINT, (FONT, 9, "italic")),
                                  ("agent", FG, (FONT, 10)), ("user", FG, (FONT, 10))):
             self._sess_text.tag_configure(tag, foreground=color, font=font)
@@ -159,6 +162,7 @@ class SessionsMixin:
                                    highlightbackground=LINE, highlightcolor=BLUE)
         self._sess_input.pack(side="left", fill="x", expand=True, padx=(0, 8))
         self._sess_input.bind("<Control-Return>", lambda e: (self._sess_do_send(), "break")[1])
+        edit_support(self._sess_input)  # Ctrl+C/V/X/A при любой раскладке и контекстное меню
         self._sess_status = tk.Label(right, text="", bg=BG, fg=FAINT, font=(FONT, 9), anchor="w", padx=16)
         self._sess_status.pack(fill="x", side="bottom")
         self._sess_rows, self._sess_rendered = {}, None
@@ -329,8 +333,18 @@ class SessionsMixin:
         elif kind == "thought":
             t.insert("end", "  … " + text.strip() + "\n", ("thought",))
         elif kind == "tool":
-            st = {"completed": " ✓", "failed": " ✕"}.get(e.get("status"), "")
-            t.insert("end", "  ⚙ " + text + st + "\n", ("tool",))
+            # итог команды: ✓ — код 0 (или без кода); ✕ код N — неудача, вывод красным (agy пишет «completed» и при
+            # ненулевом коде — судим по коду)
+            code, status = e.get("exit"), e.get("status")
+            bad = status == "failed" or (code not in (None, 0))
+            t.insert("end", "  ⚙ " + text, ("tool",))
+            if status in ("completed", "failed"):
+                t.insert("end", "  ✕ " + T("код {code}", code=code) if bad and code is not None else ("  ✕" if bad else "  ✓"),
+                         ("bad" if bad else "ok",))
+            t.insert("end", "\n")
+            if e.get("output"):
+                t.insert("end", "".join("      " + ln + "\n" for ln in e["output"].splitlines()),
+                         ("out_bad" if bad else "out",))
         elif kind == "permission":
             d = e.get("decision")
             if d is None:

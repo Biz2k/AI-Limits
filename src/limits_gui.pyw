@@ -100,13 +100,13 @@ class App(PopupsMixin, TrayMixin, HistoryMixin, LayoutMixin, AccountsMixin, Sess
         hdr.pack(fill="x", padx=20, pady=(18, 6))
         tk.Label(hdr, text="AI Limits", bg=BG, fg=FG, font=(FONT_D, 18, "bold")).pack(side="left")
         # справа налево: ⚙, Обновить, Сессии, [↑ версия] → на экране: [↑ версия], Сессии, Обновить, ⚙
-        # (1.6.3, владелец: ⚙ и «Обновить» поменять местами — ⚙ теперь крайняя справа)
+        # (1.7.0, владелец: ⚙ и «Обновить» поменять местами — ⚙ теперь крайняя справа)
         self.menu_btn = FlatButton(hdr, "⚙", self.open_menu)
         self.menu_btn.pack(side="right")
         self.menu_tip = Tooltip(self.menu_btn, T("Настройки"))
         self.refresh_btn = FlatButton(hdr, T("⟳  Обновить"), self.refresh)
         self.refresh_btn.pack(side="right", padx=(0, 6))
-        # «Сессии» — окно сессий агентов (1.6.3): слева от «Обновить»; число — открытые сессии
+        # «Сессии» — окно сессий агентов (1.7.0): слева от «Обновить»; число — открытые сессии
         self.sessions_btn = FlatButton(hdr, T("Сессии"), self.open_sessions)
         self.sessions_btn.pack(side="right", padx=(0, 6))
         Tooltip(self.sessions_btn, lambda: T("Сессии агентов, запущенные моделями через MCP-сервер"))
@@ -147,10 +147,10 @@ class App(PopupsMixin, TrayMixin, HistoryMixin, LayoutMixin, AccountsMixin, Sess
         self.render_placeholder(T("Загрузка…"))
         self.refresh()
         self.root.after(4000, self.maybe_check_updates)
-        if self.s.get("mcp_server"):  # MCP-сервер для моделей (1.6.3) — работает, пока запущено окно
+        if self.s.get("mcp_server"):  # MCP-сервер для моделей (1.7.0) — работает, пока запущено окно
             self.root.after(1000, lambda: self.start_mcp(quiet=True))
 
-    # ------------------------------------------------ MCP-сервер для моделей (1.6.3, mcp_server)
+    # ------------------------------------------------ MCP-сервер для моделей (1.7.0, mcp_server)
     def mcp_key(self):
         """Ключ доступа в ссылке сервера; хранится в gui.json зашифрованным (DPAPI), создаётся при первом запуске."""
         import mcp_server

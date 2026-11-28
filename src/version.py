@@ -5,7 +5,7 @@
 """
 import sys
 
-__version__ = "1.6.3"
+__version__ = "1.7.0"
 
 
 def pyinstaller_version_info():
@@ -23,7 +23,7 @@ def pyinstaller_version_info():
       StringStruct('OriginalFilename', 'AI Limits.exe'),
       StringStruct('ProductName', 'AI Limits'),
       StringStruct('ProductVersion', '{__version__}'),
-      StringStruct('LegalCopyright', '(c) 2026 Biz2k, MIT License')])]),
+      StringStruct('LegalCopyright', '(c) 2026 Biz2k, GNU AGPL-3.0')])]),
     VarFileInfo([VarStruct('Translation', [1033, 1200])])
   ]
 )

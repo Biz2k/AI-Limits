@@ -1,4 +1,4 @@
-"""MCP-сервер AI Limits (1.6.3): для модели-оркестратора — сессии агентов agy под сохранёнными Google-аккаунтами AI Limits,
+"""MCP-сервер AI Limits (1.7.0): для модели-оркестратора — сессии агентов agy под сохранёнными Google-аккаунтами AI Limits,
 у каждой сессии свой набор навыков, MCP-серверов, плагинов и разрешений. Только стандартная библиотека.
 
 Работает внутри окна AI Limits (галочка «MCP-сервер» в меню ⚙): транспорт Streamable HTTP, адрес
@@ -127,6 +127,25 @@ def _ns(args, **extra):
     return a
 
 
+def _mcp_account(query):
+    """Аккаунт для оркестратора: исключённый владельцем («mcp» выключена в «Управлении аккаунтами») — отказ."""
+    accounts = S.load_accounts()
+    try:
+        acc = S.find_account(query, accounts)
+    except S.SessionError:
+        acc = None
+    if acc and not acc["mcp"]:
+        raise S.SessionError(f"аккаунт {acc['name']} владелец исключил из MCP — выберите другой (list_accounts)")
+    return acc or S.find_account(query, [a for a in accounts if a["mcp"]])
+
+
+def _mcp_session(sid):
+    sess = H.HUB.get(sid)
+    if not any(a["mcp"] and a["email"].lower() == sess.info["email"].lower() for a in S.load_accounts()):
+        raise S.SessionError(f"аккаунт {sess.info['name']} владелец исключил из MCP — эта сессия оркестратору недоступна")
+    return sess
+
+
 def _snap(sess, wait, timeout, events=0):
     snap = sess.wait(timeout if wait else 0)
     if events:
@@ -144,7 +163,7 @@ def tool_catalog(args):
 def tool_list_accounts(args):
     cfg = S.load_config()
     out = []
-    for acc in S.load_accounts():
+    for acc in [a for a in S.load_accounts() if a["mcp"]]:  # исключённые владельцем не показываются
         m = dict(S.DEFAULTS, **cfg.get("default", {}), **cfg.get("accounts", {}).get(acc["email"].lower(), {}))
         out.append({"name": acc["name"], "model": m.get("model"), "effort": m.get("effort"),
                     "signed_in": bool(acc["refresh_token"]), "open_sessions": len(H.HUB.by_account(acc["email"]))})
@@ -163,6 +182,7 @@ def tool_save_profile(args):
 
 
 def tool_start_session(args):
+    args = dict(args, account=_mcp_account(args["account"])["email"])
     sess = H.HUB.start(_ns(args), owner=_client(), title=args.get("title"))
     if args.get("prompt"):
         sess.send(args["prompt"], _client())
@@ -170,7 +190,7 @@ def tool_start_session(args):
 
 
 def tool_send_message(args):
-    sess = H.HUB.get(args["session"])
+    sess = _mcp_session(args["session"])
     sess.send(args["text"], _client())
     return _snap(sess, args.get("wait", True), args.get("timeout_s") or WAIT_S)
 
@@ -181,7 +201,7 @@ def tool_get_session(args):
 
 
 def tool_answer_permission(args):
-    sess = H.HUB.get(args["session"])
+    sess = _mcp_session(args["session"])
     sess.answer(bool(args["allow"]), _client())
     return _snap(sess, args.get("wait", True), args.get("timeout_s") or WAIT_S)
 
@@ -205,6 +225,7 @@ def tool_list_sessions(args):
 
 
 def tool_run_task(args):
+    args = dict(args, account=_mcp_account(args["account"])["email"])
     sess = H.HUB.start(_ns(args), owner=_client(), title=args.get("title"))
     sess.send(args["prompt"], _client())
     snap = _snap(sess, True, args.get("timeout_s") or WAIT_S)
