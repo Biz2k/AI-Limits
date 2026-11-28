@@ -95,7 +95,66 @@ def _select_all(w):
         w.icursor("end")
 
 
-def edit_support(w, readonly=False):
+def popup_menu(w, x, y, items):
+    """Своё тёмное меню у точки (x, y) экрана — как меню иконки трея: рамка цвета линий, отступы, пункты-надписи.
+    items — (надпись, команда, доступен ли) или None (разделитель). Недоступный пункт — серый, на наведение и
+    щелчок не отвечает (владелец: в системном меню Windows серым он становился только при наведении).
+    Закрывается выбором, Esc, щелчком мимо и уходом фокуса."""
+    old = getattr(w, "_popup", None)
+    if old is not None and old.winfo_exists():
+        old.destroy()
+    p = tk.Toplevel(w)
+    p.overrideredirect(True)
+    p.configure(bg=LINE)
+    w._popup = p
+    box = tk.Frame(p, bg=CARD, padx=6, pady=6)
+    box.pack(padx=1, pady=1)
+    tk.Frame(box, bg=CARD, width=round(w.winfo_fpixels("1i") / 96 * 150), height=1).pack()
+
+    def close(_e=None):
+        if p.winfo_exists():
+            try:
+                p.grab_release()
+            except tk.TclError:
+                pass
+            p.destroy()
+
+    for it in items:
+        if it is None:
+            tk.Frame(box, bg=LINE, height=1).pack(fill="x", pady=5, padx=4)
+            continue
+        label, cmd, enabled = it
+        lb = tk.Label(box, text=label, bg=CARD, fg=FG if enabled else FAINT, font=(FONT, 10), anchor="w", padx=14,
+                      pady=5, cursor="hand2" if enabled else "arrow")
+        lb.pack(fill="x")
+        lb._enabled = enabled
+        if enabled:
+            lb.bind("<Enter>", lambda e, lb=lb: lb.config(bg=CARD_HI))
+            lb.bind("<Leave>", lambda e, lb=lb: lb.config(bg=CARD))
+            lb.bind("<ButtonRelease-1>", lambda e, c=cmd: (close(), c()))
+    p.update_idletasks()
+    pw, ph = p.winfo_reqwidth(), p.winfo_reqheight()
+    sw, sh = p.winfo_screenwidth(), p.winfo_screenheight()
+    p.geometry(f"+{max(0, min(x, sw - pw - 4))}+{max(0, min(y, sh - ph - 4))}")
+    p.lift()
+    _topmost_noactivate(p)
+
+    def outside(e):  # щелчок мимо меню (пока меню держит захват мыши)
+        if not (p.winfo_rootx() <= e.x_root < p.winfo_rootx() + p.winfo_width()
+                and p.winfo_rooty() <= e.y_root < p.winfo_rooty() + p.winfo_height()):
+            close()
+    p.bind("<ButtonPress>", outside, add="+")
+    p.bind("<Escape>", close)
+    try:
+        p.focus_force()
+        p.grab_set()
+    except tk.TclError:
+        pass
+    p.after(200, lambda: p.winfo_exists() and p.bind("<FocusOut>", close))
+    return p
+
+
+def edit_support(w, readonly=False, extra=()):
     """Копирование и вставка в поле Text/Entry (1.7.0, владелец: в окне сессий не работали Ctrl+C, Ctrl+V и правая
     кнопка). Сочетания — по коду клавиши: при русской раскладке Tk получает «с»/«м», а не «c»/«v», и стандартные
     привязки молчат. readonly — только копировать и выделить всё (лента). Правая кнопка — тёмное меню."""
@@ -116,11 +175,7 @@ def edit_support(w, readonly=False):
     w._edit_key = on_key  # для проверок: клавиатурные события Tk идут только окну с фокусом
     if readonly:  # недоступный для ввода Text сам фокус не берёт — без фокуса не работает Ctrl+C
         w.bind("<Button-1>", lambda e: w.focus_set(), add="+")
-    menu = tk.Menu(w, tearoff=0, bg=CARD, fg=FG, activebackground=CARD_HI, activeforeground=FG,
-                   disabledforeground=FAINT, bd=0, relief="flat", font=(FONT, 10))
-
     def popup(e):
-        menu.delete(0, "end")
         try:
             has_sel = bool(w.tag_ranges("sel")) if isinstance(w, tk.Text) else w.selection_present()
         except tk.TclError:
@@ -129,22 +184,20 @@ def edit_support(w, readonly=False):
             has_clip = bool(w.clipboard_get())
         except tk.TclError:
             has_clip = False
-        st = lambda ok: "normal" if ok else "disabled"  # noqa: E731
+        items = []
         if not readonly:
-            menu.add_command(label=T("Вырезать"), command=lambda: w.event_generate("<<Cut>>"), state=st(has_sel))
-        menu.add_command(label=T("Копировать"), command=lambda: w.event_generate("<<Copy>>"), state=st(has_sel))
+            items.append((T("Вырезать"), lambda: w.event_generate("<<Cut>>"), has_sel))
+        items.append((T("Копировать"), lambda: w.event_generate("<<Copy>>"), has_sel))
         if not readonly:
-            menu.add_command(label=T("Вставить"), command=lambda: w.event_generate("<<Paste>>"), state=st(has_clip))
-        menu.add_separator()
-        menu.add_command(label=T("Выделить всё"), command=lambda: _select_all(w))
+            items.append((T("Вставить"), lambda: w.event_generate("<<Paste>>"), has_clip))
+        for label, cmd, need_sel in extra:  # например «Цитировать» у ленты
+            items.append((label() if callable(label) else label, cmd, has_sel or not need_sel))
+        items += [None, (T("Выделить всё"), lambda: _select_all(w), True)]
         w.focus_set()
-        try:
-            menu.tk_popup(e.x_root, e.y_root)
-        finally:
-            menu.grab_release()
+        return popup_menu(w, e.x_root, e.y_root, items)
     w.bind("<Button-3>", popup, add="+")
-    w._edit_menu = menu
-    return menu
+    w._edit_popup = popup  # для проверок
+    return popup
 
 
 def dark_title(win):

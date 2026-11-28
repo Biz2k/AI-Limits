@@ -725,9 +725,30 @@ def main():
     app._sess_input._edit_key(types.SimpleNamespace(state=4, keycode=86))  # Ctrl + клавиша V
     assert app._sess_input.get("1.0", "end").strip() == "вставка из буфера", "Ctrl+V в поле ввода не вставил"
     app._sess_input.delete("1.0", "end")
-    labels = [app._sess_input._edit_menu.entrycget(i, "label") for i in range(app._sess_input._edit_menu.index("end") + 1)
-              if app._sess_input._edit_menu.type(i) == "command"] if app._sess_input._edit_menu.index("end") is not None else []
     assert "<Button-3>" in app._sess_input.bind() and "<Button-3>" in app._sess_text.bind(), "нет контекстного меню"
+    # меню правой кнопки — своё окно как меню трея; недоступные пункты серые и не реагируют (владелец)
+    app._sess_text.tag_remove("sel", "1.0", "end")
+    pm = app._sess_text._edit_popup(types.SimpleNamespace(x_root=200, y_root=200))
+    items = {w.cget("text"): w for w in walk_all(pm) if isinstance(w, tk.Label) and w.cget("text")}
+    assert list(items) == ["Копировать", "Цитировать", "Выделить всё"], list(items)
+    assert pm.cget("bg") == __import__("ui_theme").LINE                        # рамка — как у меню трея
+    for name in ("Копировать", "Цитировать"):                                  # нет выделения — недоступны
+        w = items[name]
+        assert w.cget("fg") == __import__("ui_theme").FAINT and not w.bind("<Enter>") and not w.bind("<ButtonRelease-1>")
+    assert items["Выделить всё"].bind("<ButtonRelease-1>")
+    pm.destroy()
+    # «Цитировать»: видна при выделении; вставляет выделенное цитатой
+    assert not app._sess_quote_btn.winfo_ismapped()
+    app._sess_text.tag_add("sel", "1.0", "end-1c")
+    app._sess_quote_sync()
+    yield wait(0.2)
+    assert app._sess_quote_btn.winfo_ismapped() and app._sess_quote_btn.winfo_rooty() < app._sess_send_btn.winfo_rooty()
+    app._sess_quote()
+    q = app._sess_input.get("1.0", "end")
+    assert q.startswith("Цитата из твоего ответа:\n> ") and "> Сделай отчёт" in q, q
+    app._sess_input.delete("1.0", "end")
+    app._sess_text.tag_remove("sel", "1.0", "end")
+    app._sess_quote_sync()
     # итог команды в ленте: ✕ код N и вывод красным
     sess.events.append({"t": "12:00:04", "kind": "tool", "text": "Get-Item nope", "status": "completed", "exit": 1,
                         "output": "Get-Item : Cannot find path"})
@@ -755,10 +776,22 @@ def main():
     yield wait(0.5)
     marks = [w for w in walk_all(app.menu_win) if getattr(w, "_mcp_key", None) == "a@example.com"]
     assert len(marks) == 1 and marks[0].cget("text") == "mcp", "нет кнопки mcp у Google-аккаунта"
-    marks[0].event_generate("<Button-1>")
-    assert app.s.get("mcp_off") == ["a@example.com"] and "overstrike" in str(marks[0].cget("font"))
-    marks[0].event_generate("<Button-1>")
-    assert app.s.get("mcp_off") == [] and "overstrike" not in str(marks[0].cget("font"))
+    ui_theme_ = __import__("ui_theme")
+    mk = marks[0]
+    pen = next(w for w in mk.master.master.winfo_children() if isinstance(w, tk.Label) and w.cget("text") == "✎")
+    w_on, h_on = mk.winfo_width(), mk.winfo_height()
+    assert mk.cget("bg") == ui_theme_.BLUE and mk.cget("fg") == "white"        # включена — как выбранная кнопка
+    assert abs(h_on - pen.winfo_height()) <= 1 and abs((mk.winfo_rooty() + h_on / 2) - (pen.winfo_rooty() + pen.winfo_height() / 2)) <= 2, \
+        (h_on, pen.winfo_height(), mk.winfo_rooty(), pen.winfo_rooty())       # высота и уровень — как у ✎
+    name_box = next(c for c in mk.master.master.winfo_children() if isinstance(c, tk.Frame) and c is not mk.master)
+    x_title = name_box.winfo_rootx()                                    # рамка с именем и email
+    mk.event_generate("<Button-1>")
+    yield wait(0.2)
+    assert app.s.get("mcp_off") == ["a@example.com"] and mk.cget("bg") == ui_theme_.CARD_HI and mk.cget("fg") == ui_theme_.MUTED
+    assert mk.winfo_width() == w_on and mk.winfo_height() == h_on               # размер не меняется
+    assert name_box.winfo_rootx() == x_title                             # имя не сдвинулось
+    mk.event_generate("<Button-1>")
+    assert app.s.get("mcp_off") == [] and mk.cget("bg") == ui_theme_.BLUE
     app._menu_toggle("manage", False)                                   # меню остаётся открытым — дальше его шаги
     yield wait(0.4)
     del hub.sessions[sid]

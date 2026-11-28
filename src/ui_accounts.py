@@ -8,6 +8,7 @@
 import threading
 import time
 import tkinter as tk
+from tkinter import font as tkfont
 
 import accounts as A
 import claude_switch as CL
@@ -503,14 +504,22 @@ class AccountsMixin:
     def _mcp_toggle(self, row, email):
         """Кнопка «mcp» слева от аккаунта (1.7.0, владелец): включена — аккаунт доступен оркестраторам через
         MCP-сервер; выключена — MCP его не показывает и сессий на нём не открывает (gui.json → mcp_off)."""
-        b = tk.Label(row, text="mcp", bg=CARD, font=(FONT, 8), cursor="hand2", padx=3, pady=0, width=4)
-        b.pack(side="left", padx=(0, 4), anchor="n", pady=(3, 0))
+        # вид — как кнопки выбора в меню ⚙ (включена — синяя, белый жирный; выключена — тёмная, серый); размер
+        # постоянный: рамка по жирной надписи, высота — как у ↻ ✎ ✕ (владелец: имя не должно сдвигаться)
+        sample = tk.Label(row, text="↻", font=(FONT, 10), padx=6, pady=2)
+        height = sample.winfo_reqheight()
+        sample.destroy()
+        box = tk.Frame(row, bg=CARD, width=tkfont.Font(font=(FONT, 9, "bold")).measure("mcp") + 18, height=height)
+        box.pack(side="left", padx=(0, 6))
+        box.pack_propagate(False)
+        b = tk.Label(box, text="mcp", cursor="hand2", padx=0, pady=0)
+        b.pack(fill="both", expand=True)
         key = email.lower()
 
         def draw():
-            off = key in (self.s.get("mcp_off") or [])
-            b.config(fg=FAINT if off else BLUE, bg=CARD if off else CARD_HI,
-                     font=(FONT, 8, "overstrike") if off else (FONT, 8, "bold"))
+            on = key not in (self.s.get("mcp_off") or [])
+            b.config(bg=BLUE if on else CARD_HI, fg="white" if on else MUTED,
+                     font=(FONT, 9, "bold" if on else "normal"))
 
         def flip(_e=None):
             off = set(self.s.get("mcp_off") or [])

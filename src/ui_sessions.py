@@ -131,7 +131,9 @@ class SessionsMixin:
         self._sess_text.pack(fill="both", expand=True)
         sb = ThinScrollbar(body, self._sess_text, x=-3, bg=CARD)  # тонкая полоса в стиле программы (владелец)
         self._sess_text.configure(yscrollcommand=sb.set)
-        edit_support(self._sess_text, readonly=True)  # выделить и скопировать из ленты (Ctrl+C, правая кнопка)
+        edit_support(self._sess_text, readonly=True,  # выделить и скопировать из ленты (Ctrl+C, правая кнопка)
+                     extra=[(lambda: T("Цитировать"), self._sess_quote, True)])
+        self._sess_text.bind("<<Selection>>", lambda e: self._sess_quote_sync(), add="+")
         for tag, color, font in (("who_user", BLUE, (FONT, 9, "bold")), ("who_agent", GREEN, (FONT, 9, "bold")),
                                  ("time", FAINT, (FONT, 8)), ("thought", FAINT, (FONT, 9, "italic")),
                                  ("tool", MUTED, (FONT, 9)), ("perm", YELLOW, (FONT, 9, "bold")),
@@ -154,8 +156,12 @@ class SessionsMixin:
         inp = tk.Frame(right, bg=BG)
         inp.pack(fill="x", side="bottom", padx=16, pady=(0, 14))
         self._sess_inp_row = inp
-        self._sess_send_btn = FlatButton(inp, T("Отправить"), self._sess_do_send)
-        self._sess_send_btn.pack(side="right", anchor="s")
+        side = tk.Frame(inp, bg=BG)  # справа столбиком: «Цитировать» (есть выделение в ленте) и «Отправить»
+        side.pack(side="right", anchor="s")
+        self._sess_quote_btn = FlatButton(side, T("Цитировать"), self._sess_quote)
+        Tooltip(self._sess_quote_btn, lambda: T("Вставить выделенный в ленте текст в сообщение как цитату"))
+        self._sess_send_btn = FlatButton(side, T("Отправить"), self._sess_do_send)
+        self._sess_send_btn.pack(fill="x")
         Tooltip(self._sess_send_btn, lambda: T("Отправить сообщение агенту (Ctrl+Enter)"))
         self._sess_input = tk.Text(inp, height=3, bg=CARD, fg=FG, insertbackground=FG, relief="flat", wrap="word",
                                    font=(FONT, 10), padx=10, pady=6, highlightthickness=1,
@@ -358,6 +364,35 @@ class SessionsMixin:
         else:
             t.insert("end", "  — " + T(text) + (f" ({who_text(e.get('who'))})" if e.get("who") else "") + "\n", ("note",))
         t.tag_add(tag, mark, "end-1c")
+
+    # ------------------------------------------------ цитата из ленты
+    def _sess_selected_text(self):
+        try:
+            return self._sess_text.get("sel.first", "sel.last").strip()
+        except tk.TclError:
+            return ""
+
+    def _sess_quote_sync(self):
+        """«Цитировать» видна, только пока в ленте что-то выделено."""
+        show = bool(self._sess_selected_text())
+        btn = self._sess_quote_btn
+        if show and not btn.winfo_ismapped():
+            btn.pack(fill="x", pady=(0, 6), before=self._sess_send_btn)
+        elif not show and btn.winfo_ismapped():
+            btn.pack_forget()
+
+    def _sess_quote(self):
+        """Выделенное в ленте — в поле ввода цитатой (строки с «> » и пометкой, что это цитата из ответа агента)."""
+        text = self._sess_selected_text()
+        if not text:
+            return
+        quote = T("Цитата из твоего ответа:") + "\n" + "\n".join("> " + ln for ln in text.splitlines()) + "\n\n"
+        inp = self._sess_input
+        if inp.get("1.0", "end-1c").strip() and not inp.get("end-2c", "end-1c") == "\n":
+            quote = "\n" + quote
+        inp.insert("insert", quote)
+        inp.see("insert")
+        inp.focus_set()
 
     # ------------------------------------------------ действия владельца (в потоке: продолжение сессии ждёт agy)
     def _sess_run(self, fn, done_text=None):
