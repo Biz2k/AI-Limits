@@ -502,25 +502,34 @@ class AccountsMixin:
                     T("Войти в аккаунт заново — обновить вход"))
 
     def _mcp_toggle(self, row, email):
-        """Кнопка «mcp» слева от аккаунта (1.7.0, владелец): включена — аккаунт доступен оркестраторам через
-        MCP-сервер; выключена — MCP его не показывает и сессий на нём не открывает (gui.json → mcp_off)."""
-        # вид — как кнопки выбора в меню ⚙ (включена — синяя, белый жирный; выключена — тёмная, серый); размер
-        # постоянный: рамка по жирной надписи, высота — как у ↻ ✎ ✕ (владелец: имя не должно сдвигаться)
+        """Значок слева от аккаунта (1.7.0, владелец; вариант B): две стрелки обмена линиями и под ними очень мелко
+        «mcp». Включён (белое на синем, как выбранная кнопка меню ⚙) — аккаунт доступен через MCP-сервер; выключен
+        (серое на тёмном) — MCP его не показывает и сессий на нём не открывает (gui.json → mcp_off). Высота — как у
+        ↻ ✎ ✕, размер при переключении не меняется."""
         sample = tk.Label(row, text="↻", font=(FONT, 10), padx=6, pady=2)
-        height = sample.winfo_reqheight()
+        h = sample.winfo_reqheight()
         sample.destroy()
-        # ширина — надпись и по 2 пикселя с боков (владелец: «как можно уже»)
-        box = tk.Frame(row, bg=CARD, width=tkfont.Font(font=(FONT, 9, "bold")).measure("mcp") + 4, height=height)
-        box.pack(side="left", padx=(0, 6))
-        box.pack_propagate(False)
-        b = tk.Label(box, text="mcp", cursor="hand2", padx=0, pady=0)
-        b.pack(fill="both", expand=True)
+        w = round(h * 20 / 24)
+        b = tk.Canvas(row, width=w, height=h, highlightthickness=0, bd=0, cursor="hand2")
+        b.pack(side="left", padx=(0, 6))
+        sx, sy = w / 40, h / 48  # рисунок задан в сетке 40×48 (как у макета)
+        lw = max(1, round(3 * sx))
+        pts = lambda *xy: [v * (sx if i % 2 == 0 else sy) for i, v in enumerate(xy)]  # noqa: E731
+        items = [b.create_line(*pts(8, 12, 31, 12), width=lw, capstyle="round"),
+                 b.create_line(*pts(25, 7, 31, 12, 25, 17), width=lw, capstyle="round", joinstyle="round"),
+                 b.create_line(*pts(32, 23, 9, 23), width=lw, capstyle="round"),
+                 b.create_line(*pts(15, 18, 9, 23, 15, 28), width=lw, capstyle="round", joinstyle="round"),
+                 b.create_text(20 * sx, 40 * sy, text="mcp", font=(FONT, -max(6, round(h * 0.27))))]
+        b._items = items
         key = email.lower()
 
         def draw():
             on = key not in (self.s.get("mcp_off") or [])
-            b.config(bg=BLUE if on else CARD_HI, fg="white" if on else MUTED,
-                     font=(FONT, 9, "bold" if on else "normal"))
+            fg = "white" if on else MUTED
+            b.config(bg=BLUE if on else CARD_HI)
+            for it in items:
+                b.itemconfig(it, fill=fg)
+            b._on = on
 
         def flip(_e=None):
             off = set(self.s.get("mcp_off") or [])
@@ -529,9 +538,8 @@ class AccountsMixin:
             self.persist()
             draw()
         b.bind("<Button-1>", flip)
-        Tooltip(b, lambda: T("Исключён из MCP: оркестраторы не видят аккаунт и не открывают на нём сессии")
-                if key in (self.s.get("mcp_off") or []) else
-                T("Доступен оркестраторам через MCP-сервер — щёлкните, чтобы исключить"))
+        Tooltip(b, lambda: T("Исключён из MCP: аккаунт не виден через MCP-сервер, сессии на нём не открываются")
+                if key in (self.s.get("mcp_off") or []) else T("Доступен через MCP-сервер — щёлкните, чтобы исключить"))
         draw()
         b._mcp_key = key
         return b

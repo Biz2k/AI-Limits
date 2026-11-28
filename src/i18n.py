@@ -352,6 +352,8 @@ TEXTS = {
     "Промт для MCP-сервера скопирован": ("Prompt for the MCP server copied", "Промт для MCP-сервера скопійовано"),
     "Скопировать промт": ("Copy prompt", "Скопіювати промт"),
     # ---- окно «Сессии агентов» (1.7.0)
+    "Исключён из MCP: аккаунт не виден через MCP-сервер, сессии на нём не открываются": ("Excluded from MCP: the account is not visible through the MCP server, no sessions are opened on it", "Виключено з MCP: акаунт не видно через MCP-сервер, сесії на ньому не відкриваються"),
+    "Доступен через MCP-сервер — щёлкните, чтобы исключить": ("Available through the MCP server — click to exclude", "Доступний через MCP-сервер — клацніть, щоб виключити"),
     "Цитировать": ("Quote", "Цитувати"),
     "Вставить выделенный в ленте текст в сообщение как цитату": ("Insert the text selected in the feed into the message as a quote", "Вставити виділений у стрічці текст у повідомлення як цитату"),
     "код {code}": ("code {code}", "код {code}"),
@@ -359,8 +361,6 @@ TEXTS = {
     "Копировать": ("Copy", "Копіювати"),
     "Вставить": ("Paste", "Вставити"),
     "Выделить всё": ("Select all", "Виділити все"),
-    "Исключён из MCP: оркестраторы не видят аккаунт и не открывают на нём сессии": ("Excluded from MCP: orchestrators do not see the account and cannot open sessions on it", "Виключено з MCP: оркестратори не бачать акаунт і не відкривають на ньому сесії"),
-    "Доступен оркестраторам через MCP-сервер — щёлкните, чтобы исключить": ("Available to orchestrators through the MCP server — click to exclude", "Доступний оркестраторам через MCP-сервер — клацніть, щоб виключити"),
     "Сессии": ("Sessions", "Сесії"),
     "Сессии агентов": ("Agent sessions", "Сесії агентів"),
     "Сессии агентов, запущенные моделями через MCP-сервер": ("Agent sessions started by models through the MCP server", "Сесії агентів, запущені моделями через MCP-сервер"),

@@ -776,21 +776,22 @@ def main():
     app._menu_toggle("manage", True)
     yield wait(0.5)
     marks = [w for w in walk_all(app.menu_win) if getattr(w, "_mcp_key", None) == "a@example.com"]
-    assert len(marks) == 1 and marks[0].cget("text") == "mcp", "нет кнопки mcp у Google-аккаунта"
+    assert len(marks) == 1 and isinstance(marks[0], tk.Canvas), "нет значка mcp у Google-аккаунта"
+    assert "mcp" in [marks[0].itemcget(i, "text") for i in marks[0]._items if marks[0].type(i) == "text"]
     ui_theme_ = __import__("ui_theme")
     mk = marks[0]
-    pen = next(w for w in mk.master.master.winfo_children() if isinstance(w, tk.Label) and w.cget("text") == "✎")
+    pen = next(w for w in mk.master.winfo_children() if isinstance(w, tk.Label) and w.cget("text") == "✎")
     w_on, h_on = mk.winfo_width(), mk.winfo_height()
-    assert mk.cget("bg") == ui_theme_.BLUE and mk.cget("fg") == "white"        # включена — как выбранная кнопка
-    import tkinter.font as _tkf
-    assert mk.winfo_width() <= _tkf.Font(font=(ui_theme_.FONT, 9, "bold")).measure("mcp") + 6, mk.winfo_width()  # узкая
+    fill = lambda: {mk.itemcget(i, "fill") for i in mk._items}  # noqa: E731
+    assert mk.cget("bg") == ui_theme_.BLUE and fill() == {"white"}           # включена — белое на синем
+    assert mk.winfo_width() < mk.winfo_height(), (mk.winfo_width(), mk.winfo_height())  # узкая (20/24 высоты)
     assert abs(h_on - pen.winfo_height()) <= 1 and abs((mk.winfo_rooty() + h_on / 2) - (pen.winfo_rooty() + pen.winfo_height() / 2)) <= 2, \
         (h_on, pen.winfo_height(), mk.winfo_rooty(), pen.winfo_rooty())       # высота и уровень — как у ✎
-    name_box = next(c for c in mk.master.master.winfo_children() if isinstance(c, tk.Frame) and c is not mk.master)
+    name_box = next(c for c in mk.master.winfo_children() if isinstance(c, tk.Frame) and c is not mk)
     x_title = name_box.winfo_rootx()                                    # рамка с именем и email
     mk.event_generate("<Button-1>")
     yield wait(0.2)
-    assert app.s.get("mcp_off") == ["a@example.com"] and mk.cget("bg") == ui_theme_.CARD_HI and mk.cget("fg") == ui_theme_.MUTED
+    assert app.s.get("mcp_off") == ["a@example.com"] and mk.cget("bg") == ui_theme_.CARD_HI and fill() == {ui_theme_.MUTED}
     assert mk.winfo_width() == w_on and mk.winfo_height() == h_on               # размер не меняется
     assert name_box.winfo_rootx() == x_title                             # имя не сдвинулось
     mk.event_generate("<Button-1>")
