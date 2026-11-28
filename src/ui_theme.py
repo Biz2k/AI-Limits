@@ -84,6 +84,21 @@ def fade_in(win, ms=FADE_IN_MS, alpha=1.0):
     win.after(0, tick, 1)
 
 
+def _topmost_noactivate(win):
+    """Окно — поверх всех, не делая его активным: `attributes("-topmost")` в Windows активирует окно, и меню ⚙
+    (теряет фокус — закрывается) уходило бы. Так же поднимается само меню (_menu_raise)."""
+    if os.name != "nt":
+        return
+    try:
+        import ctypes
+        win.update_idletasks()
+        swp = ctypes.windll.user32.SetWindowPos
+        swp.argtypes = [ctypes.c_void_p, ctypes.c_void_p] + [ctypes.c_int] * 4 + [ctypes.c_uint]
+        swp(int(win.wm_frame(), 16), ctypes.c_void_p(-1), 0, 0, 0, 0, 0x13)  # NOSIZE | NOMOVE | NOACTIVATE
+    except Exception:
+        pass
+
+
 class Tooltip:
     """Всплывающая подсказка. text — строка или функция (1.6.3: текст на нынешнем языке в момент показа).
     Окно подсказки — поверх всех: меню ⚙ бывает поверх всех, и подсказка иначе уходила бы под него."""
@@ -102,13 +117,13 @@ class Tooltip:
         x, y = self.w.winfo_rootx() + 10, self.w.winfo_rooty() + self.w.winfo_height() + 4
         self.tip = tk.Toplevel(self.w)
         self.tip.wm_overrideredirect(True)
-        self.tip.attributes("-topmost", True)
         tk.Label(self.tip, text=text, bg="#2a2f3a", fg=FG, font=(FONT, 9), justify="left",
                  wraplength=self.WRAP, padx=8, pady=4).pack()
         self.tip.update_idletasks()
         top = self.w.winfo_toplevel()  # не выходить за правый край окна, в котором элемент
         x = max(top.winfo_rootx() + 4, min(x, top.winfo_rootx() + top.winfo_width() - self.tip.winfo_reqwidth() - 4))
         self.tip.wm_geometry(f"+{x}+{y}")
+        _topmost_noactivate(self.tip)
 
     def hide(self, _):
         if self.tip:

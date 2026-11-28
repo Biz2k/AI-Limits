@@ -159,6 +159,11 @@ class CardView:
         self.badge = tk.Label(h, bg=CARD_HI, fg=accent, font=(FONT, 8, "bold"), padx=7, pady=1)
         self.badge.grid(row=0, column=2, padx=8)
         self.badge_tip = Tooltip(self.badge, "")
+        # значки сессий агентов (1.6.3): номера открытых сессий аккаунта, щелчок — окно с этой сессией
+        self.sess_box = tk.Frame(h, bg=CARD)
+        self.sess_box.grid(row=0, column=3, sticky="w")
+        self.sess_box.grid_remove()  # пустая рамка места не занимает (иначе длинное имя подрезалось бы лишнего)
+        self.sess_marks = []
         self.summary = tk.Label(h, bg=CARD, font=(FONT, 10, "bold"))
         self.summary.grid(row=0, column=4, padx=(0, 8))
         self.ide = tk.Label(h, bg=CARD)
@@ -177,12 +182,36 @@ class CardView:
         for w in (self.arrow, self.badge, self.summary, self.ide):
             _vis(w, False)
 
+    def set_sessions(self, items):
+        """items — [(номер, номер сессии, состояние)]; значки пересоздаются, только если что-то изменилось."""
+        if items == getattr(self, "_sess_items", None):
+            return
+        self._sess_items = items
+        for w in self.sess_marks:
+            w.destroy()
+        self.sess_marks = []
+        from i18n import T
+        import ui_sessions
+        for num, sid, state in items:
+            text, color = ui_sessions.state_text(state)
+            busy = state in ("working", "permission")
+            mk = tk.Label(self.sess_box, text=str(num), bg=color if busy else CARD_HI, fg=BG if busy else color,
+                          font=(FONT, 8, "bold"), padx=5, pady=0, cursor="hand2")
+            mk.pack(side="left", padx=(0, 3))
+            mk.bind("<Button-1>", lambda e, i=sid: self.app.open_sessions(i))
+            Tooltip(mk, T("Сессия агента {n}: {state}", n=num, state=text))
+            self.sess_marks.append(mk)
+        (self.sess_box.grid if items else self.sess_box.grid_remove)()
+        self.fit_title()
+
     def fit_title(self):
         """Длинный email в заголовке укорачивается «…», чтобы значок, остаток и «→ в IDE» не обрезались."""
         width = self.head.winfo_width()
         if width <= 1:
             return
         pads = {self.arrow: 6, self.badge: 16, self.summary: 8, self.ide: 10}
+        if getattr(self, "sess_marks", None):  # значки сессий агентов (1.6.3)
+            pads[self.sess_box] = 4
         room = width - sum(w.winfo_reqwidth() + pad for w, pad in pads.items() if getattr(w, "_on", True)) - 8
         font = tkfont.Font(font=self.title.cget("font"))
         text = self.full_title

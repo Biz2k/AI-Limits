@@ -1,11 +1,13 @@
-"""MCP-сервер AI Limits (1.6.3): для модели-оркестратора — субагенты agy под сохранёнными Google-аккаунтами AI Limits,
+"""MCP-сервер AI Limits (1.6.3): для модели-оркестратора — сессии агентов agy под сохранёнными Google-аккаунтами AI Limits,
 у каждой сессии свой набор навыков, MCP-серверов, плагинов и разрешений. Только стандартная библиотека.
 
 Работает внутри окна AI Limits (галочка «MCP-сервер» в меню ⚙): транспорт Streamable HTTP, адрес
 http://127.0.0.1:<порт>/mcp?key=<ключ> — только с этого ПК; без верного ключа и с чужим Origin (страница в
-браузере) — отказ. В настройки программ AI Limits ничего не пишет: подключает сама модель по промту («Скопировать
-промт для MCP-сервера» в меню ⚙). Инструменты: catalog, list_accounts, list_profiles, save_profile, run_task,
-get_task, list_sessions, open_window. Токены, ключи и адреса MCP-серверов не выдаются. Сессии — agent_sessions.py.
+браузере) — отказ. В настройки программ AI Limits ничего не пишет: подключает сама модель по промту (кнопка
+«Скопировать промт» в строке «MCP-сервер»). Сессии — долгоживущие процессы `agy acp` окна AI Limits (agent_hub.py):
+их видно и можно вести в окне «Сессии агентов»; перезапуск программы-оркестратора их не прерывает. Инструменты:
+catalog, list_accounts, list_profiles, save_profile, start_session, send_message, get_session, answer_permission,
+cancel_turn, close_session, list_sessions, run_task. Токены, ключи и адреса MCP-серверов не выдаются.
 """
 import hmac
 import http.server
@@ -19,20 +21,26 @@ import types
 import urllib.parse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import agent_hub as H  # noqa: E402
 import agent_sessions as S  # noqa: E402
 import version  # noqa: E402
 from i18n import T  # noqa: E402
 
 DEFAULT_PORT = 47811  # постоянный: ссылка в программах не меняется
+WAIT_S = 120          # сколько ждать ответа агента по умолчанию (дальше — get_session)
 
 SERVER = {"name": "ai-limits", "version": version.__version__}
 PROTOCOLS = ("2025-06-18", "2025-03-26", "2024-11-05")
 INSTRUCTIONS = (
     "Runs Gemini sub-agents through the Antigravity CLI (agy) under the owner's saved Google accounts, several at "
-    "once. Each session gets only what you pass: skills, MCP servers, plugins, permission rules, model, effort, "
-    "mode, working folder and instructions. Call `catalog` first to see what exists, `list_accounts` for account "
-    "names. `run_task` with wait=false returns a session id at once; poll `get_task`. Pass `session` to continue a "
-    "closed session (same conversation). Never ask a sub-agent to run /logout.")
+    "once. Sessions live in the AI Limits window: the owner sees each one live in 'Agent sessions', can type into it "
+    "and approve tool permissions; a session survives a restart of your app. Each session gets only what you pass: "
+    "skills, MCP servers, plugins, permission rules (allow), model, effort, mode, working folder and instructions. "
+    "Call `catalog` first, `list_accounts` for account names. `start_session` (optionally with a first prompt) → "
+    "`send_message` → `close_session` when done; `run_task` does one prompt and closes. Calls wait up to timeout_s; "
+    "if the state is still 'working', call `get_session` with wait_s. State 'permission' means the agent waits for an "
+    "approval: decide with `answer_permission` or let the owner decide in the window (whoever answers first). After "
+    "your app restarts, `list_sessions` shows your open sessions. Never ask a sub-agent to run /logout.")
 
 _SET = {  # общая схема набора сессии
     "profile": {"type": "string", "description": "Saved profile (see list_profiles); the fields below add to it."},
@@ -40,15 +48,19 @@ _SET = {  # общая схема набора сессии
     "mcp": {"type": "array", "items": {"type": "string"}, "description": "MCP server names from catalog; [\"*\"] = all."},
     "plugins": {"type": "array", "items": {"type": "string"}, "description": "Plugin names from catalog."},
     "allow": {"type": "array", "items": {"type": "string"},
-              "description": "agy permission rules for this session only, e.g. command(git), mcp(siemens-toolkit/*), "
-                             "read_file(D:\\\\Work). unsandboxed(...) is refused."},
+              "description": "Approved without asking in this session: command(git), command(dotnet *), "
+                             "mcp(siemens-toolkit/*), read_file(D:\\\\Work), write_file(D:\\\\Work). Anything else waits "
+                             "for answer_permission or the owner. unsandboxed(...) is refused."},
     "model": {"type": "string", "description": "agy model, e.g. gemini-4-neon (default from list_accounts)."},
     "effort": {"type": "string", "enum": list(S.EFFORTS)},
     "mode": {"type": "string", "enum": list(S.MODES),
-             "description": "auto = edits and safe commands without asking; plan = no changes."},
+             "description": "default = ask per permissions; accept-edits; auto = edits and safe commands; plan = no changes."},
     "rules": {"type": "string", "description": "Instructions for the session (GEMINI.md): text or a file path."},
 }
 _CWD = {"cwd": {"type": "string", "description": "Absolute working folder; it is trusted automatically."}}
+_WAIT = {"wait": {"type": "boolean", "default": True, "description": "Wait for the agent's answer."},
+         "timeout_s": {"type": "integer", "default": WAIT_S, "description": "How long to wait, seconds."}}
+_SID = {"session": {"type": "string", "description": "Session id."}}
 
 
 def _obj(props, required=()):
@@ -66,24 +78,41 @@ TOOLS = [
     {"name": "save_profile", "description": "Save or replace a named session profile.",
      "inputSchema": _obj(dict({"name": {"type": "string"}}, **{k: v for k, v in _SET.items() if k != "profile"},
                               **_CWD), ["name"])},
-    {"name": "run_task", "description": "Run one prompt in a new (or continued) agy session under an account and "
-     "return its answer. wait=false returns {session, status: RUNNING} at once; then poll get_task.",
+    {"name": "start_session", "description": "Open a sub-agent session under an account with the given set; with "
+     "`prompt` also sends the first message. Returns the session id and state (and the answer when it finished).",
      "inputSchema": _obj(dict({"account": {"type": "string", "description": "Account name from list_accounts."},
-                               "prompt": {"type": "string"},
-                               "session": {"type": "string", "description": "Continue this closed session."},
-                               "wait": {"type": "boolean", "default": True},
-                               "timeout_s": {"type": "integer", "description": "agy time limit, seconds."}},
-                              **_SET, **_CWD), ["account", "prompt", "cwd"])},
-    {"name": "get_task", "description": "State and result of a session started by run_task.",
-     "inputSchema": _obj({"session": {"type": "string"}}, ["session"]), "annotations": {"readOnlyHint": True}},
-    {"name": "list_sessions", "description": "Recent sessions: id, account, open or closed, set, profile.",
-     "inputSchema": _obj({"limit": {"type": "integer", "default": 20}}), "annotations": {"readOnlyHint": True}},
-    {"name": "open_window", "description": "Open an interactive agy session for the owner in a new console window.",
-     "inputSchema": _obj(dict({"account": {"type": "string"},
-                               "session": {"type": "string", "description": "Continue this closed session."}},
-                              **_SET, **_CWD), ["account", "cwd"])},
+                               "title": {"type": "string", "description": "Short name shown to the owner."},
+                               "prompt": {"type": "string", "description": "First message (optional)."}},
+                              **_SET, **_CWD, **_WAIT), ["account", "cwd"])},
+    {"name": "send_message", "description": "Send a message to a session (it is resumed if it was closed). While the "
+     "agent is busy the message is queued.",
+     "inputSchema": _obj(dict(_SID, text={"type": "string"}, **_WAIT), ["session", "text"])},
+    {"name": "get_session", "description": "State of a session: working / permission / idle / error / suspended / "
+     "closed, the last answer, a pending permission, recent events. wait_s waits until the agent stops.",
+     "inputSchema": _obj(dict(_SID, wait_s={"type": "integer", "default": 0},
+                              events={"type": "integer", "default": 20, "description": "How many recent events."}),
+                         ["session"]), "annotations": {"readOnlyHint": True}},
+    {"name": "answer_permission", "description": "Approve or reject the tool call the agent waits for.",
+     "inputSchema": _obj(dict(_SID, allow={"type": "boolean"}, **_WAIT), ["session", "allow"])},
+    {"name": "cancel_turn", "description": "Stop the agent's current turn (queued messages are dropped).",
+     "inputSchema": _obj(_SID, ["session"])},
+    {"name": "close_session", "description": "Close a session: stops the agent; it can still be continued later "
+     "with send_message.", "inputSchema": _obj(_SID, ["session"])},
+    {"name": "list_sessions", "description": "Sessions in AI Limits with their state and who started them; "
+     "`mine` marks yours. Closed ones only with all=true.",
+     "inputSchema": _obj({"all": {"type": "boolean", "default": False}}), "annotations": {"readOnlyHint": True}},
+    {"name": "run_task", "description": "One prompt in a new session, then the session is closed. If the agent "
+     "waits for a permission or the time runs out, the session stays open — continue with get_session.",
+     "inputSchema": _obj(dict({"account": {"type": "string"}, "prompt": {"type": "string"},
+                               "title": {"type": "string"}},
+                              **_SET, **_CWD, timeout_s=_WAIT["timeout_s"]), ["account", "prompt", "cwd"])},
 ]
-_RUNNING = {}  # номер сессии → поток фоновой задачи
+_CTX = threading.local()  # кто вызывает: имя клиента MCP (по Mcp-Session-Id)
+CLIENTS = {}              # Mcp-Session-Id → имя клиента из initialize
+
+
+def _client():
+    return getattr(_CTX, "client", None) or "MCP"
 
 
 def _ns(args, **extra):
@@ -98,12 +127,14 @@ def _ns(args, **extra):
     return a
 
 
-def _session_brief(s):
-    sp = s.get("spec") or {}
-    return {"session": s.get("id"), "account": s.get("name"), "kind": s.get("kind"), "open": bool(s.get("live")),
-            "started": s.get("started"), "ended": s.get("ended"), "profile": s.get("profile"),
-            "cwd": sp.get("cwd"), "skills": sp.get("skills"), "mcp": sp.get("mcp"), "plugins": sp.get("plugins"),
-            "allow": sp.get("allow"), "model": s.get("agy_model"), "mode": sp.get("mode")}
+def _snap(sess, wait, timeout, events=0):
+    snap = sess.wait(timeout if wait else 0)
+    if events:
+        snap = sess.snapshot(events)
+    snap["mine"] = sess.info.get("owner") == _client()
+    if snap["state"] == "working":
+        snap["note"] = "still working — call get_session with wait_s"
+    return snap
 
 
 def tool_catalog(args):
@@ -112,15 +143,11 @@ def tool_catalog(args):
 
 def tool_list_accounts(args):
     cfg = S.load_config()
-    live = {}
-    for s in S.all_sessions():
-        if s["live"]:
-            live[s["name"]] = live.get(s["name"], 0) + 1
     out = []
     for acc in S.load_accounts():
         m = dict(S.DEFAULTS, **cfg.get("default", {}), **cfg.get("accounts", {}).get(acc["email"].lower(), {}))
         out.append({"name": acc["name"], "model": m.get("model"), "effort": m.get("effort"),
-                    "signed_in": bool(acc["refresh_token"]), "open_sessions": live.get(acc["name"], 0)})
+                    "signed_in": bool(acc["refresh_token"]), "open_sessions": len(H.HUB.by_account(acc["email"]))})
     return {"accounts": out}
 
 
@@ -135,45 +162,63 @@ def tool_save_profile(args):
     return {"saved": args["name"], "profile": S.load_profile(args["name"])}
 
 
-def tool_run_task(args):
-    extra = ["--print-timeout", f"{int(args['timeout_s'])}s"] if args.get("timeout_s") else []
-    prepared = S.open_session(_ns(args), "run")  # ошибки набора и входа — сразу, до запуска agy
-    sid = prepared[0]["id"]
-    if args.get("wait", True):
-        return S.execute(prepared, args["prompt"], extra)
-    t = threading.Thread(target=S.execute, args=(prepared, args["prompt"], extra), daemon=True)
-    _RUNNING[sid] = t
-    t.start()
-    return {"session": sid, "account": prepared[0]["name"], "status": "RUNNING"}
+def tool_start_session(args):
+    sess = H.HUB.start(_ns(args), owner=_client(), title=args.get("title"))
+    if args.get("prompt"):
+        sess.send(args["prompt"], _client())
+    return _snap(sess, args.get("wait", True) and bool(args.get("prompt")), args.get("timeout_s") or WAIT_S)
 
 
-def tool_get_task(args):
-    sid = args["session"]
-    res = S._load_json(os.path.join(S.session_dir(sid), "result.json"))
-    info = S.load_session(sid)
-    t = _RUNNING.get(sid)
-    if t and t.is_alive() or (not res and S._alive(info.get("pid"))):
-        return {"session": sid, "status": "RUNNING", "started": info.get("started")}
-    if res and (not info.get("pid") or info.get("ended")):
-        return res
-    return {"session": sid, "status": "CLOSED", "ended": info.get("ended"),
-            "note": "interactive session or no result recorded"}
+def tool_send_message(args):
+    sess = H.HUB.get(args["session"])
+    sess.send(args["text"], _client())
+    return _snap(sess, args.get("wait", True), args.get("timeout_s") or WAIT_S)
+
+
+def tool_get_session(args):
+    sess = H.HUB.get(args["session"])
+    return _snap(sess, bool(args.get("wait_s")), args.get("wait_s") or 0, events=int(args.get("events", 20) or 0))
+
+
+def tool_answer_permission(args):
+    sess = H.HUB.get(args["session"])
+    sess.answer(bool(args["allow"]), _client())
+    return _snap(sess, args.get("wait", True), args.get("timeout_s") or WAIT_S)
+
+
+def tool_cancel_turn(args):
+    sess = H.HUB.get(args["session"])
+    sess.cancel(_client())
+    return _snap(sess, True, 15)
+
+
+def tool_close_session(args):
+    sess = H.HUB.get(args["session"])
+    sess.close(_client())
+    return sess.snapshot()
 
 
 def tool_list_sessions(args):
-    return {"sessions": [_session_brief(s) for s in S.all_sessions()[:int(args.get("limit") or 20)]]}
+    me = _client()
+    return {"sessions": [dict(s.snapshot(), mine=s.info.get("owner") == me)
+                         for s in H.HUB.all(include_closed=bool(args.get("all")))]}
 
 
-def tool_open_window(args):
-    a = _ns(args)
-    S.check_rules(a.allow or [])
-    info = S.start_window(a)  # окно консоли с agy; сессию закроет поток окна AI Limits, когда agy выйдет
-    return {"opened": True, "session": info["id"], "account": info["name"]}
+def tool_run_task(args):
+    sess = H.HUB.start(_ns(args), owner=_client(), title=args.get("title"))
+    sess.send(args["prompt"], _client())
+    snap = _snap(sess, True, args.get("timeout_s") or WAIT_S)
+    if snap["state"] == "idle":  # ответ получен — задача закончена
+        sess.close(_client())
+        snap = dict(snap, state="closed", response=snap.get("last_response"))
+    return snap
 
 
 HANDLERS = {"catalog": tool_catalog, "list_accounts": tool_list_accounts, "list_profiles": tool_list_profiles,
-            "save_profile": tool_save_profile, "run_task": tool_run_task, "get_task": tool_get_task,
-            "list_sessions": tool_list_sessions, "open_window": tool_open_window}
+            "save_profile": tool_save_profile, "start_session": tool_start_session,
+            "send_message": tool_send_message, "get_session": tool_get_session,
+            "answer_permission": tool_answer_permission, "cancel_turn": tool_cancel_turn,
+            "close_session": tool_close_session, "list_sessions": tool_list_sessions, "run_task": tool_run_task}
 
 
 def _result(obj, error=False):
@@ -184,8 +229,9 @@ def _result(obj, error=False):
     return out
 
 
-def handle(msg):
-    """Один запрос JSON-RPC → ответ (или None для уведомлений)."""
+def handle(msg, client=None):
+    """Один запрос JSON-RPC → ответ (или None для уведомлений). client — имя клиента MCP (кто запускает сессии)."""
+    _CTX.client = client
     mid, method, params = msg.get("id"), msg.get("method"), msg.get("params") or {}
     if mid is None:  # уведомление (notifications/initialized и т. п.)
         return None
@@ -235,9 +281,11 @@ class _Handler(http.server.BaseHTTPRequestHandler):
     def log_message(self, *args):  # без вывода в консоль (у оконного exe её нет)
         pass
 
-    def _send(self, code, body=None):
+    def _send(self, code, body=None, headers=None):
         data = b"" if body is None else json.dumps(body, ensure_ascii=False).encode("utf-8")
         self.send_response(code)
+        for k, v in (headers or {}).items():
+            self.send_header(k, v)
         if data:
             self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(data)))
@@ -269,8 +317,16 @@ class _Handler(http.server.BaseHTTPRequestHandler):
             msg = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)).decode("utf-8"))
         except ValueError:
             return self._send(400, {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "parse error"}})
-        resp = [r for r in map(handle, msg) if r] if isinstance(msg, list) else handle(msg)
-        self._send(200, resp) if resp else self._send(202)
+        sid = self.headers.get("Mcp-Session-Id")
+        new_sid = None
+        for m in (msg if isinstance(msg, list) else [msg]):
+            if isinstance(m, dict) and m.get("method") == "initialize":  # имя клиента — для «кто запустил»
+                info = (m.get("params") or {}).get("clientInfo") or {}
+                new_sid = sid = secrets.token_hex(12)
+                CLIENTS[sid] = str(info.get("name") or "MCP")[:60]
+        client = CLIENTS.get(sid)
+        resp = ([r for r in (handle(m, client) for m in msg) if r] if isinstance(msg, list) else handle(msg, client))
+        self._send(200, resp, {"Mcp-Session-Id": new_sid} if new_sid else None) if resp else self._send(202)
 
     def do_GET(self):  # потока событий (SSE) нет — по спецификации ответ 405
         code = self._refused()
@@ -303,7 +359,7 @@ class McpHttpServer:
         self.httpd = _HTTPServer(("127.0.0.1", self.port), _Handler)
         self.httpd.key = self.key
         self.port = self.httpd.server_address[1]  # порт 0 (проверки) — выбранный системой
-        S.sweep()  # сессии, брошенные прежним запуском окна: убрать их файлы входа
+        H.HUB.load()  # сессии прежних запусков окна; брошенные — без файлов входа (sweep)
         self.thread = threading.Thread(target=self.httpd.serve_forever, name="mcp-http", daemon=True)
         self.thread.start()
         return self

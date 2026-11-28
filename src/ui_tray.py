@@ -271,6 +271,7 @@ class TrayMixin:
             lb.bind("<Button-1>", lambda e: (self.close_tray_menu(), cmd()))
 
         item(T("Открыть"), self.show_window)
+        item(T("Сессии агентов"), self.open_sessions)
         item(T("Обновить"), self.refresh)
         tk.Frame(box, bg=LINE, height=1).pack(fill="x", pady=5, padx=4)
         item(T("Выход"), self.quit_app)

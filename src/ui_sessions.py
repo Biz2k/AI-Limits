@@ -1,0 +1,383 @@
+"""Окно «Сессии агентов» (1.6.3): сессии agy, запущенные оркестраторами через MCP-сервер (agent_hub).
+
+Владелец видит ленту каждой сессии, пишет в неё, разрешает или отклоняет вызовы инструментов (вместе с
+оркестратором — кто первый), прерывает ход и закрывает сессию. Открывается кнопкой «Сессии» в шапке, пунктом
+меню трея и значками с номерами сессий на плитках аккаунтов (открывает сразу нужную сессию).
+"""
+import threading
+import tkinter as tk
+
+import agent_hub as H
+from i18n import T
+from ui_cards import _set
+from ui_theme import BG, BLUE, CARD, CARD_HI, FAINT, FG, FONT, FONT_D, FlatButton, GREEN, LINE, MUTED, RED, Tooltip, YELLOW
+
+STATE_VIEW = {  # состояние → (надпись, цвет)
+    "starting": ("запуск", MUTED), "working": ("работает", BLUE), "permission": ("ждёт разрешения", YELLOW),
+    "idle": ("ждёт сообщения", GREEN), "error": ("ошибка", RED), "suspended": ("приостановлена", FAINT),
+    "closed": ("закрыта", FAINT)}
+REFRESH_MS = 150
+SHOW_CLOSED = 10  # сколько последних закрытых сессий показывать в списке
+
+
+def state_text(state):
+    text, color = STATE_VIEW.get(state, (state, MUTED))
+    return T(text), color
+
+
+def who_text(who):
+    return {"владелец": T("Вы"), "правило": T("правило")}.get(who, who or "")
+
+
+class SessionsMixin:
+    # ------------------------------------------------ подписка на сессии
+    def setup_sessions(self):
+        self.sessions_win, self._sess_sel, self._sess_dirty, self._sess_flush_on = None, None, set(), False
+        H.HUB.listeners.append(self._on_hub)
+        threading.Thread(target=self._hub_load, name="hub-load", daemon=True).start()
+
+    def _hub_load(self):
+        try:
+            H.HUB.load()
+        finally:
+            self._on_hub(None)
+
+    def _on_hub(self, sid):
+        """Из любого потока: отметить изменение и обновить окно не чаще раза в REFRESH_MS."""
+        self._sess_dirty.add(sid)
+        if not self._sess_flush_on:
+            self._sess_flush_on = True
+            try:
+                self.root.after(REFRESH_MS, self._sess_flush)
+            except (RuntimeError, tk.TclError):  # окно уже закрыто
+                pass
+
+    def _sess_flush(self):
+        self._sess_flush_on = False
+        dirty, self._sess_dirty = self._sess_dirty, set()
+        self.update_session_badges()
+        if self.sessions_win and self.sessions_win.winfo_exists():
+            self._sess_list_render()
+            if self._sess_sel in dirty or None in dirty:
+                self._sess_view_render()
+
+    def open_sessions_count(self):
+        return len(H.HUB.all(include_closed=False))
+
+    def update_session_badges(self):
+        """Кнопка «Сессии» в шапке (с числом открытых) и значки 1, 2, 3… на плитках аккаунтов."""
+        n = self.open_sessions_count()
+        if getattr(self, "sessions_btn", None):
+            _set(self.sessions_btn, text=T("Сессии") + (f" · {n}" if n else ""))
+        for key, card in getattr(self, "cards", {}).items():
+            if "@" in key and ":" not in key and hasattr(card, "set_sessions"):
+                card.set_sessions([(s.hub.number(s), s.id, s.state) for s in H.HUB.by_account(key)])
+
+    # ------------------------------------------------ окно
+    def open_sessions(self, sid=None):
+        if sid:
+            self._sess_sel = sid
+        w = self.sessions_win
+        if w and w.winfo_exists():
+            w.deiconify()
+            w.lift()
+            w.focus_force()
+            self._sess_list_render()
+            self._sess_view_render()
+            return
+        w = self.sessions_win = tk.Toplevel(self.root)
+        w.title(T("Сессии агентов"))
+        w.configure(bg=BG)
+        try:
+            w.iconphoto(False, self.make_icon())
+        except Exception:
+            pass
+        w.geometry(self.s.get("sessions_geometry") or "980x620")
+        w.minsize(640, 380)
+        w.protocol("WM_DELETE_WINDOW", self.close_sessions)
+        left = tk.Frame(w, bg=CARD, width=290)
+        left.pack(side="left", fill="y")
+        left.pack_propagate(False)
+        tk.Label(left, text=T("Сессии агентов"), bg=CARD, fg=FG, font=(FONT_D, 12, "bold"), anchor="w",
+                 padx=14, pady=10).pack(fill="x")
+        self._sess_list = tk.Frame(left, bg=CARD)
+        self._sess_list.pack(fill="both", expand=True)
+        self._sess_empty = tk.Label(left, text="", bg=CARD, fg=FAINT, font=(FONT, 9), justify="left",
+                                    wraplength=260, anchor="nw", padx=14)
+        right = tk.Frame(w, bg=BG)
+        right.pack(side="left", fill="both", expand=True)
+        head = tk.Frame(right, bg=BG)
+        head.pack(fill="x", padx=16, pady=(12, 4))
+        self._sess_close_btn = FlatButton(head, T("Закрыть сессию"), self._sess_do_close)
+        self._sess_close_btn.pack(side="right")
+        self._sess_cancel_btn = FlatButton(head, T("Прервать"), self._sess_do_cancel)
+        self._sess_cancel_btn.pack(side="right", padx=(0, 6))
+        Tooltip(self._sess_cancel_btn, lambda: T("Остановить текущий ход агента"))
+        Tooltip(self._sess_close_btn, lambda: T("Остановить агента; позже сессию можно продолжить сообщением"))
+        self._sess_title = tk.Label(head, text="", bg=BG, fg=FG, font=(FONT_D, 13, "bold"), anchor="w")
+        self._sess_title.pack(fill="x")
+        self._sess_meta = tk.Label(right, text="", bg=BG, fg=MUTED, font=(FONT, 9), anchor="w", justify="left",
+                                   padx=16, wraplength=640)
+        self._sess_meta.pack(fill="x")
+        body = tk.Frame(right, bg=BG)
+        body.pack(fill="both", expand=True, padx=16, pady=8)
+        # высота 8 строк — запрос на место маленький, лента растягивается (иначе 24 строки по умолчанию вытесняли
+        # полосу разрешения и поле ввода из окна)
+        self._sess_text = tk.Text(body, height=8, bg=CARD, fg=FG, insertbackground=FG, relief="flat", wrap="word",
+                                  font=(FONT, 10), padx=12, pady=10, highlightthickness=0, state="disabled")
+        sb = tk.Scrollbar(body, command=self._sess_text.yview)
+        self._sess_text.configure(yscrollcommand=sb.set)
+        sb.pack(side="right", fill="y")
+        self._sess_text.pack(side="left", fill="both", expand=True)
+        for tag, color, font in (("who_user", BLUE, (FONT, 9, "bold")), ("who_agent", GREEN, (FONT, 9, "bold")),
+                                 ("time", FAINT, (FONT, 8)), ("thought", FAINT, (FONT, 9, "italic")),
+                                 ("tool", MUTED, (FONT, 9)), ("perm", YELLOW, (FONT, 9, "bold")),
+                                 ("error", RED, (FONT, 10)), ("note", FAINT, (FONT, 9, "italic")),
+                                 ("agent", FG, (FONT, 10)), ("user", FG, (FONT, 10))):
+            self._sess_text.tag_configure(tag, foreground=color, font=font)
+        self._sess_perm = tk.Frame(right, bg=CARD_HI)
+        self._sess_perm_lb = tk.Label(self._sess_perm, text="", bg=CARD_HI, fg=YELLOW, font=(FONT, 10), anchor="w",
+                                      justify="left", wraplength=520, padx=12, pady=8)
+        self._sess_perm_lb.pack(side="left", fill="x", expand=True)
+        FlatButton(self._sess_perm, T("Отклонить"), lambda: self._sess_do_answer(False), fg=RED).pack(
+            side="right", padx=(4, 10), pady=6)
+        FlatButton(self._sess_perm, T("Разрешить"), lambda: self._sess_do_answer(True), fg=GREEN).pack(
+            side="right", pady=6)
+        inp = tk.Frame(right, bg=BG)
+        inp.pack(fill="x", side="bottom", padx=16, pady=(0, 14))
+        self._sess_inp_row = inp
+        self._sess_send_btn = FlatButton(inp, T("Отправить"), self._sess_do_send)
+        self._sess_send_btn.pack(side="right", anchor="s")
+        Tooltip(self._sess_send_btn, lambda: T("Отправить сообщение агенту (Ctrl+Enter)"))
+        self._sess_input = tk.Text(inp, height=3, bg=CARD, fg=FG, insertbackground=FG, relief="flat", wrap="word",
+                                   font=(FONT, 10), padx=10, pady=6, highlightthickness=1,
+                                   highlightbackground=LINE, highlightcolor=BLUE)
+        self._sess_input.pack(side="left", fill="x", expand=True, padx=(0, 8))
+        self._sess_input.bind("<Control-Return>", lambda e: (self._sess_do_send(), "break")[1])
+        self._sess_status = tk.Label(right, text="", bg=BG, fg=FAINT, font=(FONT, 9), anchor="w", padx=16)
+        self._sess_status.pack(fill="x", side="bottom")
+        self._sess_rows, self._sess_rendered = {}, None
+        w.bind("<Configure>", lambda e: e.widget is w and self._sess_save_geometry())
+        self._sess_list_render()
+        self._sess_view_render()
+
+    def close_sessions(self):
+        w, self.sessions_win = self.sessions_win, None
+        if w and w.winfo_exists():
+            self._sess_save_geometry(w)
+            w.destroy()
+
+    def _sess_save_geometry(self, w=None):
+        w = w or self.sessions_win
+        try:
+            if w and w.state() == "normal":
+                self.s["sessions_geometry"] = w.geometry()
+        except tk.TclError:
+            pass
+
+    # ------------------------------------------------ список слева
+    def _sess_visible(self):
+        ss = H.HUB.all(include_closed=True)
+        opened = [s for s in ss if s.state != "closed"]
+        closed = [s for s in ss if s.state == "closed"][-SHOW_CLOSED:]
+        return opened + closed[::-1]
+
+    def _sess_list_render(self):
+        ss = self._sess_visible()
+        if self._sess_sel is None and ss:
+            self._sess_sel = ss[0].id
+        ids = [s.id for s in ss]
+        if list(self._sess_rows) != ids:  # набор изменился — собрать заново (редко)
+            for r in self._sess_rows.values():
+                r["row"].destroy()
+            self._sess_rows = {s.id: self._sess_row(s) for s in ss}
+        for s in ss:
+            self._sess_row_update(s)
+        if ss:
+            self._sess_empty.pack_forget()
+        else:
+            _set(self._sess_empty, text=T("Сессий пока нет. Их открывает модель-оркестратор через MCP-сервер "
+                                          "(⚙ → MCP-сервер → «Скопировать промт»)."))
+            self._sess_empty.pack(fill="x")
+
+    def _sess_row(self, s):
+        row = tk.Frame(self._sess_list, bg=CARD, cursor="hand2")
+        row.pack(fill="x", pady=1)
+        strip = tk.Frame(row, bg=CARD, width=4)
+        strip.pack(side="left", fill="y")
+        box = tk.Frame(row, bg=CARD)
+        box.pack(side="left", fill="x", expand=True, padx=(10, 8), pady=6)
+        top = tk.Frame(box, bg=CARD)
+        top.pack(fill="x")
+        name = tk.Label(top, bg=CARD, fg=FG, font=(FONT, 10, "bold"), anchor="w")
+        name.pack(side="left")
+        st = tk.Label(top, bg=CARD, font=(FONT, 8), anchor="e")
+        st.pack(side="right")
+        title = tk.Label(box, bg=CARD, fg=MUTED, font=(FONT, 9), anchor="w")
+        title.pack(fill="x")
+        owner = tk.Label(box, bg=CARD, fg=FAINT, font=(FONT, 8), anchor="w")
+        owner.pack(fill="x")
+        parts = (row, box, top, name, st, title, owner)
+        for wdg in parts:
+            wdg.bind("<Button-1>", lambda e, i=s.id: self._sess_select(i))
+        return {"row": row, "strip": strip, "parts": parts, "name": name, "st": st, "title": title, "owner": owner}
+
+    def _sess_row_update(self, s):
+        r = self._sess_rows.get(s.id)
+        if not r:
+            return
+        sel = s.id == self._sess_sel
+        bg = CARD_HI if sel else CARD
+        for wdg in r["parts"]:
+            _set(wdg, bg=bg)
+        text, color = state_text(s.state)
+        num = s.hub.number(s)
+        _set(r["strip"], bg=color if sel or s.state == "permission" else bg)
+        _set(r["name"], text=s.info["name"] + (f" · {num}" if num else ""), fg=FG if s.state != "closed" else FAINT)
+        _set(r["st"], text=text, fg=color)
+        title = s.info.get("title") or T("без названия")
+        _set(r["title"], text=title if len(title) <= 40 else title[:39] + "…")
+        _set(r["owner"], text=T("запустил: {who}", who=s.info.get("owner") or "—") + "  ·  " + (s.info.get("started") or "")[5:16])
+
+    def _sess_select(self, sid):
+        self._sess_sel = sid
+        self._sess_rendered = None
+        self._sess_list_render()
+        self._sess_view_render()
+
+    # ------------------------------------------------ лента справа
+    def _sess_current(self):
+        try:
+            return H.HUB.get(self._sess_sel) if self._sess_sel else None
+        except Exception:
+            return None
+
+    def _sess_view_render(self):
+        s = self._sess_current()
+        has = s is not None
+        for b in (self._sess_send_btn, self._sess_close_btn, self._sess_cancel_btn):
+            _set(b, fg=FG if has else FAINT)
+        if not has:
+            _set(self._sess_title, text=T("Сессия не выбрана"))
+            _set(self._sess_meta, text="")
+            self._sess_fill_text([])
+            self._sess_perm.pack_forget()
+            return
+        snap = s.snapshot()
+        text, color = state_text(s.state)
+        num = snap["number"]
+        _set(self._sess_title, text=(snap["title"] or T("без названия")) + f"   ·   {s.info['name']}" + (f" · {num}" if num else ""))
+        model = " ".join(s.info.get("agy_model") or [])
+        meta = [T("состояние: {state}", state=text), T("запустил: {who}", who=snap.get("owner") or "—"),
+                model.replace("--model ", "").replace("--effort ", ""),
+                T("папка: {cwd}", cwd=snap.get("cwd") or "")]
+        if s.spec.get("mode"):
+            meta.insert(3, T("режим: {mode}", mode=s.spec["mode"]))
+        extras = [T("навыки: {names}", names=", ".join(snap.get("skills") or []) or "—"),
+                  T("MCP: {names}", names=", ".join(snap.get("mcp") or []) or "—"),
+                  T("разрешено без вопроса: {rules}", rules=", ".join(snap.get("allow") or []) or "—")]
+        _set(self._sess_meta, text="   ·   ".join(m for m in meta if m) + "\n" + "   ·   ".join(extras), fg=MUTED)
+        _vis_btn(self._sess_cancel_btn, s.state in ("working", "permission"))
+        _vis_btn(self._sess_close_btn, s.state != "closed")
+        if snap.get("pending_permission"):
+            p = snap["pending_permission"]
+            _set(self._sess_perm_lb, text=T("Агент просит разрешения: {what}", what=p["title"]))
+            if not self._sess_perm.winfo_ismapped():
+                self._sess_perm.pack(fill="x", padx=16, pady=(0, 8), before=self._sess_inp_row)
+        else:
+            self._sess_perm.pack_forget()
+        with s.lock:
+            events = [dict(e) for e in s.events]
+        self._sess_fill_text(events)
+
+    def _sess_fill_text(self, events):
+        """Лента: дописываются новые события, растущее последнее — заменяется (без полной перерисовки)."""
+        t = self._sess_text
+        key = (self._sess_sel, len(events))
+        prev = self._sess_rendered
+        at_end = t.yview()[1] > 0.98
+        t.configure(state="normal")
+        if not prev or prev[0] != self._sess_sel or prev[1] > len(events):
+            t.delete("1.0", "end")
+            start = 0
+        else:
+            start = max(0, prev[1] - 1)  # последнее событие могло вырасти — перерисовать его
+            t.delete(f"ev{start}.first" if f"ev{start}" in t.tag_names() and t.tag_ranges(f"ev{start}") else "end-1c",
+                     "end")
+        for i in range(start, len(events)):
+            self._sess_put(t, i, events[i])
+        t.configure(state="disabled")
+        self._sess_rendered = key
+        if at_end or not prev or prev[0] != self._sess_sel:
+            t.see("end")
+
+    def _sess_put(self, t, i, e):
+        tag = f"ev{i}"
+        mark = t.index("end-1c")
+        kind, text = e.get("kind"), e.get("text", "")
+        ts = e.get("t", "")
+        if kind == "user":
+            who = who_text(e.get("who")) or T("Сообщение")
+            t.insert("end", f"\n{who}  ", ("who_user",), ts + "\n", ("time",), text + "\n", ("user",))
+        elif kind == "agent":
+            t.insert("end", "\n" + T("Агент") + "  ", ("who_agent",), ts + "\n", ("time",), text + "\n", ("agent",))
+        elif kind == "thought":
+            t.insert("end", "  … " + text.strip() + "\n", ("thought",))
+        elif kind == "tool":
+            st = {"completed": " ✓", "failed": " ✕"}.get(e.get("status"), "")
+            t.insert("end", "  ⚙ " + text + st + "\n", ("tool",))
+        elif kind == "permission":
+            d = e.get("decision")
+            if d is None:
+                line = T("Запрос разрешения: {what}", what=text)
+            else:
+                line = T("{decision}: {what} — {who}", decision=T("Разрешено") if d == "allow" else T("Отклонено"),
+                         what=text, who=who_text(e.get("who")))
+            t.insert("end", "  ! " + line + "\n", ("perm",))
+        elif kind == "error":
+            t.insert("end", "  ✕ " + text + "\n", ("error",))
+        else:
+            t.insert("end", "  — " + T(text) + (f" ({who_text(e.get('who'))})" if e.get("who") else "") + "\n", ("note",))
+        t.tag_add(tag, mark, "end-1c")
+
+    # ------------------------------------------------ действия владельца (в потоке: продолжение сессии ждёт agy)
+    def _sess_run(self, fn, done_text=None):
+        s = self._sess_current()
+        if not s:
+            return
+
+        def work():
+            try:
+                fn(s)
+                msg, color = done_text or "", FAINT
+            except Exception as e:
+                msg, color = str(e), RED
+            try:
+                self.root.after(0, lambda: self.sessions_win and _set(self._sess_status, text=msg, fg=color))
+            except (RuntimeError, tk.TclError):
+                pass
+        _set(self._sess_status, text=T("…"), fg=FAINT)
+        threading.Thread(target=work, name="sess-action", daemon=True).start()
+
+    def _sess_do_send(self):
+        text = self._sess_input.get("1.0", "end").strip()
+        if not text or not self._sess_current():
+            return
+        self._sess_input.delete("1.0", "end")
+        self._sess_run(lambda s: s.send(text, "владелец"))
+
+    def _sess_do_answer(self, allow):
+        self._sess_run(lambda s: s.answer(allow, "владелец"))
+
+    def _sess_do_cancel(self):
+        self._sess_run(lambda s: s.cancel("владелец"))
+
+    def _sess_do_close(self):
+        self._sess_run(lambda s: s.close("владелец"), T("Сессия закрыта"))
+
+
+def _vis_btn(btn, show):
+    if show and not btn.winfo_ismapped():
+        btn.pack(side="right", padx=(0, 6))
+    elif not show and btn.winfo_ismapped():
+        btn.pack_forget()

@@ -27,6 +27,7 @@ from ui_tray import TrayMixin  # noqa: E402
 from ui_history import HistoryMixin  # noqa: E402
 from ui_layout import LayoutMixin  # noqa: E402
 from ui_accounts import ACCENT, AccountsMixin  # noqa: E402
+from ui_sessions import SessionsMixin  # noqa: E402
 
 # ---------------------------------------------------------------- DPI / тема
 if os.name == "nt":
@@ -58,7 +59,7 @@ def save_settings(s):
 
 
 # ---------------------------------------------------------------- приложение
-class App(PopupsMixin, TrayMixin, HistoryMixin, LayoutMixin, AccountsMixin):
+class App(PopupsMixin, TrayMixin, HistoryMixin, LayoutMixin, AccountsMixin, SessionsMixin):
     def __init__(self, root, autostart=False):
         self.root = root
         self.s = load_settings()
@@ -104,6 +105,10 @@ class App(PopupsMixin, TrayMixin, HistoryMixin, LayoutMixin, AccountsMixin):
         self.menu_btn = FlatButton(hdr, "⚙", self.open_menu)
         self.menu_btn.pack(side="right", padx=(0, 6))
         self.menu_tip = Tooltip(self.menu_btn, T("Настройки"))
+        # «Сессии» — окно сессий агентов (1.6.3): слева от ⚙; число — открытые сессии
+        self.sessions_btn = FlatButton(hdr, T("Сессии"), self.open_sessions)
+        self.sessions_btn.pack(side="right", padx=(0, 6))
+        Tooltip(self.sessions_btn, lambda: T("Сессии агентов, запущенные моделями через MCP-сервер"))
         self.update_btn = FlatButton(hdr, "↑", self.open_update_popup, fg=GREEN)
         self.update_tip = Tooltip(self.update_btn, T("Проверить обновления"))
         self._update_info = None
@@ -132,6 +137,7 @@ class App(PopupsMixin, TrayMixin, HistoryMixin, LayoutMixin, AccountsMixin):
         tk.Frame(root, bg=BG, height=12).pack(fill="x")
 
         self.cards, self.card_order, self.footer = {}, [], None  # карточки живут всё время работы окна
+        self.setup_sessions()
         self.setup_tray()
         if self.tray_always():
             if autostart:  # автозапуск с галочкой «в трей при закрытии»: без окна
@@ -310,6 +316,13 @@ class App(PopupsMixin, TrayMixin, HistoryMixin, LayoutMixin, AccountsMixin):
     def quit_app(self):
         if self.root.state() != "withdrawn":
             self.persist()
+        self.close_sessions()
+        self.stop_mcp()
+        try:  # сессии агентов — приостановить (процессы agy остановить, продолжить можно потом)
+            import agent_hub
+            agent_hub.HUB.shutdown()
+        except Exception:
+            pass
         if getattr(self, "tray", None):
             self.tray.stop()
         self.root.destroy()
@@ -625,6 +638,7 @@ class App(PopupsMixin, TrayMixin, HistoryMixin, LayoutMixin, AccountsMixin):
         self._sync_footer()
         if relayout:
             self.layout_cards()
+        self.update_session_badges()  # значки сессий агентов на плитках (новые плитки — тоже)
         self.root.after_idle(self.autofit)  # содержимое стало выше или ниже — подогнать окно
 
         self.set_status_updated()

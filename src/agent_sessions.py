@@ -42,6 +42,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -361,12 +362,25 @@ def _restrict(path):
                        capture_output=True, creationflags=NO_WINDOW)
 
 
+_WRITE_LOCK = threading.Lock()
+
+
 def _write_json(path, data):
+    """Атомарная запись. Сессии пишут из нескольких потоков (agent_hub): общий замок, свой временный файл и
+    повтор — Windows на мгновение держит файл, пока его читает другой поток или антивирус."""
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=2)
-    os.replace(tmp, path)
+    tmp = f"{path}.{threading.get_ident()}.tmp"
+    with _WRITE_LOCK:
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, indent=2)
+        for i in range(20):
+            try:
+                os.replace(tmp, path)
+                return
+            except PermissionError:
+                if i == 19:
+                    raise
+                time.sleep(0.05)
 
 
 def build_home(home, spec):
@@ -519,7 +533,8 @@ def open_session(a, kind):
             "profile": profile, "spec": spec,
             "agy_model": margs, "started": dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S"), "ended": None}
     _write_json(os.path.join(session_dir(sid), "session.json"), info)
-    agy = margs + (["--mode", spec["mode"]] if spec.get("mode") else [])
+    # agy -p принимает только accept-edits | auto | plan; обычный режим — без ключа (1.6.3: «default» давал warning)
+    agy = margs + (["--mode", spec["mode"]] if spec.get("mode") and spec["mode"] != "default" else [])
     agy += ["--settings", json.dumps({"permissions": {"allow": spec["allow"]}}, ensure_ascii=False)]
     agy += ["--continue"] if a.session else []
     return info, home, agy

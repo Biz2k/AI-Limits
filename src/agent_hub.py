@@ -1,0 +1,513 @@
+"""Сессии агентов agy по протоколу ACP (`agy acp`, 1.6.3): долгоживущие, их держит окно AI Limits.
+
+Сессией управляют оркестратор (MCP-сервер, mcp_server.py) и владелец (окно «Сессии агентов», ui_sessions.py).
+Дом, вход и набор сессии готовит agent_sessions.open_session. Опыты 28.11.2026 (agy 1.5.19):
+  - один процесс `agy acp` = одна сессия; initialize → session/new {cwd, mcpServers} (MCP-серверы agy в этом режиме
+    из mcp_config.json дома не берёт — передаём сами) → session/set_config_option: model (имя без уровня),
+    thought_level (low|medium|high|xhigh), mode (default|accept-edits|auto|plan);
+  - session/prompt → поток session/update (agent_message_chunk, agent_thought_chunk, tool_call, tool_call_update,
+    session_info_update …) и ответ {stopReason};
+  - session/request_permission {toolCall, options[{optionId, kind: allow_once|allow_always|reject_once…}]} —
+    правила из settings.json agy здесь не применяет: правила набора (--allow) проверяем сами, остальное ждёт решения
+    владельца или оркестратора (кто первый);
+  - session/load {sessionId, cwd, mcpServers} — продолжение после перезапуска (agy повторяет историю потоком —
+    её не пишем, лента уже есть в events.jsonl).
+"""
+import fnmatch
+import json
+import os
+import subprocess
+import threading
+import time
+import types
+
+import agent_sessions as S
+
+STATES = ("starting", "working", "permission", "idle", "error", "suspended", "closed")
+OPEN = ("starting", "working", "permission", "idle", "error")  # процесс есть
+EFFORT_ACP = {"low": "low", "medium": "medium", "high": "high", "xhigh": "xhigh", "max": "xhigh"}
+MAX_EVENTS = 2000
+
+
+def _ns(**kw):
+    a = types.SimpleNamespace(account=None, prompt=None, profile=None, skills=None, mcp=None, plugins=None, allow=None,
+                              model=None, effort=None, mode=None, cwd=None, rules=None, session=None, extra=[], raw=[])
+    for k, v in kw.items():
+        setattr(a, k, v)
+    return a
+
+
+def acp_mcp(names):
+    """Серверы набора — в виде ACP (stdio: name/command/args/env[]; http: type/name/url/headers[])."""
+    servers, out = S.owner_mcp(), []
+    for n in names:
+        v = servers.get(n) or {}
+        url = v.get("url") or v.get("serverUrl")
+        if url:
+            out.append({"type": "http", "name": n, "url": url,
+                        "headers": [{"name": k, "value": x} for k, x in (v.get("headers") or {}).items()]})
+        elif v.get("command"):
+            out.append({"name": n, "command": v["command"], "args": list(v.get("args") or []),
+                        "env": [{"name": k, "value": x} for k, x in (v.get("env") or {}).items()]})
+    return out
+
+
+def model_options(spec, email):
+    """(модель без уровня, уровень ACP) из набора и настроек по умолчанию (agent_sessions.model_for)."""
+    args = S.model_for(email, spec.get("model"), spec.get("effort"))
+    model = args[args.index("--model") + 1] if "--model" in args else None
+    effort = args[args.index("--effort") + 1] if "--effort" in args else None
+    if model:
+        base, _, lvl = model.rpartition("-")
+        if base and lvl in S.EFFORTS:
+            model, effort = base, effort or lvl
+    return model, EFFORT_ACP.get(effort) if effort else None
+
+
+def rule_allows(rules, tool):
+    """Разрешает ли правило набора (--allow) вызов инструмента toolCall: command(…), read_file(…), write_file(…),
+    mcp(сервер/инструмент). Сомнение — не разрешает (решат владелец или оркестратор)."""
+    raw = tool.get("rawInput") or tool.get("args") or {}
+    kind, name = tool.get("kind") or "", tool.get("name") or ""
+    cmd = str(raw.get("CommandLine") or raw.get("command") or "").strip()
+    paths = [str(v) for k, v in raw.items() if isinstance(v, str) and ("path" in k.lower() or "file" in k.lower())]
+    for r in rules:
+        what, arg = r.split("(", 1)
+        arg = arg[:-1].strip()
+        if what == "command" and cmd and kind == "execute":
+            if fnmatch.fnmatchcase(cmd, arg) or cmd == arg or cmd.startswith(arg + " "):
+                return True
+        elif what in ("read_file", "write_file") and paths:
+            ok_kind = kind in ("read", "search") if what == "read_file" else kind in ("edit", "delete", "move", "read")
+            base = os.path.normcase(os.path.abspath(arg))
+            if ok_kind and all(os.path.normcase(os.path.abspath(p)).startswith(base) for p in paths):
+                return True
+        elif what == "mcp" and name and fnmatch.fnmatchcase(name.replace("__", "/"), arg):
+            return True
+    return False
+
+
+class AcpSession:
+    """Одна сессия: процесс agy acp, лента событий, очередь сообщений, ожидающее разрешение."""
+
+    def __init__(self, hub, info, home=None):
+        self.hub, self.info, self.home = hub, info, home
+        self.id, self.spec = info["id"], info["spec"]
+        self.lock = threading.RLock()
+        self.changed = threading.Condition(self.lock)
+        self.proc, self.rid, self.waiting = None, 0, {}
+        self.turn = None          # {"rid", "who", "text": [...]} — идёт ход агента
+        self.queue = []           # сообщения, пришедшие во время хода
+        self.pending = None       # {"rid", "tool", "options", "title"}
+        self.loading = False      # session/load повторяет историю — не писать её
+        self.events = self._read_events()
+        self.state = info.get("state") or "suspended"
+        if self.state in OPEN:  # окно закрыли, процесса больше нет
+            self.state = "suspended"
+        self.last_response = info.get("last_response") or ""
+
+    # ---------------- хранение
+    def _path(self, name):
+        return os.path.join(S.session_dir(self.id), name)
+
+    def _read_events(self):
+        out = []
+        try:
+            with open(self._path("events.jsonl"), encoding="utf-8") as f:
+                for line in f:
+                    if line.strip():
+                        out.append(json.loads(line))
+        except (OSError, ValueError):
+            pass
+        return out[-MAX_EVENTS:]
+
+    def _event(self, kind, text="", **kw):
+        ev = dict(kw, t=time.strftime("%H:%M:%S"), kind=kind, text=text)
+        with self.lock:
+            self.events.append(ev)
+            del self.events[:-MAX_EVENTS]
+            try:
+                with open(self._path("events.jsonl"), "a", encoding="utf-8") as f:
+                    f.write(json.dumps(ev, ensure_ascii=False) + "\n")
+            except OSError:
+                pass
+        self._changed()
+        return ev
+
+    def _save(self):
+        with self.lock:
+            self.info.update(state=self.state, last_response=self.last_response[-4000:])
+            info = {k: v for k, v in self.info.items() if k != "live"}
+        S._write_json(self._path("session.json"), info)
+
+    def _changed(self):
+        with self.changed:
+            self.changed.notify_all()
+        self.hub._notify(self)
+
+    def _set_state(self, st):
+        with self.lock:
+            self.state = st
+        self._save()
+        self._changed()
+
+    # ---------------- протокол
+    def _send(self, obj):
+        data = (json.dumps(obj, ensure_ascii=False) + "\n").encode("utf-8")
+        with self.lock:
+            if not self.proc or self.proc.poll() is not None:
+                raise S.SessionError("процесс агента не запущен")
+            self.proc.stdin.write(data)
+            self.proc.stdin.flush()
+
+    def _request(self, method, params, timeout=60):
+        with self.lock:
+            self.rid += 1
+            rid = self.rid
+            slot = self.waiting[rid] = {"done": threading.Event()}
+        self._send({"jsonrpc": "2.0", "id": rid, "method": method, "params": params})
+        if timeout is None:
+            return rid
+        if not slot["done"].wait(timeout):
+            raise S.SessionError(f"agy не ответил на {method} за {timeout} с")
+        if "error" in slot:
+            raise S.SessionError(f"{method}: {slot['error'].get('message', slot['error'])}")
+        return slot.get("result") or {}
+
+    def _reader(self, proc):
+        for raw in proc.stdout:
+            try:
+                msg = json.loads(raw.decode("utf-8", "replace"))
+            except ValueError:
+                continue
+            try:
+                self._on_message(msg)
+            except Exception as e:  # один кривой ответ не роняет сессию
+                self._event("error", f"{type(e).__name__}: {e}")
+        with self.lock:
+            gone = self.proc is proc
+        if gone and self.state not in ("closed", "suspended"):
+            for slot in list(self.waiting.values()):
+                slot.setdefault("error", {"message": "процесс агента завершился"})
+                slot["done"].set()
+            self.turn, self.pending = None, None
+            self._event("error", "процесс агента завершился")
+            self._set_state("suspended")
+            S.close_session(self.info)
+
+    def _on_message(self, msg):
+        if "id" in msg and "method" not in msg:  # ответ на наш запрос
+            with self.lock:
+                slot = self.waiting.pop(msg["id"], None)
+                turn = self.turn if self.turn and self.turn["rid"] == msg["id"] else None
+            if slot is not None:
+                slot.update({k: msg[k] for k in ("result", "error") if k in msg})
+                slot["done"].set()
+            if turn:
+                self._end_turn(msg)
+            return
+        method, params = msg.get("method"), msg.get("params") or {}
+        if method == "session/request_permission":
+            return self._on_permission(msg["id"], params)
+        if "id" in msg:  # другие запросы к клиенту (fs, terminal) — не умеем
+            self._send({"jsonrpc": "2.0", "id": msg["id"], "error": {"code": -32601, "message": "not supported"}})
+            return
+        if method == "session/update" and not self.loading:
+            self._on_update(params.get("update") or {})
+
+    def _on_update(self, u):
+        kind = u.get("sessionUpdate")
+        if kind in ("agent_message_chunk", "agent_thought_chunk"):
+            text = (u.get("content") or {}).get("text", "")
+            ev_kind = "agent" if kind == "agent_message_chunk" else "thought"
+            with self.lock:
+                if ev_kind == "agent" and self.turn is not None:
+                    self.turn["text"].append(text)
+                last = self.events[-1] if self.events else None
+                if last and last["kind"] == ev_kind and not last.get("done"):
+                    last["text"] += text  # кусок к текущему ответу (в файл — когда он закончится, _seal)
+                else:
+                    self._seal()
+                    self.events.append({"t": time.strftime("%H:%M:%S"), "kind": ev_kind, "text": text})
+            self._changed()
+        elif kind == "tool_call":
+            self._seal()
+            self._event("tool", u.get("title") or u.get("name") or "", tool_id=u.get("toolCallId"),
+                        tool_kind=u.get("kind"), status=u.get("status"))
+        elif kind == "tool_call_update" and u.get("status") in ("completed", "failed"):
+            with self.lock:
+                ev = next((e for e in reversed(self.events)
+                           if e["kind"] == "tool" and e.get("tool_id") == u.get("toolCallId")), None)
+                if ev:
+                    ev["status"] = u["status"]
+            self._changed()
+        elif kind == "session_info_update" and u.get("title"):
+            with self.lock:
+                if not self.info.get("title_set"):
+                    self.info["title"] = u["title"]
+            self._save()
+            self._changed()
+
+    def _seal(self):
+        """Закончить текущий кусочный ответ или размышление: записать их в файл ленты."""
+        with self.lock:
+            last = self.events[-1] if self.events else None
+            if last and last["kind"] in ("agent", "thought") and not last.get("done"):
+                last["done"] = True
+                try:
+                    with open(self._path("events.jsonl"), "a", encoding="utf-8") as f:
+                        f.write(json.dumps(last, ensure_ascii=False) + "\n")
+                except OSError:
+                    pass
+
+    def _on_permission(self, rid, params):
+        tool = params.get("toolCall") or {}
+        options = params.get("options") or []
+        title = tool.get("title") or tool.get("name") or "?"
+        if rule_allows(self.spec.get("allow") or [], tool):
+            opt = next((o for o in options if o.get("kind") == "allow_once"), None) or \
+                next((o for o in options if str(o.get("kind", "")).startswith("allow")), None)
+            if opt:
+                self._send({"jsonrpc": "2.0", "id": rid, "result": {"outcome": {"outcome": "selected",
+                                                                                "optionId": opt["optionId"]}}})
+                self._event("permission", title, decision="allow", who="правило")
+                return
+        self._seal()
+        with self.lock:
+            self.pending = {"rid": rid, "tool": tool, "options": options, "title": title}
+        self._event("permission", title, decision=None, tool_kind=tool.get("kind"))
+        self._set_state("permission")
+
+    def _end_turn(self, msg):
+        self._seal()
+        with self.lock:
+            turn, self.turn = self.turn, None
+            self.pending = None
+            # ответ именно этого хода (и пустой): иначе оркестратор принял бы прошлый ответ за новый
+            self.last_response = "".join(turn["text"]).strip()
+            nxt = self.queue.pop(0) if self.queue else None
+        if "error" in msg:
+            self._event("error", str((msg["error"] or {}).get("message", msg["error"])))
+            st = "error"
+        else:
+            reason = (msg.get("result") or {}).get("stopReason")
+            if reason and reason != "end_turn":
+                self._event("note", f"ход завершён: {reason}")
+            st = "idle"
+        if nxt:  # сообщение из очереди — сразу следующий ход, без промежуточного «ждёт»
+            self._prompt(*nxt)
+        else:
+            self._set_state(st)
+
+    # ---------------- действия
+    def start(self, resume=False):
+        """Запуск процесса: initialize → session/new или session/load → модель, уровень, режим."""
+        acc = S.find_account(self.info["email"])
+        if self.home is None:  # продолжение: дом и вход заново (open_session с --session)
+            info, self.home, _ = S.open_session(_ns(account=acc["email"], session=self.id), "acp")
+            self.info.update(pid=info["pid"], ended=None)
+        self._set_state("starting")
+        proc = subprocess.Popen(S.agy_command() + ["acp"], cwd=self.spec["cwd"], env=S.agy_env(self.home),
+                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                creationflags=S.NO_WINDOW)
+        with self.lock:
+            self.proc = proc
+        threading.Thread(target=self._reader, args=(proc,), name=f"acp-{self.id}", daemon=True).start()
+        try:
+            self._request("initialize", {"protocolVersion": 1, "clientCapabilities": {
+                "fs": {"readTextFile": False, "writeTextFile": False}, "terminal": False}}, 60)
+            mcp = acp_mcp(self.spec.get("mcp") or [])
+            acp_sid = self.info.get("acp_session")
+            if resume and acp_sid:
+                self.loading = True
+                try:
+                    self._request("session/load", {"sessionId": acp_sid, "cwd": self.spec["cwd"],
+                                                   "mcpServers": mcp}, 120)
+                finally:
+                    self.loading = False
+            else:
+                res = self._request("session/new", {"cwd": self.spec["cwd"], "mcpServers": mcp}, 120)
+                self.info["acp_session"] = acp_sid = res["sessionId"]
+            model, effort = model_options(self.spec, self.info["email"])
+            for cid, val in (("model", model), ("thought_level", effort), ("mode", self.spec.get("mode"))):
+                if val:
+                    self._request("session/set_config_option", {"sessionId": acp_sid, "configId": cid, "value": val}, 30)
+        except Exception as e:
+            self._event("error", str(e))
+            self.stop(suspend=True)
+            raise
+        self._set_state("idle")
+        return self
+
+    def send(self, text, who):
+        """Сообщение агенту (оркестратор или владелец); идёт ход — в очередь; сессия закрыта — продолжить."""
+        text = (text or "").strip()
+        if not text:
+            raise S.SessionError("пустое сообщение")
+        if self.state in ("suspended", "closed") or not self.proc or self.proc.poll() is not None:
+            self.start(resume=True)
+        with self.lock:
+            busy = self.turn is not None or self.state == "permission"
+            if busy:
+                self.queue.append((text, who))
+        if busy:
+            self._event("user", text, who=who, queued=True)
+        else:
+            self._prompt(text, who)
+
+    def _prompt(self, text, who):
+        if not (self.events and self.events[-1].get("kind") == "user" and self.events[-1].get("queued")
+                and self.events[-1]["text"] == text):
+            self._event("user", text, who=who)
+        with self.lock:
+            self.rid += 1
+            self.turn = {"rid": self.rid, "who": who, "text": []}
+            rid = self.rid
+        self._set_state("working")
+        self._send({"jsonrpc": "2.0", "id": rid, "method": "session/prompt", "params": {
+            "sessionId": self.info["acp_session"], "prompt": [{"type": "text", "text": text}]}})
+
+    def answer(self, allow, who):
+        """Решение по ожидающему разрешению (владелец или оркестратор — кто первый)."""
+        with self.lock:
+            p, self.pending = self.pending, None
+        if not p:
+            raise S.SessionError("нет запроса разрешения — его уже решили или он не приходил")
+        want = "allow" if allow else "reject"
+        opt = next((o for o in p["options"] if o.get("kind") == f"{want}_once"), None) or \
+            next((o for o in p["options"] if str(o.get("kind", "")).startswith(want)), None)
+        outcome = {"outcome": "selected", "optionId": opt["optionId"]} if opt else {"outcome": "cancelled"}
+        self._send({"jsonrpc": "2.0", "id": p["rid"], "result": {"outcome": outcome}})
+        self._event("permission", p["title"], decision="allow" if allow else "reject", who=who)
+        self._set_state("working" if self.turn else "idle")
+
+    def cancel(self, who):
+        if self.turn is None:
+            raise S.SessionError("агент сейчас не работает")
+        with self.lock:
+            self.queue.clear()
+            if self.pending:
+                self._send({"jsonrpc": "2.0", "id": self.pending["rid"], "result": {"outcome": {"outcome": "cancelled"}}})
+                self.pending = None
+        self._send({"jsonrpc": "2.0", "method": "session/cancel", "params": {"sessionId": self.info["acp_session"]}})
+        self._event("note", "ход прерван", who=who)
+
+    def stop(self, suspend=False):
+        """Остановить процесс. suspend — сессию можно продолжить (выход из AI Limits); иначе — закрыта."""
+        with self.lock:
+            proc, self.proc = self.proc, None
+            self.turn, self.pending, self.queue = None, None, []
+        if proc and proc.poll() is None:
+            try:
+                proc.stdin.close()
+                proc.wait(3)
+            except Exception:
+                pass
+            if proc.poll() is None:
+                subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], capture_output=True,
+                               creationflags=S.NO_WINDOW)
+        for slot in list(self.waiting.values()):
+            slot.setdefault("error", {"message": "сессия остановлена"})
+            slot["done"].set()
+        self.waiting.clear()
+        S.close_session(self.info)  # файл входа — удалить
+        self.info.update(pid=None, ended=time.strftime("%Y-%m-%d %H:%M:%S"))
+        self._set_state("suspended" if suspend else "closed")
+
+    def close(self, who):
+        self._seal()
+        self._event("note", "сессия закрыта", who=who)
+        self.stop()
+
+    def wait(self, timeout):
+        """Ждать конца хода, запроса разрешения или ошибки; вернуть снимок."""
+        end = time.time() + max(0, timeout or 0)
+        with self.changed:
+            while self.state in ("starting", "working") and time.time() < end:
+                self.changed.wait(min(1.0, end - time.time()))
+        return self.snapshot()
+
+    def snapshot(self, events=0):
+        with self.lock:
+            snap = {"session": self.id, "account": self.info["name"], "title": self.info.get("title") or "",
+                    "owner": self.info.get("owner"), "state": self.state, "number": self.hub.number(self),
+                    "started": self.info.get("started"), "cwd": self.spec.get("cwd"),
+                    "skills": self.spec.get("skills"), "mcp": self.spec.get("mcp"), "allow": self.spec.get("allow"),
+                    "last_response": self.last_response, "queued": len(self.queue)}
+            if self.pending:
+                snap["pending_permission"] = {"title": self.pending["title"], "kind": self.pending["tool"].get("kind")}
+            if events:
+                snap["events"] = [{k: e[k] for k in ("t", "kind", "text", "who", "decision", "status") if k in e}
+                                  for e in self.events[-events:]]
+        return snap
+
+
+class Hub:
+    """Все сессии окна. listeners — функции окна (вызываются из потоков; окно само переносит в свой цикл)."""
+
+    def __init__(self):
+        self.sessions, self.listeners, self.lock = {}, [], threading.RLock()
+        self.loaded = False
+
+    def _notify(self, sess):
+        for f in list(self.listeners):
+            try:
+                f(sess.id)
+            except Exception:
+                pass
+
+    def load(self):
+        """Сессии прошлых запусков окна (вид acp) — в список как приостановленные или закрытые."""
+        with self.lock:
+            if self.loaded:
+                return
+            self.loaded = True
+            S.sweep()  # сессии закрытого окна: файлы входа — удалить
+            for info in S.all_sessions():
+                if info.get("kind") == "acp" and info["id"] not in self.sessions:
+                    info.pop("live", None)
+                    self.sessions[info["id"]] = AcpSession(self, info)
+
+    def start(self, args, owner=None, title=None):
+        """Новая сессия: args — как у agent_sessions (account, skills, mcp, …, cwd)."""
+        info, home, _ = S.open_session(args, "acp")
+        info.update(owner=owner, title=title or "", title_set=bool(title))
+        sess = AcpSession(self, info, home)
+        with self.lock:
+            self.sessions[sess.id] = sess
+        sess.start()
+        return sess
+
+    def get(self, sid):
+        self.load()
+        with self.lock:
+            sess = self.sessions.get(sid)
+        if not sess:
+            raise S.SessionError(f"сессии {sid} нет")
+        return sess
+
+    def all(self, include_closed=True):
+        self.load()
+        with self.lock:
+            ss = list(self.sessions.values())
+        ss.sort(key=lambda s: s.info.get("started") or "")
+        return [s for s in ss if include_closed or s.state != "closed"]
+
+    def number(self, sess):
+        """Номер сессии у её аккаунта среди незакрытых (1, 2, 3 — значки на плитке); закрытая — 0."""
+        if sess.state == "closed":
+            return 0
+        same = [s for s in self.all(False) if s.info["email"].lower() == sess.info["email"].lower()]
+        return same.index(sess) + 1 if sess in same else 0
+
+    def by_account(self, email):
+        return [s for s in self.all(False) if s.info["email"].lower() == email.lower()]
+
+    def shutdown(self):
+        """Выход из AI Limits: процессы остановить, сессии остаются приостановленными — их можно продолжить."""
+        for s in self.all(False):
+            if s.state in OPEN:
+                s.stop(suspend=True)
+
+
+HUB = Hub()

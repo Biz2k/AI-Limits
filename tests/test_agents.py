@@ -37,6 +37,7 @@ import i18n  # noqa: E402
 i18n.set_lang("ru")
 import agent_sessions as S  # noqa: E402
 import mcp_server as M  # noqa: E402
+import agent_hub as H  # noqa: E402
 
 FAKE_RT = {"a@example.com": "1//fake-refresh-aaaa", "b@example.com": "1//fake-refresh-bbbb"}
 MCP_SECRET = "ha-secret-token-xyz"
@@ -236,40 +237,147 @@ def tool(tool_name, **args):
     return r, (json.loads(text) if not r["isError"] else text)
 
 
-def test_mcp_protocol_and_tools():
+def acp_reports(method=None):
+    p = os.environ["FAKE_AGY_OUT"]
+    rows = [json.loads(x) for x in open(p, encoding="utf-8")] if os.path.exists(p) else []
+    return [r for r in rows if r.get("acp") and (method is None or r.get("method") == method)]
+
+
+def skills_of(sid):
+    d = os.path.join(S.session_dir(sid), "home", S.CONFIG, "skills")
+    return sorted(os.listdir(d)) if os.path.isdir(d) else None
+
+
+def test_hub():
+    """agent_hub: сессия agy acp — набор, ход, лента, разрешения (правило / решение), очередь, прерывание,
+    закрытие, продолжение после «перезапуска окна»."""
+    H.HUB = hub = H.Hub()
+    seen = []
+    hub.listeners.append(seen.append)
+    a = H._ns(account="alpha", cwd=WORK, skills=["s1"], mcp=["srv1", "srv2"], allow=["command(git)"],
+              model="gemini-4-neon", effort="low", mode="plan")
+    sess = hub.start(a, owner="Orch", title="My task")
+    check(sess.state == "idle" and sess.info["acp_session"] == "fake-acp-1", "сессия запущена (acp), ждёт сообщения")
+    new = acp_reports("session/new")[-1]
+    check(new["cwd"] == WORK and new["token_email"] == "a@example.com" and new["auth_method"] == "consumer",
+          "session/new: папка и вход аккаунта из файла")
+    check(new["mcp"] == [{"name": "srv1", "command": "srv.exe", "args": ["--x"], "env": [{"name": "TOKEN", "value": MCP_SECRET}]},
+                         {"type": "http", "name": "srv2", "url": f"http://10.0.0.1/mcp/{MCP_SECRET}", "headers": []}],
+          "MCP набора — в session/new (stdio и http)")
+    conf = {r["config"]: r["value"] for r in acp_reports("session/set_config_option")}
+    check(conf == {"model": "gemini-4-neon", "thought_level": "low", "mode": "plan"}, "модель, уровень, режим")
+    check(skills_of(sess.id) == ["s1"], "навыки — только выбранные")
+    sess.send("hello", "Orch")
+    snap = sess.wait(10)
+    check(snap["state"] == "idle" and snap["last_response"] == "echo: hello", "ход: ответ кусками собран")
+    kinds = [e["kind"] for e in sess.events]
+    check(kinds == ["user", "thought", "agent"] and sess.events[0]["who"] == "Orch", "лента: сообщение, размышление, ответ")
+    check(sess.info["title"] == "My task", "название, заданное оркестратором, agy не меняет")
+    check(seen, "окно получает уведомления об изменениях")
+    sess.send("PERM git status", "Orch")
+    snap = sess.wait(10)
+    check(snap["last_response"] == "allowed" and "pending_permission" not in snap, "правило command(git) — разрешено само")
+    check(any(e["kind"] == "permission" and e.get("who") == "правило" for e in sess.events), "в ленте — кто разрешил")
+    sess.send("PERM Remove-Item x", "Orch")
+    snap = sess.wait(10)
+    check(snap["state"] == "permission" and snap["pending_permission"]["title"] == "Remove-Item x",
+          "нет правила — ждёт решения")
+    sess.send("after", "владелец")
+    check(sess.queue and sess.events[-1].get("queued"), "сообщение во время ожидания — в очередь")
+    sess.answer(False, "владелец")
+    snap = sess.wait(10)
+    for _ in range(100):
+        if sess.last_response == "echo: after" and sess.state == "idle":
+            break
+        time.sleep(0.1)
+    check(acp_reports("permission_answer")[-1]["outcome"] == {"outcome": "selected", "optionId": "deny"},
+          "отказ владельца дошёл до agy")
+    check(sess.last_response == "echo: after", "после хода — сообщение из очереди")
+    try:
+        sess.answer(True, "Orch")
+        check(False, "второй ответ — ошибка")
+    except S.SessionError:
+        check(True, "ответить можно только раз (кто первый)")
+    sess.send("SLOW", "Orch")
+    time.sleep(0.5)
+    sess.cancel("владелец")
+    snap = sess.wait(10)
+    check(snap["state"] == "idle" and any(e["kind"] == "note" and "ходом" not in e["text"] for e in sess.events),
+          "прерывание хода")
+    tok = os.path.join(S.session_dir(sess.id), "home", S.TOKEN_FILE)
+    check(os.path.exists(tok), "пока сессия открыта — файл входа есть")
+    hub.shutdown()  # выход из AI Limits
+    check(sess.state == "suspended" and not os.path.exists(tok), "выход: сессия приостановлена, файла входа нет")
+    H.HUB = hub2 = H.Hub()  # новый запуск окна
+    again = hub2.get(sess.id)
+    check(again.state == "suspended" and [e["kind"] for e in again.events][:3] == ["user", "thought", "agent"],
+          "после перезапуска: сессия и её лента — с диска")
+    again.send("resume", "Orch")
+    snap = again.wait(10)
+    check(acp_reports("session/load")[-1]["session"] == "fake-acp-1" and snap["last_response"] == "echo: resume",
+          "продолжение: session/load той же сессии agy")
+    check(not any("REPLAY" in e["text"] for e in again.events), "повтор истории при load в ленту не попал")
+    check(hub2.number(again) == 1 and hub2.by_account("a@example.com") == [again], "номер сессии у аккаунта")
+    again.close("Orch")
+    check(again.state == "closed" and hub2.number(again) == 0 and not os.path.exists(tok), "закрытие")
+    check(H.rule_allows(["command(dotnet *)"], {"kind": "execute", "rawInput": {"CommandLine": "dotnet build"}})
+          and not H.rule_allows(["command(git)"], {"kind": "execute", "rawInput": {"CommandLine": "gitx"}})
+          and H.rule_allows(["mcp(siemens-toolkit/*)"], {"name": "siemens-toolkit__tia_read"})
+          and not H.rule_allows(["read_file(D:\\Work)"], {"kind": "read", "rawInput": {"AbsolutePath": "C:\\x"}}),
+          "правила: команда со звёздочкой, точное начало, MCP, папка")
+
+
+def test_mcp_tools():
+    H.HUB = H.Hub()
     r = call("initialize", {"protocolVersion": "2025-03-26"})["result"]
     check(r["protocolVersion"] == "2025-03-26" and r["serverInfo"]["name"] == "ai-limits", "initialize")
     check(M.handle({"jsonrpc": "2.0", "method": "notifications/initialized"}) is None, "уведомление — без ответа")
     names = [t["name"] for t in call("tools/list")["result"]["tools"]]
-    check(names == ["catalog", "list_accounts", "list_profiles", "save_profile", "run_task", "get_task",
-                    "list_sessions", "open_window"], "tools/list: 8 инструментов")
+    check(names == ["catalog", "list_accounts", "list_profiles", "save_profile", "start_session", "send_message",
+                    "get_session", "answer_permission", "cancel_turn", "close_session", "list_sessions", "run_task"],
+          "tools/list: 12 инструментов")
     check(call("tools/call", {"name": "nope"})["error"]["code"] == -32602, "неизвестный инструмент — ошибка")
     _, acc = tool("list_accounts")
     check([a["name"] for a in acc["accounts"]] == ["Alpha", "b"], "list_accounts: имена без email")
-    _, res = tool("run_task", account="Alpha", prompt="hi", cwd=WORK, skills=["s1"], mcp=["srv1"], effort="low")
-    check(res["status"] == "SUCCESS" and last()["skills"] == ["s1"], "run_task: ответ и набор")
-    _, bg = tool("run_task", account="b", prompt="bg", cwd=WORK, wait=False)
-    for _ in range(100):
-        _, st = tool("get_task", session=bg["session"])
-        if st["status"] != "RUNNING":
-            break
-        time.sleep(0.1)
-    check(bg["status"] == "RUNNING" and st["status"] == "SUCCESS", "run_task wait=false и get_task")
-    r, err = tool("run_task", account="Alpha", prompt="x")
+    _, st = tool("start_session", account="Alpha", cwd=WORK, title="T", prompt="hi", skills=["s1"])
+    check(st["state"] == "idle" and st["last_response"] == "echo: hi" and st["number"] == 1, "start_session с первым сообщением")
+    sid = st["session"]
+    _, st = tool("send_message", session=sid, text="PERM Remove-Item x")
+    check(st["state"] == "permission" and st["pending_permission"]["kind"] == "execute", "send_message: ждёт разрешения")
+    _, st = tool("answer_permission", session=sid, allow=True)
+    check(st["state"] == "idle" and st["last_response"] == "allowed", "answer_permission: разрешено оркестратором")
+    _, st = tool("get_session", session=sid, events=3)
+    check(len(st["events"]) == 3 and st["events"][-1]["kind"] == "agent", "get_session: последние события")
+    _, ls = tool("list_sessions")
+    check([s["session"] for s in ls["sessions"]] == [sid], "list_sessions: открытые")
+    _, st = tool("close_session", session=sid)
+    check(st["state"] == "closed" and tool("list_sessions")[1]["sessions"] == [], "close_session")
+    check(len(tool("list_sessions", all=True)[1]["sessions"]) >= 1, "list_sessions all — и закрытые")
+    _, res = tool("run_task", account="b", prompt="one shot", cwd=WORK)
+    check(res["state"] == "closed" and res["response"] == "echo: one shot", "run_task: ответ, сессия закрыта")
+    _, res = tool("run_task", account="b", prompt="PERM Remove-Item y", cwd=WORK, timeout_s=5)
+    check(res["state"] == "permission", "run_task: ждёт разрешения — сессия остаётся открытой")
+    tool("answer_permission", session=res["session"], allow=False)
+    tool("close_session", session=res["session"])
+    r, err = tool("start_session", account="Alpha")
     check(r["isError"] and "cwd" in err, "нет обязательного cwd — ошибка инструмента")
-    r, err = tool("run_task", account="Alpha", prompt="x", cwd=WORK, skills=["nope"])
+    r, err = tool("start_session", account="Alpha", cwd=WORK, skills=["nope"])
     check(r["isError"] and "s1" in err, "неизвестный навык — ошибка с подсказкой")
+    r, err = tool("send_message", session="19990101-000000-0000", text="x")
+    check(r["isError"], "неизвестная сессия — ошибка")
 
 
-def post(url, body, origin=None, raw=None):
+def post(url, body, origin=None, raw=None, headers=None, want_headers=False):
     req = urllib.request.Request(url, data=raw if raw is not None else json.dumps(body).encode(),
-                                 headers=dict({"Content-Type": "application/json"}, **({"Origin": origin} if origin else {})))
+                                 headers=dict({"Content-Type": "application/json"}, **({"Origin": origin} if origin else {}),
+                                              **(headers or {})))
     try:
         with urllib.request.urlopen(req, timeout=30) as r:
             data = r.read()
-            return r.status, (json.loads(data) if data else None)
+            out = r.status, (json.loads(data) if data else None)
+            return out + (dict(r.headers),) if want_headers else out
     except urllib.error.HTTPError as e:
-        return e.code, None
+        return (e.code, None, {}) if want_headers else (e.code, None)
 
 
 def test_mcp_http():
@@ -301,11 +409,17 @@ def test_mcp_http():
         except urllib.error.HTTPError as e:
             code = e.code
         check(code == 405, "GET (потока событий нет) — 405")
-        code, r = post(url, {"jsonrpc": "2.0", "id": 8, "method": "tools/call",
+        code, r, hd = post(url, {"jsonrpc": "2.0", "id": 8, "method": "initialize",
+                                 "params": {"clientInfo": {"name": "Orch-A"}}}, want_headers=True)
+        msid = hd.get("Mcp-Session-Id")
+        check(code == 200 and msid, "initialize выдаёт Mcp-Session-Id")
+        code, r = post(url, {"jsonrpc": "2.0", "id": 9, "method": "tools/call",
                              "params": {"name": "run_task", "arguments": {"account": "b", "prompt": "via http",
-                                                                         "cwd": WORK, "skills": ["s2"]}}})
+                                                                         "cwd": WORK, "skills": ["s2"]}}},
+                       headers={"Mcp-Session-Id": msid})
         res = json.loads(r["result"]["content"][0]["text"])
-        check(res["status"] == "SUCCESS" and last()["skills"] == ["s2"], "задача по ссылке")
+        check(res["response"] == "echo: via http" and skills_of(res["session"]) == ["s2"], "задача по ссылке")
+        check(H.HUB.get(res["session"]).info["owner"] == "Orch-A", "кто запустил — имя клиента MCP")
         busy = M.McpHttpServer(srv.port, "other")
         try:
             busy.start()
@@ -348,7 +462,7 @@ if __name__ == "__main__":
     setup()
     try:
         for t in (test_accounts_and_models, test_catalog, test_run_set, test_profiles_resume_clean, test_token_errors,
-                  test_mcp_protocol_and_tools, test_mcp_http, test_window_and_sweep):
+                  test_hub, test_mcp_tools, test_mcp_http, test_window_and_sweep):
             print(t.__name__)
             t()
         print("все проверки агентов прошли")

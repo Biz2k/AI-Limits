@@ -1,0 +1,148 @@
+"""Поддельный `agy acp` для проверок (протокол ACP по stdio, JSON-RPC построчно).
+
+Сообщения: «PERM <команда>» — вызов инструмента с запросом разрешения; «SLOW» — долгий ход (до session/cancel);
+иначе — размышление и ответ «echo: <текст>» двумя кусками. В FAKE_AGY_OUT пишется, что пришло (без токенов)."""
+import json
+import os
+import queue
+import sys
+import threading
+import time
+
+OUT = os.environ.get("FAKE_AGY_OUT")
+inbox = queue.Queue()
+lock = threading.Lock()
+home = os.environ.get("USERPROFILE", "")
+
+
+def report(**kw):
+    if OUT:
+        with open(OUT, "a", encoding="utf-8") as f:
+            f.write(json.dumps(dict(kw, acp=True, home=home), ensure_ascii=False) + "\n")
+
+
+def send(obj):
+    with lock:
+        sys.stdout.write(json.dumps(obj, ensure_ascii=False) + "\n")
+        sys.stdout.flush()
+
+
+def update(sid, **u):
+    send({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": sid, "update": u}})
+
+
+def chunk(sid, kind, text):
+    update(sid, sessionUpdate=kind, content={"type": "text", "text": text})
+
+
+def reader():
+    for line in sys.stdin:
+        if line.strip():
+            inbox.put(json.loads(line))
+    inbox.put(None)
+
+
+pending_answers = {}
+cancelled = threading.Event()
+
+
+def wait_for(pred, sec=30):
+    """Следующее сообщение, подходящее под pred (остальные откладываются — главный цикл их обработает)."""
+    end, later = time.time() + sec, []
+    try:
+        while time.time() < end:
+            if cancelled.is_set():
+                return None
+            try:
+                m = inbox.get(timeout=0.1)
+            except queue.Empty:
+                continue
+            if m is None:
+                sys.exit(0)
+            if pred(m):
+                return m
+            if m.get("method") == "session/cancel":
+                cancelled.set()
+                return None
+            later.append(m)
+    finally:
+        for m in later:
+            inbox.put(m)
+    return None
+
+
+def prompt(mid, sid, text, first):
+    cancelled.clear()
+    if text.startswith("PERM "):
+        cmd = text[5:]
+        tool = {"toolCallId": "call_1", "name": "run_command", "kind": "execute", "title": cmd,
+                "status": "pending", "rawInput": {"CommandLine": cmd}}
+        update(sid, sessionUpdate="tool_call", **dict(tool, status="in_progress"))
+        send({"jsonrpc": "2.0", "id": 900, "method": "session/request_permission", "params": {
+            "sessionId": sid, "toolCall": tool, "options": [
+                {"optionId": "allow", "name": "Allow", "kind": "allow_once"},
+                {"optionId": "always", "name": "Always", "kind": "allow_always"},
+                {"optionId": "deny", "name": "Deny", "kind": "reject_once"}]}})
+        ans = wait_for(lambda m: m.get("id") == 900 and "method" not in m, 60)
+        if ans is None:
+            send({"jsonrpc": "2.0", "id": mid, "result": {"stopReason": "cancelled"}})
+            return
+        out = (ans.get("result") or {}).get("outcome") or {}
+        ok = out.get("optionId") in ("allow", "always")
+        report(method="permission_answer", outcome=out)
+        update(sid, sessionUpdate="tool_call_update", toolCallId="call_1", status="completed" if ok else "failed")
+        chunk(sid, "agent_message_chunk", "allowed" if ok else "denied")
+    elif text == "SLOW":
+        chunk(sid, "agent_message_chunk", "working")
+        if wait_for(lambda m: False, 20) is None and cancelled.is_set():
+            send({"jsonrpc": "2.0", "id": mid, "result": {"stopReason": "cancelled"}})
+            return
+    else:
+        chunk(sid, "agent_thought_chunk", "thinking")
+        chunk(sid, "agent_message_chunk", "echo: ")
+        chunk(sid, "agent_message_chunk", text)
+        if first:
+            update(sid, sessionUpdate="session_info_update", title="Fake title")
+    send({"jsonrpc": "2.0", "id": mid, "result": {"stopReason": "end_turn"}})
+
+
+def main():
+    threading.Thread(target=reader, daemon=True).start()
+    prompts = 0
+    while True:
+        m = inbox.get()
+        if m is None:
+            return
+        method, mid, params = m.get("method"), m.get("id"), m.get("params") or {}
+        if method == "initialize":
+            send({"jsonrpc": "2.0", "id": mid, "result": {"protocolVersion": 1}})
+        elif method == "session/new":
+            tok = os.path.join(home, ".gemini", "antigravity-cli", "antigravity-oauth-token")
+            t = json.load(open(tok, encoding="utf-8")) if os.path.exists(tok) else {}
+            report(method=method, cwd=params.get("cwd"), mcp=params.get("mcpServers"),
+                   token_email=t.get("id_token_email"), auth_method=t.get("auth_method"))
+            send({"jsonrpc": "2.0", "id": mid, "result": {"sessionId": "fake-acp-1"}})
+        elif method == "session/load":
+            report(method=method, session=params.get("sessionId"), mcp=params.get("mcpServers"))
+            chunk(params.get("sessionId"), "agent_message_chunk", "REPLAY")  # история — её писать не надо
+            send({"jsonrpc": "2.0", "id": mid, "result": {}})
+        elif method == "session/set_config_option":
+            report(method=method, config=params.get("configId"), value=params.get("value"))
+            send({"jsonrpc": "2.0", "id": mid, "result": {}})
+        elif method == "session/prompt":
+            text = "".join(p.get("text", "") for p in params.get("prompt") or [])
+            report(method=method, text=text)
+            prompts += 1
+            threading.Thread(target=prompt, args=(mid, params.get("sessionId"), text, prompts == 1),
+                             daemon=True).start()
+        elif method == "session/cancel":
+            cancelled.set()
+        elif mid is not None and "method" not in m:
+            inbox.put(m)  # ответ на запрос разрешения — его ждёт поток хода
+            time.sleep(0.05)
+        elif mid is not None:
+            send({"jsonrpc": "2.0", "id": mid, "error": {"code": -32601, "message": "unknown"}})
+
+
+if __name__ == "__main__":
+    main()

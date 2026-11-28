@@ -4,6 +4,11 @@ import json
 import os
 import sys
 
+if sys.argv[1:2] == ["acp"]:  # протокол ACP (agent_hub) — отдельный поддельный сервер
+    import fake_agy_acp
+    fake_agy_acp.main()
+    sys.exit(0)
+
 
 def load(*parts, default=None):
     p = os.path.join(home, *parts)

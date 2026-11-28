@@ -25,6 +25,8 @@ import tempfile  # noqa: E402
 import ui_accounts  # noqa: E402
 
 storage.APPDIR = tempfile.mkdtemp(prefix="ailimits_gui_")  # история пишется во временную папку
+import agent_sessions  # noqa: E402
+agent_sessions.DATA = os.path.join(storage.APPDIR, "agents")  # сессии агентов — тоже во временной папке
 RESET = history._iso(time.time() + 72 * 3600)
 
 SAVED, SWITCHED, IDE_CALLS = [], [], []
@@ -654,6 +656,68 @@ def main():
         app.stop_mcp()
         app.status_sticky = 0  # сообщение о MCP — не мешать следующим шагам
         app.set_status_updated()
+    # окно «Сессии агентов» (1.6.3): значок на плитке, кнопка в шапке, лента, разрешение, сообщение владельца
+    import agent_hub
+    hub = agent_hub.HUB
+    sid = "20261128-120000-aaaa"
+    info = {"id": sid, "email": "a@example.com", "name": "Alpha", "kind": "acp", "owner": "Claude Code",
+            "title": "Проверка окна", "started": "2026-11-28 12:00:00", "agy_model": ["--model", "gemini-4-neon"],
+            "spec": {"cwd": "D:\\Work", "skills": ["s1"], "mcp": [], "plugins": [], "allow": ["command(git)"],
+                     "mode": "plan"}}
+    os.makedirs(os.path.join(agent_sessions.DATA, "sessions", sid), exist_ok=True)
+    sess = agent_hub.AcpSession(hub, info)
+    sess.events = [{"t": "12:00:01", "kind": "user", "text": "Сделай отчёт", "who": "Claude Code"},
+                   {"t": "12:00:02", "kind": "thought", "text": "думаю", "done": True},
+                   {"t": "12:00:03", "kind": "tool", "text": "Remove-Item x", "status": None},
+                   {"t": "12:00:03", "kind": "permission", "text": "Remove-Item x", "decision": None}]
+    sess.state = "permission"
+    sess.pending = {"rid": 1, "tool": {"kind": "execute"}, "options": [], "title": "Remove-Item x"}
+    calls = []
+
+    def fake_answer(allow, who):
+        calls.append(("answer", allow, who))
+        sess.pending, sess.state = None, "working"
+        hub._notify(sess)
+
+    def fake_send(text, who):
+        calls.append(("send", text, who))
+        sess.events.append({"t": "12:01:00", "kind": "user", "text": text, "who": who})
+        hub._notify(sess)
+    sess.answer, sess.send = fake_answer, fake_send
+    hub.sessions[sid], hub.loaded = sess, True
+    app.update_session_badges()
+    card = app.cards["a@example.com"]
+    assert [m.cget("text") for m in card.sess_marks] == ["1"], "нет значка сессии на плитке"
+    assert app.sessions_btn.cget("text") == "Сессии · 1", app.sessions_btn.cget("text")
+    assert not app.cards["b@example.com"].sess_marks                     # у другого аккаунта значков нет
+    yield wait(0.3)                                                    # значок показан на экране
+    sess_errors = []
+    root.report_callback_exception = lambda *a: sess_errors.append(a[1])
+    card.sess_marks[0].event_generate("<Button-1>")                      # щелчок по значку — окно на этой сессии
+    yield wait(0.5)
+    assert app.sessions_win is not None, [repr(e) for e in sess_errors][-3:]
+    yield wait(1, lambda: app.sessions_win is not None and app.sessions_win.winfo_ismapped(), "окно сессий не открылось")
+    win = app.sessions_win
+    assert app._sess_sel == sid
+    lent = app._sess_text.get("1.0", "end")
+    assert "Сделай отчёт" in lent and "Remove-Item x" in lent and "Claude Code" in lent, lent
+    assert app._sess_perm.winfo_ismapped() and "Remove-Item x" in app._sess_perm_lb.cget("text")
+    assert "Alpha · 1" in app._sess_rows[sid]["name"].cget("text") and "ждёт разрешения" in app._sess_rows[sid]["st"].cget("text")
+    allow_btn = next(w for w in walk_all(app._sess_perm) if isinstance(w, tk.Label) and w.cget("text") == "Разрешить")
+    allow_btn.event_generate("<Button-1>")
+    yield wait(2, lambda: ("answer", True, "владелец") in calls and not app._sess_perm.winfo_ismapped(),
+               "«Разрешить» не дошло до сессии")
+    app._sess_input.insert("1.0", "Поправь вывод")
+    assert "<Control-Key-Return>" in app._sess_input.bind()            # Ctrl+Enter — отправить
+    app._sess_send_btn.event_generate("<Button-1>")
+    yield wait(2, lambda: ("send", "Поправь вывод", "владелец") in calls and "Поправь вывод" in app._sess_text.get("1.0", "end"),
+               "сообщение владельца не отправилось")
+    assert app._sess_input.get("1.0", "end").strip() == ""
+    app.close_sessions()
+    assert app.sessions_win is None and not win.winfo_exists()
+    del hub.sessions[sid]
+    app.update_session_badges()
+    assert not card.sess_marks and app.sessions_btn.cget("text") == "Сессии"
 
     def chip(text):
         return next(w for w in walk_all(app.menu_win) if isinstance(w, tk.Label) and w.cget("text") == text)
