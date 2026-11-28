@@ -382,11 +382,11 @@ class SessionsMixin:
             btn.pack_forget()
 
     def _sess_quote(self):
-        """Выделенное в ленте — в поле ввода цитатой (строки с «> » и пометкой, что это цитата из ответа агента)."""
+        """Выделенное в ленте — в поле ввода цитатой: строки с «> », после — новая строка для своего текста."""
         text = self._sess_selected_text()
         if not text:
             return
-        quote = T("Цитата из твоего ответа:") + "\n" + "\n".join("> " + ln for ln in text.splitlines()) + "\n\n"
+        quote = "\n".join("> " + ln for ln in text.splitlines()) + "\n"  # строки с «> » — цитата (владелец)
         inp = self._sess_input
         if inp.get("1.0", "end-1c").strip() and not inp.get("end-2c", "end-1c") == "\n":
             quote = "\n" + quote

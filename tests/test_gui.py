@@ -745,7 +745,8 @@ def main():
     assert app._sess_quote_btn.winfo_ismapped() and app._sess_quote_btn.winfo_rooty() < app._sess_send_btn.winfo_rooty()
     app._sess_quote()
     q = app._sess_input.get("1.0", "end")
-    assert q.startswith("Цитата из твоего ответа:\n> ") and "> Сделай отчёт" in q, q
+    assert q.startswith("> ") and "> Сделай отчёт" in q and q.endswith("\n\n") and not q.endswith("\n\n\n"), repr(q)
+    assert app._sess_text.cget("inactiveselectbackground") == app._sess_text.cget("selectbackground")  # видно без фокуса
     app._sess_input.delete("1.0", "end")
     app._sess_text.tag_remove("sel", "1.0", "end")
     app._sess_quote_sync()
@@ -781,6 +782,8 @@ def main():
     pen = next(w for w in mk.master.master.winfo_children() if isinstance(w, tk.Label) and w.cget("text") == "✎")
     w_on, h_on = mk.winfo_width(), mk.winfo_height()
     assert mk.cget("bg") == ui_theme_.BLUE and mk.cget("fg") == "white"        # включена — как выбранная кнопка
+    import tkinter.font as _tkf
+    assert mk.winfo_width() <= _tkf.Font(font=(ui_theme_.FONT, 9, "bold")).measure("mcp") + 6, mk.winfo_width()  # узкая
     assert abs(h_on - pen.winfo_height()) <= 1 and abs((mk.winfo_rooty() + h_on / 2) - (pen.winfo_rooty() + pen.winfo_height() / 2)) <= 2, \
         (h_on, pen.winfo_height(), mk.winfo_rooty(), pen.winfo_rooty())       # высота и уровень — как у ✎
     name_box = next(c for c in mk.master.master.winfo_children() if isinstance(c, tk.Frame) and c is not mk.master)

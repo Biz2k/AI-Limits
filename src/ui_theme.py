@@ -172,6 +172,8 @@ def edit_support(w, readonly=False, extra=()):
             return "break"
         return None
     w.bind("<Control-KeyPress>", on_key, add="+")
+    if isinstance(w, tk.Text):  # выделение видно и без фокуса (меню правой кнопки забирает фокус — владелец)
+        w.configure(inactiveselectbackground=w.cget("selectbackground"))
     w._edit_key = on_key  # для проверок: клавиатурные события Tk идут только окну с фокусом
     if readonly:  # недоступный для ввода Text сам фокус не берёт — без фокуса не работает Ctrl+C
         w.bind("<Button-1>", lambda e: w.focus_set(), add="+")
