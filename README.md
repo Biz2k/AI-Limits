@@ -2,7 +2,7 @@
 
 🌐 **🇬🇧 English** | [🇷🇺 Русский](README.ru.md) | [🇺🇦 Українська](README.ua.md)
 
-[![Version](https://img.shields.io/badge/version-v1.6.2-2f7de1.svg)](https://github.com/Biz2k/AI-Limits/releases/tag/v1.6.2)
+[![Version](https://img.shields.io/badge/version-v1.6.3-2f7de1.svg)](https://github.com/Biz2k/AI-Limits/releases/tag/v1.6.3)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Windows%2011-0078D6.svg)](https://github.com/Biz2k/AI-Limits)
 [![Python](https://img.shields.io/badge/Python-3.13-orange.svg)](https://www.python.org)
@@ -80,6 +80,16 @@ window.
   Windows. Clicking the icon brings the window to the front, or hides it to the tray if it is already in focus.
 - Pop-up warning above the clock when a limit crosses the threshold you chose (70–95 %, or off). Pop-up forecast
   warnings are off by default (⚙ → Forecast warnings).
+
+**MCP server for AI agents** (new in 1.6.3, ⚙ → MCP server, off by default)
+- One checkbox connects AI Limits as the MCP server `ai-limits` to **Claude Code**, **Codex** and **Antigravity**
+  (`AI Limits.exe --mcp`; only its own entry is added to their settings and removed again when unchecked).
+- A model (the orchestrator) can then run Gemini sub-agents through the Antigravity CLI (`agy`) under any saved
+  Google account — without the browser sign-in and several at once, each in its own session.
+- For every session the orchestrator chooses the skills, MCP servers, plugins, permission rules, model, reasoning
+  effort, mode, working folder (trusted automatically) and instructions; nothing else from your settings is passed
+  on. It sees your skills and MCP servers by name (`catalog`), can save reusable sets and continue a session later.
+- Tokens, keys, e-mails and MCP addresses are never shown to the model.
 
 **Other**
 - Console version with plain-text and JSON output.

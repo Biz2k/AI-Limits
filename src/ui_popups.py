@@ -332,6 +332,11 @@ class PopupsMixin:
             self.s["forecast_alerts"] = not self.s.get("forecast_alerts")
             self.persist()
 
+        def toggle_mcp():  # 1.6.3: сервер «ai-limits» в Claude Code, Codex и Antigravity
+            self.s["mcp_server"] = not self.s.get("mcp_server")
+            self.persist()
+            self.apply_mcp(self.s["mcp_server"])
+
         def toggle_two_columns():  # окно меняет ширину — меню переезжает под кнопку ⚙
             self.toggle_two_columns()
             self.root.update()
@@ -343,7 +348,8 @@ class PopupsMixin:
                 ("Сворачивать в трей при закрытии", toggle_close_to_tray, tray, lambda: self.s.get("close_to_tray")),
                 ("Автозапуск после старта системы", toggle_autostart, os.name == "nt", autostart_enabled),
                 ("Предупреждения по прогнозу", toggle_forecast_alerts, True, lambda: self.s.get("forecast_alerts")),
-                ("Карточки в две колонки", toggle_two_columns, True, lambda: self.s.get("two_columns"))):
+                ("Карточки в две колонки", toggle_two_columns, True, lambda: self.s.get("two_columns")),
+                ("MCP-сервер", toggle_mcp, True, lambda: self.s.get("mcp_server"))):
             item(box, text, lambda fn=fn: (fn(), self._menu_sync()), enabled=enabled, check=check)
         chips("Автообновление", [(n, s, True) for n, s in INTERVALS], lambda: self.interval, self.set_interval)
         chips("Порог предупреждения", [(f"{v}%", v, False) for v in (70, 80, 90, 95)] + [("выкл", 0, True)],

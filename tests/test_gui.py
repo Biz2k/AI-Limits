@@ -603,6 +603,28 @@ def main():
     yield wait(0.5)
     right = app.refresh_btn.winfo_rootx() + app.refresh_btn.winfo_width()
     assert app.menu_win and abs(app.menu_win.winfo_rootx() + app.menu_win.winfo_width() - right) < 4,         "меню не переехало за кнопкой ⚙"
+    # галочка «MCP-сервер» (1.6.3): подключает и отключает сервер в программах (mcp_register подменён)
+    import mcp_register
+    mcp_calls = []
+    real_apply = mcp_register.apply
+    mcp_register.apply = lambda enable, only=None: (
+        mcp_calls.append(enable), {"claude": "ok", "codex": "нет программы", "antigravity": "ok"})[1]
+    try:
+        def mcp_item():
+            return next(w for w in app._menu["box"].winfo_children() if "MCP-сервер" in texts(w))
+        assert not app.s.get("mcp_server")                                   # по умолчанию выключен
+        mcp_item().winfo_children()[-1].event_generate("<Button-1>")
+        yield wait(3, lambda: mcp_calls == [True] and "Claude Code, Antigravity" in app.status.cget("text"),
+                   "галочка MCP-сервер не подключила")
+        assert app.s.get("mcp_server") is True and "новых сеансах" in app.status.cget("text")
+        mcp_item().winfo_children()[-1].event_generate("<Button-1>")
+        yield wait(3, lambda: mcp_calls == [True, False] and "отключён" in app.status.cget("text"),
+                   "галочка MCP-сервер не отключила")
+        assert app.s.get("mcp_server") is False
+    finally:
+        mcp_register.apply = real_apply
+        app.status_sticky = 0  # сообщение о MCP — не мешать следующим шагам
+        app.set_status_updated()
 
     def chip(text):
         return next(w for w in walk_all(app.menu_win) if isinstance(w, tk.Label) and w.cget("text") == text)

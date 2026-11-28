@@ -9,7 +9,7 @@ import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-TESTS = ("test_backend.py", "test_gui.py")
+TESTS = ("test_backend.py", "test_agents.py", "test_gui.py")
 
 
 def main():

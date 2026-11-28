@@ -25,3 +25,4 @@ history.csv
 # рабочие заметки — только локально
 CLAUDE.md
 ROADMAP.md
+tests/_tmp_agents/

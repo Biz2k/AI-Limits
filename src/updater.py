@@ -163,6 +163,9 @@ def apply_exe_update(new_exe, target_exe=None):
     bat = os.path.join(tempfile.gettempdir(), f"ai_limits_update_{pid}.cmd")
     # Без пайпов (tasklist | find): в оконном процессе (--windowed) без stdin/stdout/stderr пайп в cmd.exe падает.
     # Ждём 1 с и пробуем copy /Y в цикле, пока старый процесс и загрузчик PyInstaller не освободят exe.
+    # 1.6.3: exe может держать MCP-сервер (`AI Limits.exe --mcp`, его запускают Claude Code, Codex, agy) — тогда
+    # с 5-й попытки (окно к этому времени закрылось) занятый exe переименовывается в .old (Windows это позволяет)
+    # и новый кладётся на его место; .old удаляет новый exe при запуске.
     script = (
         "@echo off\r\n"
         "setlocal\r\n"
@@ -177,6 +180,7 @@ def apply_exe_update(new_exe, target_exe=None):
         "ping -n 2 127.0.0.1 >nul\r\n"
         "for /L %%j in (1,1,30) do (\r\n"
         '  copy /Y "%SRC%" "%DST%" >nul 2>&1 && goto :ok\r\n'
+        '  if %%j GEQ 5 move /Y "%DST%" "%DST%.old" >nul 2>&1\r\n'
         "  ping -n 2 127.0.0.1 >nul\r\n"
         ")\r\n"
         "goto :done\r\n"

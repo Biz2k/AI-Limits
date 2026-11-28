@@ -2,7 +2,7 @@
 
 🌐 [🇬🇧 English](README.md) | [🇷🇺 Русский](README.ru.md) | **🇺🇦 Українська**
 
-[![Version](https://img.shields.io/badge/version-v1.6.2-2f7de1.svg)](https://github.com/Biz2k/AI-Limits/releases/tag/v1.6.2)
+[![Version](https://img.shields.io/badge/version-v1.6.3-2f7de1.svg)](https://github.com/Biz2k/AI-Limits/releases/tag/v1.6.3)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Windows%2011-0078D6.svg)](https://github.com/Biz2k/AI-Limits)
 [![Python](https://img.shields.io/badge/Python-3.13-orange.svg)](https://www.python.org)
@@ -84,6 +84,16 @@
   фокусі — ховає в трей.
 - Спливаюче попередження над годинником, коли ліміт перетинає вибраний поріг (70–95 % або вимкнено).
   Спливаючі попередження за прогнозом за замовчуванням вимкнені (⚙ → «Попередження за прогнозом»).
+
+**MCP-сервер для ШІ-агентів** (нове в 1.6.3, ⚙ → MCP-сервер, типово вимкнено)
+- Одна позначка підключає AI Limits як MCP-сервер `ai-limits` до **Claude Code**, **Codex** та **Antigravity**
+  (`AI Limits.exe --mcp`; до їхніх налаштувань додається лише власний запис, без позначки він прибирається).
+- Модель-оркестратор може запускати субагентів Gemini через консольну Antigravity (`agy`) під будь-яким збереженим
+  Google-акаунтом — без входу через браузер і по кілька одночасно, кожного у своїй сесії.
+- Для кожної сесії оркестратор обирає навички, MCP-сервери, плагіни, дозволи, модель, рівень міркування, режим,
+  робочу теку (вона одразу стає довіреною) та інструкції; інше з ваших налаштувань не передається. Ваші навички й
+  MCP-сервери він бачить за назвами (`catalog`), може зберігати набори й продовжувати сесію пізніше.
+- Токени, ключі, email і адреси MCP-серверів моделі не показуються.
 
 **Інше**
 - Консольна версія з текстовим виводом і виводом у JSON.
