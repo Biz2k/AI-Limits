@@ -1,5 +1,5 @@
-"""Проверки агентов (1.6.3): сессии agy под аккаунтами AI Limits (agent_sessions), MCP-сервер (mcp_server),
-подключение сервера к программам (mcp_register), запуск `--mcp`. Вымышленные данные, без сети и настоящего agy.
+"""Проверки агентов (1.6.3): сессии agy под аккаунтами AI Limits (agent_sessions) и MCP-сервер по ссылке
+(mcp_server: протокол, HTTP, ключ, Origin, окно agy, уборка). Вымышленные данные, без сети и настоящего agy.
 
     python tests\\test_agents.py
 
@@ -14,8 +14,8 @@ import shutil
 import subprocess
 import sys
 import time
-import tomllib
 import urllib.error
+import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -36,7 +36,6 @@ import i18n  # noqa: E402
 
 i18n.set_lang("ru")
 import agent_sessions as S  # noqa: E402
-import mcp_register as R  # noqa: E402
 import mcp_server as M  # noqa: E402
 
 FAKE_RT = {"a@example.com": "1//fake-refresh-aaaa", "b@example.com": "1//fake-refresh-bbbb"}
@@ -262,107 +261,94 @@ def test_mcp_protocol_and_tools():
     check(r["isError"] and "s1" in err, "неизвестный навык — ошибка с подсказкой")
 
 
-def test_mcp_stdio():
-    reqs = [{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}},
-            [{"jsonrpc": "2.0", "id": 2, "method": "ping"}, {"jsonrpc": "2.0", "id": 3, "method": "tools/list"}]]
-    out, real_stdout = io.BytesIO(), sys.stdout
+def post(url, body, origin=None, raw=None):
+    req = urllib.request.Request(url, data=raw if raw is not None else json.dumps(body).encode(),
+                                 headers=dict({"Content-Type": "application/json"}, **({"Origin": origin} if origin else {})))
     try:
-        M.serve(io.BytesIO(b"\n".join(json.dumps(r).encode() for r in reqs) + b"\nnot json\n"), out)
+        with urllib.request.urlopen(req, timeout=30) as r:
+            data = r.read()
+            return r.status, (json.loads(data) if data else None)
+    except urllib.error.HTTPError as e:
+        return e.code, None
+
+
+def test_mcp_http():
+    srv = M.McpHttpServer(0, "test-key").start()
+    try:
+        url = srv.url
+        check(url.startswith("http://127.0.0.1:") and url.endswith("/mcp?key=test-key"), "ссылка: 127.0.0.1, /mcp, ключ")
+        code, r = post(url, {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}})
+        check(code == 200 and r["result"]["serverInfo"]["name"] == "ai-limits", "HTTP: initialize")
+        check(post(url, {"jsonrpc": "2.0", "method": "notifications/initialized"})[0] == 202, "уведомление — 202 без тела")
+        code, r = post(url, [{"jsonrpc": "2.0", "id": 2, "method": "ping"}, {"jsonrpc": "2.0", "id": 3, "method": "tools/list"}])
+        check(code == 200 and len(r) == 2, "пакет запросов")
+        base = url.split("?")[0]
+        check(post(base, {"jsonrpc": "2.0", "id": 4, "method": "ping"})[0] == 401, "без ключа — 401")
+        check(post(base + "?key=wrong", {"jsonrpc": "2.0", "id": 4, "method": "ping"})[0] == 401, "неверный ключ — 401")
+        req = urllib.request.Request(base, data=b'{"jsonrpc":"2.0","id":5,"method":"ping"}',
+                                     headers={"Authorization": "Bearer test-key", "Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            check(resp.status == 200, "ключ в заголовке Authorization: Bearer")
+        check(post(url, {"jsonrpc": "2.0", "id": 6, "method": "ping"}, origin="https://evil.example")[0] == 403,
+              "страница с чужого сайта (Origin) — 403")
+        check(post(url, {"jsonrpc": "2.0", "id": 7, "method": "ping"}, origin="http://localhost:3000")[0] == 200,
+              "локальный Origin — можно")
+        check(post(url.replace("/mcp", "/other"), {})[0] == 404, "другой путь — 404")
+        check(post(url, None, raw=b"not json")[0] == 400, "не JSON — 400")
+        try:
+            urllib.request.urlopen(url, timeout=10)
+            code = 200
+        except urllib.error.HTTPError as e:
+            code = e.code
+        check(code == 405, "GET (потока событий нет) — 405")
+        code, r = post(url, {"jsonrpc": "2.0", "id": 8, "method": "tools/call",
+                             "params": {"name": "run_task", "arguments": {"account": "b", "prompt": "via http",
+                                                                         "cwd": WORK, "skills": ["s2"]}}})
+        res = json.loads(r["result"]["content"][0]["text"])
+        check(res["status"] == "SUCCESS" and last()["skills"] == ["s2"], "задача по ссылке")
+        busy = M.McpHttpServer(srv.port, "other")
+        try:
+            busy.start()
+            check(False, "занятый порт — ошибка")
+        except OSError:
+            check(True, "порт занят другим — OSError, чужой сервер не перехвачен")
     finally:
-        sys.stdout = real_stdout
-    lines = out.getvalue().decode().splitlines()
-    check(len(lines) == 3 and json.loads(lines[2])["error"]["code"] == -32700, "stdio: ответы, пакет, ошибка разбора")
+        srv.stop()
+    try:
+        urllib.request.urlopen(urllib.request.Request(url, data=b"{}"), timeout=3)
+        stopped = False
+    except (urllib.error.URLError, ConnectionError):
+        stopped = True
+    check(stopped, "stop() — сервер больше не отвечает")
+    text = M.prompt("http://127.0.0.1:1/mcp?key=k")
+    check("http://127.0.0.1:1/mcp?key=k" in text and "--scope user" in text and "codex mcp add" in text
+          and "agy mcp add" in text, "промт: ссылка и команды трёх программ")
 
 
-def test_gui_mcp_flag():
-    """limits_gui.pyw --mcp — сервер по stdio, без окна (до проверки «уже запущено»)."""
-    env = dict(os.environ, USERPROFILE=S.REAL_HOME)
-    msgs = [{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}},
-            {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "catalog", "arguments": {}}}]
-    p = subprocess.run([sys.executable, os.path.join(SRC, "limits_gui.pyw"), "--mcp"], env=env, capture_output=True,
-                       input="\n".join(json.dumps(m) for m in msgs).encode() + b"\n", timeout=60)
-    lines = p.stdout.decode("utf-8").splitlines()
-    check(p.returncode == 0 and json.loads(lines[0])["result"]["serverInfo"]["name"] == "ai-limits",
-          "--mcp: initialize по stdio, процесс завершился с концом ввода")
-    cat = json.loads(json.loads(lines[1])["result"]["content"][0]["text"])
-    check([s["name"] for s in cat["skills"]] == ["s1", "s2", "s4", "s3"], "--mcp: catalog")
-
-
-# ---------------------------------------------------------------- подключение к программам
-
-def test_register():
-    home = os.path.join(TMP, "apphome")
-    R._home = lambda: home
-    claude_cfg = {}
-    calls = []
-
-    class Res:
-        def __init__(self, code=0):
-            self.returncode, self.stdout, self.stderr = code, "", ""
-
-    def fake_run(args, timeout=8):  # поддельный claude: mcp add / remove пишут ~/.claude.json
-        calls.append(args[1:])
-        if args[1:3] == ["mcp", "add"]:
-            i = args.index("--")
-            claude_cfg[args[5]] = {"command": args[i + 1], "args": args[i + 2:]}
-        elif args[1:3] == ["mcp", "remove"]:
-            claude_cfg.pop(args[-1], None)
-        write(R.claude_config(), json.dumps({"numStartups": 3, "mcpServers": claude_cfg}))
-        return Res()
-    R.winapi._run_hidden = fake_run
-    R.accounts.find_cli = lambda kind: "claude.exe" if kind == "claude" else None
-    codex_text = ('model = "gpt-6"\r\n\r\n[mcp_servers.siemens-toolkit]\r\ncommand = \'C:\\x\\s.exe\'\r\n\r\n'
-                  '[mcp_servers.ai-limits]\r\ncommand = \'old.exe\'\r\n\r\n[mcp_servers.ai-limits.env]\r\nA = "1"\r\n\r\n'
-                  '[projects.\'d:\\work\']\r\ntrust_level = "trusted"\r\n')
-    write(R.codex_config(), codex_text)
-    write(R.gemini_config(), json.dumps({"mcpServers": {"siemens-toolkit": {"command": "s.exe"}}}))
-    R.server_command = lambda: ("C:\\Program Files\\AI Limits\\AI Limits.exe", ["--mcp"])
-    st = R.status()
-    check(st["claude"]["installed"] and not st["claude"]["registered"] and st["codex"]["registered"]
-          and not st["codex"]["current"], "status: что установлено и подключено")
-    res = R.apply(True)
-    check(res == {"claude": "ok", "codex": "ok", "antigravity": "ok"}, "apply(True): все три программы")
-    st = R.status()
-    check(all(s["registered"] and s["current"] for s in st.values()), "status после подключения — ведёт на exe")
-    toml = tomllib.loads(open(R.codex_config(), encoding="utf-8").read())
-    check(toml["mcp_servers"]["ai-limits"] == {"command": "C:\\Program Files\\AI Limits\\AI Limits.exe",
-                                               "args": ["--mcp"]}, "Codex: свой раздел, путь с пробелами и \\")
-    check(toml["mcp_servers"]["siemens-toolkit"]["command"] == "C:\\x\\s.exe" and toml["model"] == "gpt-6"
-          and toml["projects"]["d:\\work"]["trust_level"] == "trusted", "Codex: чужие разделы целы")
-    check("env" not in toml["mcp_servers"]["ai-limits"] and "\r\n" in open(R.codex_config(), newline="").read(),
-          "Codex: прежний раздел с подразделом заменён, CRLF сохранён")
-    g = json.load(open(R.gemini_config()))
-    check(g["mcpServers"]["siemens-toolkit"] == {"command": "s.exe"} and g["mcpServers"]["ai-limits"]["args"] == ["--mcp"],
-          "Antigravity: запись добавлена, чужие целы")
-    check(calls[-1] == ["mcp", "add", "--scope", "user", "ai-limits", "--",
-                        "C:\\Program Files\\AI Limits\\AI Limits.exe", "--mcp"], "Claude Code: claude mcp add --scope user")
-    check(R.refresh() == {}, "refresh: всё на месте — ничего не делает")
-    R.server_command = lambda: ("D:\\New\\AI Limits.exe", ["--mcp"])
-    check(R.refresh() == {"claude": "ok", "codex": "ok", "antigravity": "ok"} and all(
-        s["current"] for s in R.status().values()), "refresh: exe перенесли — записи поправлены")
-    res = R.apply(False)
-    st = R.status()
-    check(res == {"claude": "ok", "codex": "ok", "antigravity": "ok"} and not any(s["registered"] for s in st.values()),
-          "apply(False): отключено везде")
-    toml = tomllib.loads(open(R.codex_config(), encoding="utf-8").read())
-    check("ai-limits" not in toml["mcp_servers"] and "siemens-toolkit" in toml["mcp_servers"]
-          and "projects" in toml, "Codex после отключения: только наш раздел убран")
-    check(json.load(open(R.gemini_config()))["mcpServers"] == {"siemens-toolkit": {"command": "s.exe"}},
-          "Antigravity после отключения: как было")
-    write(R.codex_config(), "broken = [\r\n")
-    res = R.apply(True, ["codex"])
-    check(res["codex"] != "ok" and open(R.codex_config()).read() == "broken = [\n", "неверный config.toml не трогается")
-    R.accounts.find_cli = lambda kind: None
-    shutil.rmtree(os.path.join(home, ".gemini"))
-    res = R.apply(True, ["claude", "antigravity"])
-    check(res == {"claude": "нет программы", "antigravity": "нет программы"}, "программы нет — пропуск")
+def test_window_and_sweep():
+    info = S.start_window(S.parse(["start", "alpha", "--cwd", WORK, "--skill", "s1"]))
+    for _ in range(100):
+        if S.load_session(info["id"]).get("ended"):
+            break
+        time.sleep(0.1)
+    st = S.load_session(info["id"])
+    check(st["ended"] and not os.path.exists(os.path.join(S.session_dir(info["id"]), "home", S.TOKEN_FILE)),
+          "окно agy: сессию закрыл поток, когда agy вышел; файла входа нет")
+    check(last()["skills"] == ["s1"] and "-p" not in last()["argv"], "окно agy — интерактивный запуск с набором")
+    prepared = S.open_session(S.parse(["run", "b", "x", "--cwd", WORK]), "run")
+    sid = prepared[0]["id"]
+    S._write_json(os.path.join(S.session_dir(sid), "session.json"), dict(prepared[0], pid=999999))  # процесс умер
+    check(os.path.exists(os.path.join(prepared[1], S.TOKEN_FILE)), "брошенная сессия: файл входа остался")
+    S.sweep()
+    check(S.load_session(sid)["ended"] and not os.path.exists(os.path.join(prepared[1], S.TOKEN_FILE)),
+          "sweep: брошенная сессия закрыта, файл входа удалён")
 
 
 if __name__ == "__main__":
     setup()
     try:
         for t in (test_accounts_and_models, test_catalog, test_run_set, test_profiles_resume_clean, test_token_errors,
-                  test_mcp_protocol_and_tools, test_mcp_stdio, test_gui_mcp_flag, test_register):
+                  test_mcp_protocol_and_tools, test_mcp_http, test_window_and_sweep):
             print(t.__name__)
             t()
         print("все проверки агентов прошли")

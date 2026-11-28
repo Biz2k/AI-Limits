@@ -1,6 +1,6 @@
 """Сессии агентов agy (Antigravity CLI) под сохранёнными Google-аккаунтами AI Limits (1.6.3) — без браузера,
 параллельно, у каждой сессии свой набор навыков, MCP-серверов, плагинов и разрешений. Ими пользуется MCP-сервер
-(mcp_server.py, `AI Limits.exe --mcp`); из исходников — и вручную:
+(mcp_server.py, внутри окна AI Limits); из исходников — и вручную:
 
   python src\\agent_sessions.py catalog [--json]   что есть у владельца: навыки, MCP, плагины, его разрешения
   python src\\agent_sessions.py list               аккаунты, модель по умолчанию, открытые сессии
@@ -41,6 +41,7 @@ import secrets
 import shutil
 import subprocess
 import sys
+import threading
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -64,6 +65,8 @@ CLI_COPY = ("settings.json", "keybindings.json", os.path.join("cache", "onboardi
 CONFIG_LINK_DIRS = ("node_modules", "sidecars")  # служебное agy — ссылками на папки владельца
 CONFIG_COPY_FILES = ("settings.json", ".migrated")
 RULE_RE = re.compile(r"^[a-z_]+\(.+\)$")
+# служебные процессы (cmd, icacls, agy -p) — без окна консоли: из оконного AI Limits.exe оно мелькало бы
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 LIST_KEYS = ("skills", "mcp", "plugins", "allow")
 SCALAR_KEYS = ("model", "effort", "mode", "cwd", "rules")
 
@@ -332,7 +335,7 @@ def _link_dir(dst, src):
     if os.path.lexists(dst):
         return
     if os.name == "nt":
-        subprocess.run(["cmd", "/c", "mklink", "/J", dst, src], capture_output=True)
+        subprocess.run(["cmd", "/c", "mklink", "/J", dst, src], capture_output=True, creationflags=NO_WINDOW)
     else:
         os.symlink(src, dst)
 
@@ -355,7 +358,7 @@ def _restrict(path):
     """Папка сессий — только текущему пользователю (в домах лежат файлы входа)."""
     if os.name == "nt" and os.environ.get("USERNAME"):
         subprocess.run(["icacls", path, "/inheritance:r", "/grant:r", os.environ["USERNAME"] + ":(OI)(CI)F"],
-                       capture_output=True)
+                       capture_output=True, creationflags=NO_WINDOW)
 
 
 def _write_json(path, data):
@@ -522,6 +525,28 @@ def open_session(a, kind):
     return info, home, agy
 
 
+def start_window(a):
+    """Интерактивный agy в новом окне консоли из долгоживущего процесса (окно AI Limits, MCP-сервер): сессию
+    закрывает поток-наблюдатель, когда agy выйдет."""
+    info, home, agy = open_session(a, "start")
+    try:
+        p = subprocess.Popen(agy_command() + agy + list(a.extra or []), cwd=info["spec"]["cwd"], env=agy_env(home),
+                             creationflags=getattr(subprocess, "CREATE_NEW_CONSOLE", 0))
+    except Exception:
+        close_session(info)
+        raise
+    threading.Thread(target=lambda: (p.wait(), close_session(info)), name="agy-window", daemon=True).start()
+    return info
+
+
+def sweep():
+    """Сессии, оставшиеся открытыми от завершившегося процесса (окно закрыли во время задачи): закрыть, удалив их
+    файлы входа."""
+    for s in all_sessions():
+        if not s["live"] and not s.get("ended"):
+            close_session(s)
+
+
 def close_session(info):
     tok = os.path.join(session_dir(info["id"]), "home", TOKEN_FILE)
     if os.path.exists(tok):
@@ -566,7 +591,8 @@ def execute(prepared, prompt, extra=()):
     info, home, agy = prepared
     try:
         r = subprocess.run(agy_command() + ["-p", prompt] + agy + ["--output-format", "json"] + list(extra),
-                           cwd=info["spec"]["cwd"], env=agy_env(home), capture_output=True)
+                           cwd=info["spec"]["cwd"], env=agy_env(home), capture_output=True,
+                           stdin=subprocess.DEVNULL, creationflags=NO_WINDOW)
         out = r.stdout.decode("utf-8", "replace")
         res = next((json.loads(line) for line in out.splitlines() if line.startswith("{")), None)
         if res is None:

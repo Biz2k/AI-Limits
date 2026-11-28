@@ -82,8 +82,10 @@ window.
   warnings are off by default (⚙ → Forecast warnings).
 
 **MCP server for AI agents** (new in 1.6.3, ⚙ → MCP server, off by default)
-- One checkbox connects AI Limits as the MCP server `ai-limits` to **Claude Code**, **Codex** and **Antigravity**
-  (`AI Limits.exe --mcp`; only its own entry is added to their settings and removed again when unchecked).
+- While AI Limits is running it serves the MCP server `ai-limits` at a local link
+  (`http://127.0.0.1:47811/mcp?key=…`, this PC only, with an access key). AI Limits does not change the settings of
+  other apps: ⚙ → **Copy the MCP server prompt** puts a ready prompt with the link on the clipboard — paste it to
+  **Claude Code**, **Codex** or **Antigravity** and the model connects the server itself.
 - A model (the orchestrator) can then run Gemini sub-agents through the Antigravity CLI (`agy`) under any saved
   Google account — without the browser sign-in and several at once, each in its own session.
 - For every session the orchestrator chooses the skills, MCP servers, plugins, permission rules, model, reasoning

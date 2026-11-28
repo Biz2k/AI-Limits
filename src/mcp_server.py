@@ -1,19 +1,29 @@
-"""MCP-сервер AI Limits (1.6.3, stdio): для модели-оркестратора — субагенты agy под сохранёнными Google-аккаунтами
-AI Limits, у каждой сессии свой набор навыков, MCP-серверов, плагинов и разрешений. Только стандартная библиотека.
+"""MCP-сервер AI Limits (1.6.3): для модели-оркестратора — субагенты agy под сохранёнными Google-аккаунтами AI Limits,
+у каждой сессии свой набор навыков, MCP-серверов, плагинов и разрешений. Только стандартная библиотека.
 
-Запуск: `AI Limits.exe --mcp` (без окна; так его регистрирует mcp_register — галочка «MCP-сервер» в меню ⚙) или
-`python src\\mcp_server.py`. Инструменты: catalog, list_accounts, list_profiles, save_profile, run_task, get_task,
-list_sessions, open_window. Токены, ключи и адреса MCP-серверов не выдаются. Логика сессий — agent_sessions.py.
+Работает внутри окна AI Limits (галочка «MCP-сервер» в меню ⚙): транспорт Streamable HTTP, адрес
+http://127.0.0.1:<порт>/mcp?key=<ключ> — только с этого ПК; без верного ключа и с чужим Origin (страница в
+браузере) — отказ. В настройки программ AI Limits ничего не пишет: подключает сама модель по промту («Скопировать
+промт для MCP-сервера» в меню ⚙). Инструменты: catalog, list_accounts, list_profiles, save_profile, run_task,
+get_task, list_sessions, open_window. Токены, ключи и адреса MCP-серверов не выдаются. Сессии — agent_sessions.py.
 """
+import hmac
+import http.server
 import json
 import os
+import secrets
+import socket
 import sys
 import threading
 import types
+import urllib.parse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import agent_sessions as S  # noqa: E402
 import version  # noqa: E402
+from i18n import T  # noqa: E402
+
+DEFAULT_PORT = 47811  # постоянный: ссылка в программах не меняется
 
 SERVER = {"name": "ai-limits", "version": version.__version__}
 PROTOCOLS = ("2025-06-18", "2025-03-26", "2024-11-05")
@@ -155,19 +165,10 @@ def tool_list_sessions(args):
 
 
 def tool_open_window(args):
-    raw = ["start", args["account"], "--cwd", args["cwd"]]
-    for k in ("skills", "mcp", "plugins", "allow"):
-        flag = {"skills": "--skill", "plugins": "--plugin"}.get(k, "--" + k)
-        for v in args.get(k) or []:
-            raw += [flag, v]
-    for k in ("profile", "model", "effort", "mode", "rules", "session"):
-        if args.get(k):
-            raw += ["--" + k, args[k]]
-    a = S.parse(raw + ["--window"])
+    a = _ns(args)
     S.check_rules(a.allow or [])
-    S.find_account(a.account)
-    S.cmd_start(a)
-    return {"opened": True, "note": "the session id appears in list_sessions once the window starts"}
+    info = S.start_window(a)  # окно консоли с agy; сессию закроет поток окна AI Limits, когда agy выйдет
+    return {"opened": True, "session": info["id"], "account": info["name"]}
 
 
 HANDLERS = {"catalog": tool_catalog, "list_accounts": tool_list_accounts, "list_profiles": tool_list_profiles,
@@ -221,50 +222,104 @@ def handle(msg):
     return {"jsonrpc": "2.0", "id": mid, "result": result}
 
 
-def _std_streams():
-    """stdin/stdout для протокола. У оконного exe (PyInstaller --windowed) sys.stdin/sys.stdout могут быть None,
-    хотя клиент передал каналы, — тогда берём их у Windows (GetStdHandle)."""
-    if sys.stdin is not None and sys.stdout is not None and not getattr(sys, "frozen", False):
-        return sys.stdin.buffer, sys.stdout.buffer
-    import ctypes
-    import msvcrt
-    k = ctypes.windll.kernel32
-    k.GetStdHandle.restype = ctypes.c_void_p
-    hin, hout = k.GetStdHandle(-10), k.GetStdHandle(-11)  # STD_INPUT_HANDLE, STD_OUTPUT_HANDLE
-    if not hin or not hout or hin == ctypes.c_void_p(-1).value:
-        raise RuntimeError("нет stdin/stdout: MCP-сервер запускает программа-клиент (Claude Code, Codex, agy)")
-    return (os.fdopen(msvcrt.open_osfhandle(hin, os.O_RDONLY | os.O_BINARY), "rb", buffering=0),
-            os.fdopen(msvcrt.open_osfhandle(hout, os.O_WRONLY | os.O_BINARY), "wb", buffering=0))
+# ---------------------------------------------------------------- транспорт: Streamable HTTP
+
+def new_key():
+    return secrets.token_urlsafe(24)
 
 
-def serve(inp=None, out=None):
-    if inp is None or out is None:
-        inp, out = _std_streams()
-    sys.stdout = sys.stderr  # всё, что напечатает логика, — в stderr, stdout только для протокола
-    for line in inp:
-        line = line.strip()
-        if not line:
-            continue
+class _Handler(http.server.BaseHTTPRequestHandler):
+    server_version = "ai-limits-mcp"
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, *args):  # без вывода в консоль (у оконного exe её нет)
+        pass
+
+    def _send(self, code, body=None):
+        data = b"" if body is None else json.dumps(body, ensure_ascii=False).encode("utf-8")
+        self.send_response(code)
+        if data:
+            self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def _refused(self):
+        """Код отказа или 0: путь /mcp, верный ключ (?key= или Authorization: Bearer), Origin — только локальный
+        (защита от страниц в браузере, которые обращаются к 127.0.0.1)."""
+        u = urllib.parse.urlsplit(self.path)
+        if u.path.rstrip("/") != "/mcp":
+            return 404
+        key = dict(urllib.parse.parse_qsl(u.query)).get("key", "")
+        auth = self.headers.get("Authorization", "")
+        if not key and auth.lower().startswith("bearer "):
+            key = auth[7:].strip()
+        if not hmac.compare_digest(key.encode(), self.server.key.encode()):
+            return 401
+        origin = self.headers.get("Origin")
+        if origin and urllib.parse.urlsplit(origin).hostname not in ("127.0.0.1", "localhost", "::1"):
+            return 403
+        return 0
+
+    def do_POST(self):
+        code = self._refused()
+        if code:
+            return self._send(code, {"error": {401: "wrong key", 403: "origin not allowed"}.get(code, "not found")})
         try:
-            msg = json.loads(line.decode("utf-8"))
+            msg = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)).decode("utf-8"))
         except ValueError:
-            resp = {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "parse error"}}
-        else:
-            resp = [r for r in map(handle, msg) if r] if isinstance(msg, list) else handle(msg)
-        if resp:
-            out.write((json.dumps(resp, ensure_ascii=False) + "\n").encode("utf-8"))
-            out.flush()
+            return self._send(400, {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "parse error"}})
+        resp = [r for r in map(handle, msg) if r] if isinstance(msg, list) else handle(msg)
+        self._send(200, resp) if resp else self._send(202)
+
+    def do_GET(self):  # потока событий (SSE) нет — по спецификации ответ 405
+        code = self._refused()
+        self._send(code or 405)
+
+    do_DELETE = do_GET
 
 
-def main():
-    """Точка входа `AI Limits.exe --mcp`: ошибки — в app.log, всё, что печатает логика, — в stderr."""
-    import limits as L
-    L.install_error_log()
-    if sys.stderr is None:
-        sys.stderr = open(os.devnull, "w")
-    serve()
-    return 0
+class _HTTPServer(http.server.ThreadingHTTPServer):
+    allow_reuse_address = False  # на Windows SO_REUSEADDR дал бы занять порт другой программы
+    daemon_threads = True
+
+    def server_bind(self):
+        if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
 
 
-if __name__ == "__main__":
-    sys.exit(main())
+class McpHttpServer:
+    """Сервер в отдельном потоке окна: start() — OSError, если порт занят; stop()."""
+
+    def __init__(self, port, key):
+        self.port, self.key, self.httpd, self.thread = int(port), key, None, None
+
+    @property
+    def url(self):
+        return f"http://127.0.0.1:{self.port}/mcp?key={self.key}"
+
+    def start(self):
+        self.httpd = _HTTPServer(("127.0.0.1", self.port), _Handler)
+        self.httpd.key = self.key
+        self.port = self.httpd.server_address[1]  # порт 0 (проверки) — выбранный системой
+        S.sweep()  # сессии, брошенные прежним запуском окна: убрать их файлы входа
+        self.thread = threading.Thread(target=self.httpd.serve_forever, name="mcp-http", daemon=True)
+        self.thread.start()
+        return self
+
+    def stop(self):
+        if self.httpd:
+            self.httpd.shutdown()
+            self.httpd.server_close()
+            self.httpd = None
+
+
+def prompt(url):
+    """Текст для модели: подключить себе этот сервер (на языке интерфейса)."""
+    return T("Подключи себе MCP-сервер «ai-limits» по ссылке {url} (транспорт Streamable HTTP). Используй свою "
+             "команду добавления MCP-серверов, например: Claude Code — claude mcp add --transport http --scope user "
+             "ai-limits \"{url}\"; Codex — codex mcp add ai-limits --url \"{url}\"; Antigravity (agy) — agy mcp add "
+             "ai-limits \"{url}\". Если сервер с этим именем уже есть — замени его. В ссылке ключ доступа: не "
+             "показывай её и не записывай в файлы проектов. После подключения скажи, что сервер появится в новом "
+             "сеансе.", url=url)

@@ -332,10 +332,14 @@ class PopupsMixin:
             self.s["forecast_alerts"] = not self.s.get("forecast_alerts")
             self.persist()
 
-        def toggle_mcp():  # 1.6.3: сервер «ai-limits» в Claude Code, Codex и Antigravity
+        def toggle_mcp():  # 1.6.3: MCP-сервер для моделей внутри окна (по ссылке)
             self.s["mcp_server"] = not self.s.get("mcp_server")
             self.persist()
-            self.apply_mcp(self.s["mcp_server"])
+            if self.s["mcp_server"]:
+                self.start_mcp()
+            else:
+                self.stop_mcp()
+                self.notify(T("MCP-сервер остановлен"), GREEN)
 
         def toggle_two_columns():  # окно меняет ширину — меню переезжает под кнопку ⚙
             self.toggle_two_columns()
@@ -357,6 +361,7 @@ class PopupsMixin:
         chips("Язык", [(name, code, False) for code, name in i18n.LANGS], i18n.lang, self.set_lang)
         sep()
         item(box, "Открыть папку данных", lambda: run(self.open_data_folder))
+        item(box, "Скопировать промт для MCP-сервера", lambda: run(self.copy_mcp_prompt))
         upd_row = item(box, "Проверить обновления",
                        lambda: run(lambda: self.open_update_popup(
                            check_now=not (self._update_info and self._update_info.get("available")))))

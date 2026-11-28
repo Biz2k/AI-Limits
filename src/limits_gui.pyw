@@ -140,47 +140,50 @@ class App(PopupsMixin, TrayMixin, HistoryMixin, LayoutMixin, AccountsMixin):
         self.render_placeholder(T("Загрузка…"))
         self.refresh()
         self.root.after(4000, self.maybe_check_updates)
-        if self.s.get("mcp_server"):  # MCP-сервер включён — записи в программах ведут на этот exe (его могли перенести)
-            self.root.after(3000, lambda: self.apply_mcp(True, quiet=True))
-        self._remove_old_exe()
+        if self.s.get("mcp_server"):  # MCP-сервер для моделей (1.6.3) — работает, пока запущено окно
+            self.root.after(1000, lambda: self.start_mcp(quiet=True))
 
-    def _remove_old_exe(self):
-        """После автообновления рядом остаётся «AI Limits.exe.old», если exe был занят MCP-сервером (1.6.3)."""
-        if getattr(sys, "frozen", False):
-            for f in (sys.executable + ".old",):
-                try:
-                    os.remove(f)
-                except OSError:
-                    pass  # ещё занят работающим MCP-сервером — уберётся в следующий раз
+    # ------------------------------------------------ MCP-сервер для моделей (1.6.3, mcp_server)
+    def mcp_key(self):
+        """Ключ доступа в ссылке сервера; хранится в gui.json зашифрованным (DPAPI), создаётся при первом запуске."""
+        import mcp_server
+        try:
+            key = L.unprotect_text(self.s["mcp_key"]) if self.s.get("mcp_key") else ""
+        except Exception:
+            key = ""
+        if not key:
+            key = mcp_server.new_key()
+            self.s["mcp_key"] = L.protect_text(key)
+            self.persist()
+        return key
 
-    def apply_mcp(self, enable, quiet=False):
-        """Галочка «MCP-сервер» в меню ⚙ (1.6.3): подключить или отключить сервер «ai-limits» в Claude Code, Codex
-        и Antigravity (mcp_register) — в потоке. quiet — при запуске: только поправить путь, сообщать об ошибках."""
-        import mcp_register
+    def start_mcp(self, quiet=False):
+        import mcp_server
+        self.stop_mcp()
+        port = int(self.s.get("mcp_port") or mcp_server.DEFAULT_PORT)
+        try:
+            self.mcp_http = mcp_server.McpHttpServer(port, self.mcp_key()).start()
+        except OSError:
+            self.mcp_http = None
+            self.notify(T("MCP-сервер не запущен: порт {port} занят", port=port), RED, hold=20)
+            return False
+        if not quiet:
+            self.notify(T("MCP-сервер запущен — промт для подключения: меню ⚙"), GREEN)
+        return True
 
-        def work():
-            try:
-                res = mcp_register.refresh() if quiet else mcp_register.apply(enable)
-            except Exception as e:
-                res = {"*": str(e)}
-            self.root.after(0, lambda: self._mcp_done(enable, res, quiet))
-        threading.Thread(target=work, daemon=True).start()
+    def stop_mcp(self):
+        if getattr(self, "mcp_http", None):
+            self.mcp_http.stop()
+            self.mcp_http = None
 
-    def _mcp_done(self, enable, res, quiet):
-        import mcp_register
-        ok = [mcp_register.LABELS[t] for t, v in res.items() if v == "ok"]
-        bad = [f"{mcp_register.LABELS.get(t, t)}: {v}" for t, v in res.items() if v not in ("ok", "нет программы")]
-        self.mcp_result = res
-        if bad:
-            self.notify(T("MCP-сервер: {errors}", errors="; ".join(bad)), RED, hold=20)
-        elif quiet:
+    def copy_mcp_prompt(self):
+        import mcp_server
+        if not getattr(self, "mcp_http", None):
+            self.notify(T("Сначала включите MCP-сервер"), YELLOW)
             return
-        elif not enable:
-            self.notify(T("MCP-сервер отключён"), GREEN)
-        elif ok:
-            self.notify(T("MCP-сервер подключён: {apps} — в новых сеансах", apps=", ".join(ok)), GREEN)
-        else:
-            self.notify(T("MCP-сервер: нет программ для подключения"), YELLOW, hold=20)
+        self.root.clipboard_clear()
+        self.root.clipboard_append(mcp_server.prompt(self.mcp_http.url))
+        self.notify(T("Промт для MCP-сервера скопирован"), GREEN)
 
     def _tray_when_ready(self):
         """Показать иконку в трее, как только поток трея создал своё окно."""
@@ -661,9 +664,6 @@ class App(PopupsMixin, TrayMixin, HistoryMixin, LayoutMixin, AccountsMixin):
 
 
 def main():
-    if "--mcp" in sys.argv[1:]:  # 1.6.3: MCP-сервер для моделей — без окна и трея, до проверки «уже запущено»
-        import mcp_server
-        return mcp_server.main()
     if os.name == "nt":
         try:
             import tray

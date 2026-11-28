@@ -342,12 +342,29 @@ TEXTS = {
     "Предупреждения по прогнозу": ("Forecast warnings", "Попередження за прогнозом"),
     "Карточки в две колонки": ("Cards in two columns", "Картки у дві колонки"),
     "MCP-сервер": ("MCP server", "MCP-сервер"),
-    "MCP-сервер: {errors}": ("MCP server: {errors}", "MCP-сервер: {errors}"),
-    "MCP-сервер отключён": ("MCP server turned off", "MCP-сервер вимкнено"),
-    "MCP-сервер подключён: {apps} — в новых сеансах": ("MCP server connected: {apps} — in new sessions",
-                                                       "MCP-сервер підключено: {apps} — у нових сеансах"),
-    "MCP-сервер: нет программ для подключения": ("MCP server: no apps to connect to",
-                                                 "MCP-сервер: немає програм для підключення"),
+    "MCP-сервер не запущен: порт {port} занят": ("MCP server not started: port {port} is busy",
+                                                 "MCP-сервер не запущено: порт {port} зайнятий"),
+    "MCP-сервер запущен — промт для подключения: меню ⚙": ("MCP server started — the prompt to connect it: ⚙ menu",
+                                                         "MCP-сервер запущено — промт для підключення: меню ⚙"),
+    "MCP-сервер остановлен": ("MCP server stopped", "MCP-сервер зупинено"),
+    "Сначала включите MCP-сервер": ("Turn on the MCP server first", "Спершу ввімкніть MCP-сервер"),
+    "Промт для MCP-сервера скопирован": ("Prompt for the MCP server copied", "Промт для MCP-сервера скопійовано"),
+    "Скопировать промт для MCP-сервера": ("Copy the MCP server prompt", "Скопіювати промт для MCP-сервера"),
+    "Подключи себе MCP-сервер «ai-limits» по ссылке {url} (транспорт Streamable HTTP). Используй свою команду "
+    "добавления MCP-серверов, например: Claude Code — claude mcp add --transport http --scope user ai-limits \"{url}\"; "
+    "Codex — codex mcp add ai-limits --url \"{url}\"; Antigravity (agy) — agy mcp add ai-limits \"{url}\". Если "
+    "сервер с этим именем уже есть — замени его. В ссылке ключ доступа: не показывай её и не записывай в файлы "
+    "проектов. После подключения скажи, что сервер появится в новом сеансе.": (
+        "Connect the MCP server \"ai-limits\" at {url} (Streamable HTTP transport). Use your own command for adding "
+        "MCP servers, for example: Claude Code — claude mcp add --transport http --scope user ai-limits \"{url}\"; "
+        "Codex — codex mcp add ai-limits --url \"{url}\"; Antigravity (agy) — agy mcp add ai-limits \"{url}\". If a "
+        "server with this name already exists, replace it. The link contains an access key: do not show it or write "
+        "it into project files. When done, say that the server appears in a new session.",
+        "Підключи собі MCP-сервер «ai-limits» за посиланням {url} (транспорт Streamable HTTP). Використай свою "
+        "команду додавання MCP-серверів, наприклад: Claude Code — claude mcp add --transport http --scope user "
+        "ai-limits \"{url}\"; Codex — codex mcp add ai-limits --url \"{url}\"; Antigravity (agy) — agy mcp add "
+        "ai-limits \"{url}\". Якщо сервер із цією назвою вже є — заміни його. У посиланні ключ доступу: не показуй "
+        "його й не записуй у файли проєктів. Після підключення скажи, що сервер з'явиться в новому сеансі."),
     "Расход за 7 дней": ("Usage over 7 days", "Витрата за 7 днів"),
     "Расход за сутки": ("Usage over 24 hours", "Витрата за добу"),
     "Истории пока нет — она копится при каждом обновлении": ("No history yet — it builds up with every refresh",

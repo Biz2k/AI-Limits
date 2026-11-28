@@ -603,26 +603,38 @@ def main():
     yield wait(0.5)
     right = app.refresh_btn.winfo_rootx() + app.refresh_btn.winfo_width()
     assert app.menu_win and abs(app.menu_win.winfo_rootx() + app.menu_win.winfo_width() - right) < 4,         "меню не переехало за кнопкой ⚙"
-    # галочка «MCP-сервер» (1.6.3): подключает и отключает сервер в программах (mcp_register подменён)
-    import mcp_register
-    mcp_calls = []
-    real_apply = mcp_register.apply
-    mcp_register.apply = lambda enable, only=None: (
-        mcp_calls.append(enable), {"claude": "ok", "codex": "нет программы", "antigravity": "ok"})[1]
+    # галочка «MCP-сервер» (1.6.3): сервер по ссылке внутри окна; «Скопировать промт» — текст со ссылкой и ключом
+    import json as _json
+    import socket as _socket
+    import urllib.request as _ur
+    with _socket.socket() as _s:
+        _s.bind(("127.0.0.1", 0))
+        app.s["mcp_port"] = _s.getsockname()[1]                         # свободный порт, а не постоянный
     try:
-        def mcp_item():
-            return next(w for w in app._menu["box"].winfo_children() if "MCP-сервер" in texts(w))
-        assert not app.s.get("mcp_server")                                   # по умолчанию выключен
-        mcp_item().winfo_children()[-1].event_generate("<Button-1>")
-        yield wait(3, lambda: mcp_calls == [True] and "Claude Code, Antigravity" in app.status.cget("text"),
-                   "галочка MCP-сервер не подключила")
-        assert app.s.get("mcp_server") is True and "новых сеансах" in app.status.cget("text")
-        mcp_item().winfo_children()[-1].event_generate("<Button-1>")
-        yield wait(3, lambda: mcp_calls == [True, False] and "отключён" in app.status.cget("text"),
-                   "галочка MCP-сервер не отключила")
-        assert app.s.get("mcp_server") is False
+        def mcp_item(text):
+            return next(w for w in app._menu["box"].winfo_children() if text in texts(w))
+        assert not app.s.get("mcp_server") and getattr(app, "mcp_http", None) is None   # по умолчанию выключен
+        mcp_item("MCP-сервер").winfo_children()[-1].event_generate("<Button-1>")
+        yield wait(3, lambda: getattr(app, "mcp_http", None) is not None, "галочка MCP-сервер не запустила сервер")
+        assert app.s.get("mcp_server") is True and "запущен" in app.status.cget("text")
+        assert app.s["mcp_key"].startswith("dpapi:")                       # ключ в настройках — зашифрован
+        req = _ur.Request(app.mcp_http.url, data=b'{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}',
+                          headers={"Content-Type": "application/json"})
+        with _ur.urlopen(req, timeout=10) as resp:
+            assert _json.loads(resp.read())["result"]["serverInfo"]["name"] == "ai-limits"
+        app._show_menu(False)
+        yield wait()
+        mcp_item("Скопировать промт для MCP-сервера").winfo_children()[-1].event_generate("<Button-1>")
+        yield wait(0.5)
+        clip = root.clipboard_get()
+        assert app.mcp_http.url in clip and "claude mcp add" in clip, clip[:200]
+        app._show_menu(False)
+        yield wait()
+        mcp_item("MCP-сервер").winfo_children()[-1].event_generate("<Button-1>")
+        yield wait(3, lambda: getattr(app, "mcp_http", None) is None, "галочка MCP-сервер не остановила сервер")
+        assert app.s.get("mcp_server") is False and "остановлен" in app.status.cget("text")
     finally:
-        mcp_register.apply = real_apply
+        app.stop_mcp()
         app.status_sticky = 0  # сообщение о MCP — не мешать следующим шагам
         app.set_status_updated()
 
