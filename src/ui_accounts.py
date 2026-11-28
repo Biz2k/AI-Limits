@@ -509,17 +509,19 @@ class AccountsMixin:
         sample = tk.Label(row, text="↻", font=(FONT, 10), padx=6, pady=2)
         h = sample.winfo_reqheight()
         sample.destroy()
-        w = round(h * 20 / 24)
+        w = round(h * 22 / 24)
         b = tk.Canvas(row, width=w, height=h, highlightthickness=0, bd=0, cursor="hand2")
         b.pack(side="left", padx=(0, 6))
-        sx, sy = w / 40, h / 48  # рисунок задан в сетке 40×48 (как у макета)
-        lw = max(1, round(3 * sx))
-        pts = lambda *xy: [v * (sx if i % 2 == 0 else sy) for i, v in enumerate(xy)]  # noqa: E731
-        items = [b.create_line(*pts(8, 12, 31, 12), width=lw, capstyle="round"),
-                 b.create_line(*pts(25, 7, 31, 12, 25, 17), width=lw, capstyle="round", joinstyle="round"),
-                 b.create_line(*pts(32, 23, 9, 23), width=lw, capstyle="round"),
-                 b.create_line(*pts(15, 18, 9, 23, 15, 28), width=lw, capstyle="round", joinstyle="round"),
-                 b.create_text(20 * sx, 40 * sy, text="mcp", font=(FONT, -max(6, round(h * 0.27))))]
+        # подобрано по снимку в натуральную величину (29.11.2026): косые линии наконечников в мелком размере выходили
+        # кривыми, тонкая надпись — размытой. Теперь — горизонтальные линии на целых пикселях с треугольными
+        # наконечниками Tk и жирная «mcp»; всё — от высоты кнопки (k = 1 при 96 dpi, высота 25)
+        k = h / 25
+        lw, m = max(2, round(2 * k)), max(3, round(3 * k))
+        shape = (max(4, round(4 * k)), max(4, round(4 * k)), max(3, round(3 * k)))
+        y1, y2 = round(h * 0.22), round(h * 0.44)
+        items = [b.create_line(m, y1, w - m, y1, width=lw, arrow="last", arrowshape=shape),
+                 b.create_line(w - m, y2, m, y2, width=lw, arrow="last", arrowshape=shape),
+                 b.create_text(w / 2, h - round(7 * k), text="mcp", font=(FONT, -max(8, round(9 * k)), "bold"))]
         b._items = items
         key = email.lower()
 
