@@ -168,7 +168,7 @@ class App(PopupsMixin, TrayMixin, HistoryMixin, LayoutMixin, AccountsMixin):
             self.notify(T("MCP-сервер не запущен: порт {port} занят", port=port), RED, hold=20)
             return False
         if not quiet:
-            self.notify(T("MCP-сервер запущен — промт для подключения: меню ⚙"), GREEN)
+            self.notify(T("MCP-сервер запущен — скопируйте промт для подключения в меню ⚙"), GREEN)
         return True
 
     def stop_mcp(self):

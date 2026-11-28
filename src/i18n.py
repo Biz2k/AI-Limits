@@ -344,12 +344,21 @@ TEXTS = {
     "MCP-сервер": ("MCP server", "MCP-сервер"),
     "MCP-сервер не запущен: порт {port} занят": ("MCP server not started: port {port} is busy",
                                                  "MCP-сервер не запущено: порт {port} зайнятий"),
-    "MCP-сервер запущен — промт для подключения: меню ⚙": ("MCP server started — the prompt to connect it: ⚙ menu",
-                                                         "MCP-сервер запущено — промт для підключення: меню ⚙"),
+    "MCP-сервер запущен — скопируйте промт для подключения в меню ⚙": (
+        "MCP server started — copy the prompt to connect it in the ⚙ menu",
+        "MCP-сервер запущено — скопіюйте промт для підключення в меню ⚙"),
     "MCP-сервер остановлен": ("MCP server stopped", "MCP-сервер зупинено"),
     "Сначала включите MCP-сервер": ("Turn on the MCP server first", "Спершу ввімкніть MCP-сервер"),
     "Промт для MCP-сервера скопирован": ("Prompt for the MCP server copied", "Промт для MCP-сервера скопійовано"),
-    "Скопировать промт для MCP-сервера": ("Copy the MCP server prompt", "Скопіювати промт для MCP-сервера"),
+    "Скопировать промт": ("Copy prompt", "Скопіювати промт"),
+    "Копирует промт для подключения MCP-сервера. Вставьте его в строку сообщения вашего агента (Claude Code, Codex "
+    "или Antigravity) и отправьте — агент подключит сервер сам.": (
+        "Copies a prompt that connects the MCP server. Paste it into your agent's message box (Claude Code, Codex or "
+        "Antigravity) and send it — the agent will connect the server itself.",
+        "Копіює промт для підключення MCP-сервера. Вставте його в рядок повідомлення вашого агента (Claude Code, "
+        "Codex або Antigravity) і надішліть — агент підключить сервер сам."),
+    "Удалить аккаунт из AI Limits": ("Remove the account from AI Limits", "Видалити акаунт з AI Limits"),
+    "Переименовать": ("Rename", "Перейменувати"),
     "Подключи себе MCP-сервер «ai-limits» по ссылке {url} (транспорт Streamable HTTP). Используй свою команду "
     "добавления MCP-серверов, например: Claude Code — claude mcp add --transport http --scope user ai-limits \"{url}\"; "
     "Codex — codex mcp add ai-limits --url \"{url}\"; Antigravity (agy) — agy mcp add ai-limits \"{url}\". Если "

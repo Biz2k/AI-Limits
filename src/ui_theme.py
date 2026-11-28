@@ -85,19 +85,26 @@ def fade_in(win, ms=FADE_IN_MS, alpha=1.0):
 
 
 class Tooltip:
+    """Всплывающая подсказка. text — строка или функция (1.6.3: текст на нынешнем языке в момент показа).
+    Окно подсказки — поверх всех: меню ⚙ бывает поверх всех, и подсказка иначе уходила бы под него."""
+    WRAP = 300
+
     def __init__(self, w, text):
         self.w, self.text, self.tip = w, text, None
         w.bind("<Enter>", self.show, add="+")
         w.bind("<Leave>", self.hide, add="+")
 
     def show(self, _):
-        if not self.text:
+        text = self.text() if callable(self.text) else self.text
+        if not text:
             return
+        self.hide(None)
         x, y = self.w.winfo_rootx() + 10, self.w.winfo_rooty() + self.w.winfo_height() + 4
         self.tip = tk.Toplevel(self.w)
         self.tip.wm_overrideredirect(True)
-        tk.Label(self.tip, text=self.text, bg="#2a2f3a", fg=FG, font=(FONT, 9),
-                 padx=8, pady=4).pack()
+        self.tip.attributes("-topmost", True)
+        tk.Label(self.tip, text=text, bg="#2a2f3a", fg=FG, font=(FONT, 9), justify="left",
+                 wraplength=self.WRAP, padx=8, pady=4).pack()
         self.tip.update_idletasks()
         top = self.w.winfo_toplevel()  # не выходить за правый край окна, в котором элемент
         x = max(top.winfo_rootx() + 4, min(x, top.winfo_rootx() + top.winfo_width() - self.tip.winfo_reqwidth() - 4))

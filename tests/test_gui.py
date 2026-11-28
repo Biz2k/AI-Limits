@@ -614,7 +614,9 @@ def main():
         def mcp_item(text):
             return next(w for w in app._menu["box"].winfo_children() if text in texts(w))
         assert not app.s.get("mcp_server") and getattr(app, "mcp_http", None) is None   # по умолчанию выключен
-        mcp_item("MCP-сервер").winfo_children()[-1].event_generate("<Button-1>")
+        copy_btn = app._menu["copy_prompt"]
+        assert not copy_btn.winfo_ismapped()                               # выключен — кнопки «Скопировать промт» нет
+        mcp_item("MCP-сервер").winfo_children()[1].event_generate("<Button-1>")
         yield wait(3, lambda: getattr(app, "mcp_http", None) is not None, "галочка MCP-сервер не запустила сервер")
         assert app.s.get("mcp_server") is True and "запущен" in app.status.cget("text")
         assert app.s["mcp_key"].startswith("dpapi:")                       # ключ в настройках — зашифрован
@@ -622,17 +624,32 @@ def main():
                           headers={"Content-Type": "application/json"})
         with _ur.urlopen(req, timeout=10) as resp:
             assert _json.loads(resp.read())["result"]["serverInfo"]["name"] == "ai-limits"
-        app._show_menu(False)
-        yield wait()
-        mcp_item("Скопировать промт для MCP-сервера").winfo_children()[-1].event_generate("<Button-1>")
+        yield wait(0.3)
+        copy_btn = app._menu["copy_prompt"]
+        assert copy_btn.winfo_ismapped() and copy_btn.master is mcp_item("MCP-сервер")   # в строке чекбокса
+        assert copy_btn.winfo_rootx() > mcp_item("MCP-сервер").winfo_children()[1].winfo_rootx()  # справа
+        copy_btn.event_generate("<Enter>")
+        yield wait(0.2)
+        tip = copy_btn.tip.tip
+        assert tip and "строку сообщения" in texts(tip)[0], "нет подсказки у «Скопировать промт»"
+        copy_btn.event_generate("<Leave>")
+        copy_btn.event_generate("<Button-1>")
         yield wait(0.5)
         clip = root.clipboard_get()
         assert app.mcp_http.url in clip and "claude mcp add" in clip, clip[:200]
-        app._show_menu(False)
-        yield wait()
-        mcp_item("MCP-сервер").winfo_children()[-1].event_generate("<Button-1>")
+        mcp_item("MCP-сервер").winfo_children()[1].event_generate("<Button-1>")
         yield wait(3, lambda: getattr(app, "mcp_http", None) is None, "галочка MCP-сервер не остановила сервер")
         assert app.s.get("mcp_server") is False and "остановлен" in app.status.cget("text")
+        yield wait(0.2)
+        assert not app._menu["copy_prompt"].winfo_ismapped()               # выключили — кнопка исчезла
+        app._menu_toggle("manage", True)                                    # подсказки у кнопок аккаунтов (1.6.3)
+        yield wait(0.5)
+        pen = next(w for w in walk_all(app.menu_win) if isinstance(w, tk.Label) and w.cget("text") == "✎")
+        pen.event_generate("<Enter>")
+        yield wait(0.2)
+        tips = [w for w in walk_all(pen) if isinstance(w, tk.Toplevel)]
+        assert tips and "Переименовать" in texts(tips[0])[0], "нет подсказки у ✎"
+        pen.event_generate("<Leave>")
     finally:
         app.stop_mcp()
         app.status_sticky = 0  # сообщение о MCP — не мешать следующим шагам

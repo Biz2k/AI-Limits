@@ -16,7 +16,7 @@ from i18n import T
 from ui_theme import fade_in
 from ui_theme import (
     CARD, CARD_HI, CLAUDE, CODEX, FAINT, FG, FONT, FONT_D, FlatButton, BLUE, GOOGLE, GREEN, INTERVALS, LINE, MUTED,
-    RED, ThinScrollbar, YELLOW,
+    RED, ThinScrollbar, Tooltip, YELLOW,
     color_for)
 from autostart import autostart_enabled, set_autostart
 from ui_cards import _set
@@ -346,6 +346,7 @@ class PopupsMixin:
             self.root.update()
 
         tray = bool(getattr(self, "tray", None))
+        rows = {}
         for text, fn, enabled, check in (
                 ("Поверх всех окон", toggle_topmost, True, lambda: bool(self.root.attributes("-topmost"))),
                 ("Сворачивать в трей", toggle_minimize_to_tray, tray, lambda: self.s.get("minimize_to_tray")),
@@ -354,14 +355,32 @@ class PopupsMixin:
                 ("Предупреждения по прогнозу", toggle_forecast_alerts, True, lambda: self.s.get("forecast_alerts")),
                 ("Карточки в две колонки", toggle_two_columns, True, lambda: self.s.get("two_columns")),
                 ("MCP-сервер", toggle_mcp, True, lambda: self.s.get("mcp_server"))):
-            item(box, text, lambda fn=fn: (fn(), self._menu_sync()), enabled=enabled, check=check)
+            rows[text] = item(box, text, lambda fn=fn: (fn(), self._menu_sync()), enabled=enabled, check=check)
+        # «Скопировать промт» — в строке «MCP-сервер», справа, только когда сервер включён (1.6.3, владелец)
+        copy_btn = tr(tk.Label(rows["MCP-сервер"], text=T("Скопировать промт"), bg=CARD, fg=BLUE, font=(FONT, 9),
+                               cursor="hand2", padx=8, pady=2), "Скопировать промт")
+        copy_btn.bind("<Button-1>", lambda e: (self.copy_mcp_prompt(), "break")[1])
+        copy_btn.tip = Tooltip(copy_btn, lambda: T(
+            "Копирует промт для подключения MCP-сервера. Вставьте его в строку сообщения вашего агента "
+            "(Claude Code, Codex или Antigravity) и отправьте — агент подключит сервер сам."))
+        m["copy_prompt"] = copy_btn
+
+        def sync_copy():
+            show = bool(self.s.get("mcp_server"))
+            if show != getattr(copy_btn, "_shown", False):
+                copy_btn._shown = show
+                if show:
+                    copy_btn.pack(side="right", padx=(0, 6), before=copy_btn.master.winfo_children()[1])
+                else:
+                    copy_btn.pack_forget()
+        m["sync"].append(sync_copy)
+        sync_copy()
         chips("Автообновление", [(n, s, True) for n, s in INTERVALS], lambda: self.interval, self.set_interval)
         chips("Порог предупреждения", [(f"{v}%", v, False) for v in (70, 80, 90, 95)] + [("выкл", 0, True)],
               lambda: int(self.warn), self.set_warn)
         chips("Язык", [(name, code, False) for code, name in i18n.LANGS], i18n.lang, self.set_lang)
         sep()
         item(box, "Открыть папку данных", lambda: run(self.open_data_folder))
-        item(box, "Скопировать промт для MCP-сервера", lambda: run(self.copy_mcp_prompt))
         upd_row = item(box, "Проверить обновления",
                        lambda: run(lambda: self.open_update_popup(
                            check_now=not (self._update_info and self._update_info.get("available")))))

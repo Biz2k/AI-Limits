@@ -489,9 +489,10 @@ class AccountsMixin:
             b.bind("<Leave>", lambda e: b.config(bg=CARD, fg=MUTED))
             b.bind("<Button-1>", lambda e: tip_cmd(b))
             return b
-        if stored:
-            button("✕", lambda b: self.remove_account(ident, b))
-        button("✎", lambda b: self._rename_entry(title, ident, name or "", on_done=redraw or self.show_accounts))
+        if stored:  # подсказки у всех кнопок (1.6.3, владелец)
+            Tooltip(button("✕", lambda b: self.remove_account(ident, b)), T("Удалить аккаунт из AI Limits"))
+        Tooltip(button("✎", lambda b: self._rename_entry(title, ident, name or "", on_done=redraw or self.show_accounts)),
+                T("Переименовать"))
         if stored and (kind == "google" or prof):  # ↻ — войти заново, обновить токены (1.5.4)
             Tooltip(button("↻", lambda b: self.relogin(kind, ident, email, prof)),
                     T("Войти в аккаунт заново — обновить вход"))
