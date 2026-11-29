@@ -666,9 +666,7 @@ def main():
         assert copy_btn.winfo_ismapped() and copy_btn.master is mcp_item("MCP-сервер")   # в строке чекбокса
         assert copy_btn.winfo_rootx() > mcp_item("MCP-сервер").winfo_children()[1].winfo_rootx()  # справа
         copy_btn.event_generate("<Enter>")
-        yield wait(0.5)
-        assert copy_btn.tip.tip is None, "подсказка появилась раньше секунды"
-        yield wait(0.6)
+        yield wait(0.1)                                                    # сразу, без задержки (владелец)
         tip = copy_btn.tip.tip
         assert tip and "строку сообщения" in texts(tip)[0], "нет подсказки у «Скопировать промт»"
         alpha = float(tip.attributes("-alpha"))

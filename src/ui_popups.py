@@ -373,9 +373,9 @@ class PopupsMixin:
         copy_btn = tr(tk.Label(rows["MCP-сервер"], text=T("Скопировать промт"), bg=CARD, fg=BLUE, font=(FONT, 9),
                                cursor="hand2", padx=8, pady=2), "Скопировать промт")
         copy_btn.bind("<Button-1>", lambda e: (self.copy_mcp_prompt(), "break")[1])
-        copy_btn.tip = Tooltip(copy_btn, lambda: T(
+        copy_btn.tip = Tooltip(copy_btn, lambda: T(  # без задержки, но плавно (владелец 29.11.2026)
             "Копирует промт для подключения MCP-сервера. Вставьте его в строку сообщения вашего агента "
-            "(Claude Code, Codex или Antigravity) и отправьте — агент подключит сервер сам."))
+            "(Claude Code, Codex или Antigravity) и отправьте — агент подключит сервер сам."), delay=0)
         m["copy_prompt"] = copy_btn
 
         def sync_copy():

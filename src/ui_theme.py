@@ -245,8 +245,10 @@ class Tooltip:
     Окно подсказки — поверх всех: меню ⚙ бывает поверх всех, и подсказка иначе уходила бы под него."""
     WRAP = 300
 
-    def __init__(self, w, text):
+    def __init__(self, w, text, delay=None):
+        """delay — задержка появления, мс (по умолчанию TOOLTIP_DELAY_MS; 0 — сразу, но тоже плавно)."""
         self.w, self.text, self.tip, self.job = w, text, None, None
+        self.delay = TOOLTIP_DELAY_MS if delay is None else delay
         w.bind("<Enter>", self.enter, add="+")
         w.bind("<Leave>", self.hide, add="+")
         w.bind("<ButtonPress>", self.hide, add="+")
@@ -254,7 +256,7 @@ class Tooltip:
     def enter(self, _):
         """Подсказка — через TOOLTIP_DELAY_MS, если мышь всё ещё на элементе (как мини-окно у трея)."""
         self.hide(None)
-        self.job = self.w.after(TOOLTIP_DELAY_MS, self._due)
+        self.job = self.w.after(self.delay, self._due)
 
     def _due(self):
         self.job = None
