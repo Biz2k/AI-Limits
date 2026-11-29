@@ -42,12 +42,17 @@ import version
 KIND = "codex"
 EFFORTS = ("low", "medium", "high", "xhigh", "max", "ultra")
 DEFAULT_EFFORT = "medium"  # владелец 29.11.2026
-MODES = {  # режим набора → (approvalPolicy, sandbox) Codex
+# Режим набора → (approvalPolicy, sandbox) Codex. Песочница Windows у сессий не настроена (windowsSandbox/readiness —
+# notConfigured; настройка — на CODEX_HOME владельца), и без вопроса Codex команды отклоняет («rejected by policy» —
+# замечание тестировщика 29.11.2026, режим auto был approval never). Поэтому Codex всегда спрашивает, а режим решает
+# AI Limits (`AUTO_APPROVE`): accept-edits — правки сам, auto — правки и команды сам; правила allow — во всех режимах.
+MODES = {
     "default": ("untrusted", "workspace-write"),
-    "accept-edits": ("on-request", "workspace-write"),
-    "auto": ("never", "workspace-write"),
+    "accept-edits": ("untrusted", "workspace-write"),
+    "auto": ("untrusted", "workspace-write"),
     "plan": ("untrusted", "read-only"),
 }
+AUTO_APPROVE = {"accept-edits": ("edit",), "auto": ("edit", "execute")}
 _PWSH = re.compile(r'^\s*"?[^"]*?(?:pwsh|powershell)(?:\.exe)?"?\s+(?:-NoProfile\s+)?-Command\s+(.*)$', re.I | re.S)
 
 
@@ -206,6 +211,12 @@ def build_home(home, spec):
         dst = os.path.join(home, "skills", n)
         if os.path.isdir(skills[n]["path"]) and not os.path.exists(dst):
             shutil.copytree(skills[n]["path"], dst)
+            md = os.path.join(dst, "SKILL.md")  # с BOM Codex навык не видит: «missing YAML frontmatter delimited by ---»
+            with open(md, "rb") as f:
+                raw = f.read()
+            if raw.startswith(b"\xef\xbb\xbf"):
+                with open(md, "wb") as f:
+                    f.write(raw[3:])
 
 
 def rules_text(spec):
@@ -284,7 +295,7 @@ def probe_models(acc):
         try:
             sess.stop()
         finally:
-            S.safe_rmtree(home)
+            H.remove_dir(home)  # git Codex ещё может держать файлы в .tmp (WinError 32) — удалить, когда отпустит
     return H.load_models(acc["key"])
 
 
@@ -512,6 +523,11 @@ class CodexSession(H.AcpSession):
             self._send({"id": rid, "result": self._decision(method, params, True)})
             self._event("permission", title, decision="allow", who="правило")
             return
+        mode = self.spec.get("mode") or "default"
+        if tool["kind"] in AUTO_APPROVE.get(mode, ()):
+            self._send({"id": rid, "result": self._decision(method, params, True)})
+            self._event("permission", title, decision="allow", who="режим")
+            return
         self._seal()
         with self.lock:
             self.pending = {"rid": rid, "tool": tool, "options": [], "title": title, "method": method,
@@ -575,10 +591,7 @@ class CodexSession(H.AcpSession):
         super().close(who)
         tmp = os.path.join(self.home or "", ".tmp")  # служебная копия плагинов Codex (с .git) — для продолжения не нужна
         if self.home and os.path.isdir(tmp):
-            try:
-                S.safe_rmtree(tmp)
-            except OSError:
-                pass
+            H.remove_dir(tmp)
 
     def cancel(self, who):
         if self.turn is None:

@@ -59,15 +59,20 @@ _SET = {  # общая схема набора сессии
     "allow": {"type": "array", "items": {"type": "string"},
               "description": "Approved without asking in this session: command(git), command(dotnet *), "
                              "mcp(siemens-toolkit/*), read_file(D:\\\\Work), write_file(D:\\\\Work). Anything else waits "
-                             "for answer_permission or the owner. unsandboxed(...) is refused."},
-    "model": {"type": "string", "description": "agy model id from list_models, e.g. gemini-4-neon (default from "
-              "list_accounts)."},
+                             "for answer_permission or the owner. unsandboxed(...) is refused. Codex: a command is "
+                             "matched without its PowerShell wrapper (Write-Output x, not pwsh -Command ...)."},
+    "model": {"type": "string", "description": "Model id from list_models: agy, e.g. gemini-4-neon; Codex, e.g. "
+              "gpt-6.1-terra (default — list_accounts)."},
     "effort": {"type": "string", "enum": list(S.EFFORTS) + ["ultra"],
                "description": "Thinking level; the levels of each model — list_models (agy: max is the same as "
                               "xhigh; ultra — Codex only)."},
     "mode": {"type": "string", "enum": list(S.MODES),
-             "description": "default = ask per permissions; accept-edits; auto = edits and safe commands; plan = no changes."},
-    "rules": {"type": "string", "description": "Instructions for the session (GEMINI.md): text or a file path."},
+             "description": "default = ask per permissions; accept-edits; auto = edits and safe commands; plan = no "
+                            "changes. Codex: default asks for every command and edit, accept-edits approves edits, auto "
+                            "approves edits and commands (AI Limits approves them; Codex sessions have no Windows "
+                            "sandbox), plan is read-only."},
+    "rules": {"type": "string", "description": "Instructions for the session (agy — GEMINI.md, Codex — developer "
+                                             "instructions): text or a file path."},
 }
 _CWD = {"cwd": {"type": "string", "description": "Absolute working folder; it is trusted automatically."}}
 _WAIT = {"wait": {"type": "boolean", "default": True, "description": "Wait for the agent's answer."},

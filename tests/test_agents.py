@@ -628,6 +628,7 @@ def test_codex():
           '[mcp_servers.cx1]\ncommand = "cx.exe"\nargs = ["-a"]\nenv = { "K" = "%s" }\nstartup_timeout_sec = 20\n\n'
           '[mcp_servers.ai-limits]\nurl = "http://127.0.0.1:1/mcp"\n' % MCP_SECRET)
     skill(os.path.join(real_codex, "skills"), "cs1", "codex skill")
+    write(os.path.join(real_codex, "skills", "cs2", "SKILL.md"), "\ufeff---\nname: cs2\ndescription: with BOM\n---\n")
     os.makedirs(os.path.join(real_codex, "skills", ".system", "x"))
     os.environ.update(CODEX_EXE=os.path.join(HERE, "fake_codex_app.py"), FAKE_CODEX_OUT=os.path.join(TMP, "codex.jsonl"))
     H.HUB = H.Hub()
@@ -637,7 +638,7 @@ def test_codex():
     check(set(accs) == {"p", "m"} and accs["p"]["key"] == "codex:p@example.com" and accs["p"]["profile"]
           and accs["m"]["in_codex"] and accs["m"]["profile"] is None, "аккаунты ChatGPT: профиль и аккаунт Codex")
     _, cat = tool("catalog")
-    check([s["name"] for s in cat["codex"]["skills"]] == ["cs1"] and [m["name"] for m in cat["codex"]["mcp"]] == ["cx1"]
+    check([s["name"] for s in cat["codex"]["skills"]] == ["cs1", "cs2"] and [m["name"] for m in cat["codex"]["mcp"]] == ["cx1"]
           and "ultra" in cat["codex"]["efforts"], "catalog: навыки и MCP Codex владельца (без ai-limits)")
     _, acc = tool("list_accounts")
     check([(a["name"], a["agent"]) for a in acc["accounts"]] == [("Alpha", "agy"), ("b", "agy"), ("p", "codex"),
@@ -730,6 +731,34 @@ def test_codex():
     check(lm["source"] == "asked Codex now" and len(cx_reports("account/login/start")) == n_login + 1
           and set(os.listdir(root)) == dirs and not [d for d in os.listdir(S.DATA) if d.startswith("probe-")],
           "list_models refresh: спросил Codex без сессии и папки")
+    _, sa = tool("start_session", account="p", cwd=WORK, mode="auto", skills=["cs2"], prompt="PERM Remove-Item z")
+    sauto = H.HUB.get(sa["session"])
+    md = open(os.path.join(S.session_dir(sa["session"]), "home", "skills", "cs2", "SKILL.md"), "rb").read()
+    check(md.startswith(b"---") and cx_reports("thread/start")[-1]["approvalPolicy"] == "untrusted"
+          and sa["last_response"] == "allowed" and cx_reports("approval")[-1]["decision"] == "accept"
+          and any(e["kind"] == "permission" and e.get("who") == "режим" for e in sauto.events),
+          "режим auto: Codex спрашивает, AI Limits разрешает сам; навык — без BOM (иначе Codex его не видит)")
+    _, st4 = tool("send_message", session=sa["session"], text="EDIT D:\\y.txt")
+    check(st4["last_response"] == "allowed", "режим auto: правка — тоже сама")
+    tool("close_session", session=sa["session"])
+    _, se = tool("start_session", account="p", cwd=WORK, mode="accept-edits", prompt="EDIT D:\\z.txt")
+    check(se["last_response"] == "allowed", "accept-edits: правка разрешена сама")
+    _, se = tool("send_message", session=se["session"], text="PERM Remove-Item q")
+    check(se["state"] == "permission", "accept-edits: команда — ждёт решения")
+    tool("answer_permission", session=se["session"], allow=False)
+    tool("close_session", session=se["session"])
+    locked = os.path.join(TMP, "locked_dir")
+    write(os.path.join(locked, ".git", "FETCH_HEAD"), "x")
+    fh = open(os.path.join(locked, ".git", "FETCH_HEAD"), "rb")
+    try:
+        first = H.remove_dir(locked, tries=40, delay=0.1)
+    finally:
+        fh.close()
+    for _ in range(60):
+        if not os.path.exists(locked):
+            break
+        time.sleep(0.1)
+    check(first is False and not os.path.exists(locked), "занятая папка (WinError 32) удаляется в фоне, когда отпустят")
     r, err = tool("start_session", account="p", cwd=WORK, model="gpt-6-luna", effort="ultra")
     check(r["isError"] and "low, medium, high, xhigh, max" in err, "у модели нет уровня — ошибка до открытия")
     r, err = tool("start_session", account="b", cwd=WORK, effort="ultra")

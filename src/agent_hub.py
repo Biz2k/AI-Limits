@@ -667,6 +667,27 @@ class AcpSession:
         return snap
 
 
+def remove_dir(path, tries=30, delay=1.0):
+    """Удалить папку; занята (WinError 32: git Codex ещё держит файл) — повторять в фоне, пока не отпустит."""
+    try:
+        S.safe_rmtree(path)
+        return True
+    except OSError:
+        pass
+
+    def retry():
+        for _ in range(tries):
+            time.sleep(delay)
+            try:
+                if os.path.lexists(path):
+                    S.safe_rmtree(path)
+                return
+            except OSError:
+                continue
+    threading.Thread(target=retry, name="remove-dir", daemon=True).start()
+    return False
+
+
 def account_key(info):
     """Ключ аккаунта сессии: email Google-аккаунта (agy) или «codex:<email>» (Codex) — почта у них может совпадать."""
     return (info.get("key") or info["email"]).lower()
@@ -743,7 +764,7 @@ class Hub:
         sess.deleted = True
         with self.lock:
             self.sessions.pop(sid, None)
-        S.safe_rmtree(S.session_dir(sid))
+        remove_dir(S.session_dir(sid))
         self._notify(sess)
 
     def start(self, args, owner=None, title=None):

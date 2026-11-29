@@ -28,7 +28,7 @@ def state_text(state):
 
 
 def who_text(who):
-    return {"владелец": T("Вы"), "правило": T("правило")}.get(who, who or "")
+    return {"владелец": T("Вы"), "правило": T("правило"), "режим": T("режим")}.get(who, who or "")
 
 
 class SessionsMixin:
