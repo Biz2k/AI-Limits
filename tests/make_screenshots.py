@@ -54,8 +54,17 @@ updater.check_latest = lambda timeout=12: {"current": L.__version__, "latest": L
                                            "notes": "", "url": updater.RELEASES_URL, "asset_url": None, "asset_name": None,
                                            "sha256": None, "checked_at": time.time()}
 now = time.time()
-for i, (w, f) in enumerate([(10, 2), (14, 5), (19, 9), (25, 14), (29, 4), (34, 12)]):
-    history.record(None, [("work@example.com", {"models": rows(float(w), float(f))})], now=now - (6 - i) * 3600 * 4)
+# история за всю неделю графика (владелец: тренд был коротким): конец прошлого периода (сброс 110 ч назад) и
+# рабочие сессии этого периода — днём растёт, ночью ровно
+prev_reset = history._iso(now - 110 * 3600)
+used = 52.0
+for h in range(168, 110, -3):
+    used = min(90.0, used + (2.2 if (now / 3600 - h) % 24 < 14 else 0.0))
+    history.record(None, [("work@example.com", {"models": rows(used, 10.0, prev_reset)})], now=now - h * 3600)
+used = 0.0
+for h in range(108, 0, -3):
+    used = min(34.0, used + (1.45 if (now / 3600 - h) % 24 < 14 else 0.0))
+    history.record(None, [("work@example.com", {"models": rows(used, 10.0)})], now=now - h * 3600)
 
 root = tk.Tk()
 app = G.App(root)
