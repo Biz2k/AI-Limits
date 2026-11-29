@@ -14,9 +14,9 @@ from ui_cards import _set
 from ui_theme import (BG, BLUE, CARD, CARD_HI, FAINT, FG, FONT, FONT_D, FlatButton, GREEN, LINE, MUTED, RED,
                       ThinScrollbar, Tooltip, YELLOW, dark_title, edit_support, popup_menu)
 
-STATE_VIEW = {  # состояние → (надпись, цвет)
-    "starting": ("запуск", MUTED), "working": ("работает", BLUE), "permission": ("ждёт разрешения", YELLOW),
-    "idle": ("ждёт сообщения", GREEN), "error": ("ошибка", RED), "suspended": ("приостановлена", FAINT),
+STATE_VIEW = {  # состояние → (надпись, цвет); цвета — как у квадратиков на плитке (владелец 29.11.2026)
+    "starting": ("запуск", GREEN), "working": ("работает", GREEN), "permission": ("ждёт разрешения", YELLOW),
+    "idle": ("ждёт сообщения", MUTED), "error": ("ошибка", RED), "suspended": ("приостановлена", FAINT),
     "closed": ("закрыта", FAINT)}
 REFRESH_MS = 150
 PERM_LINES, PERM_CHARS = 5, 360  # длинный запрос (скрипт) в полосе разрешения — обрезается; целиком — в ленте

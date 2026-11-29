@@ -807,6 +807,19 @@ def test_codex():
     os.remove(storage.CODEX_AUTH)
 
 
+def test_palette():
+    """Цвета состояний в окне сессий — как у квадратиков на плитке (владелец 29.11.2026)."""
+    import ui_cards
+    import ui_sessions
+    import ui_theme as Th
+    tile = {"green": Th.GREEN, "yellow": Th.YELLOW, "muted": Th.MUTED, "red": Th.RED}
+    for state in ("starting", "working", "permission", "idle", "error"):
+        check(ui_sessions.state_text(state)[1] == tile[ui_cards.CardView.MARK_STATES[state][1]],
+              f"окно сессий: «{state}» — цвет плитки")
+    check(ui_sessions.state_text("suspended")[1] == ui_sessions.state_text("closed")[1] == Th.FAINT,
+          "приостановлена и закрыта — бледно-серым (то же «ожидание», агент не запущен)")
+
+
 def test_purge_delete():
     """Закрытые сессии старше 7 дней удаляются сами; «Удалить» — закрыть и удалить сразу (владелец 29.11.2026)."""
     import datetime as dt
@@ -851,7 +864,7 @@ if __name__ == "__main__":
     setup()
     try:
         for t in (test_accounts_and_models, test_catalog, test_run_set, test_profiles_resume_clean, test_token_errors,
-                  test_hub, test_mcp_tools, test_codex, test_purge_delete, test_mcp_http, test_window_and_sweep):
+                  test_hub, test_mcp_tools, test_codex, test_palette, test_purge_delete, test_mcp_http, test_window_and_sweep):
             print(t.__name__)
             t()
         print("все проверки агентов прошли")
