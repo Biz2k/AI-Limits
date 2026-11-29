@@ -590,6 +590,7 @@ TEXTS = {
     "Чтобы добавить аккаунт {service}, установите {product} на этот компьютер.":
         ("To add a {service} account, install {product} on this computer.",
          "Щоб додати акаунт {service}, установіть {product} на цей комп'ютер."),
+    "Поддержать звездой на GitHub": ("Support with a star on GitHub", "Підтримати зіркою на GitHub"),
     "Проверить обновления": ("Check for updates", "Перевірити оновлення"),
     "Проверка обновлений…": ("Checking for updates…", "Перевірка оновлень…"),
     "Установлена последняя версия": ("You are on the latest version", "Встановлено останню версію"),

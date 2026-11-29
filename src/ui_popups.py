@@ -21,6 +21,24 @@ from ui_theme import (
 from autostart import autostart_enabled, set_autostart
 from ui_cards import _set
 
+def wrapped_lines(text, font, width):
+    """Сколько строк займёт текст при переносе по словам в ширину width пикселей."""
+    total = 0
+    for para in text.split("\n"):
+        n, cur = 1, ""
+        for word in para.split(" "):
+            probe = word if not cur else cur + " " + word
+            if cur and font.measure(probe) > width:
+                n, cur = n + 1, word
+            else:
+                cur = probe
+        total += n
+    return total
+
+
+STAR_BG, STAR_HOVER, STAR_LINE = "#2a2514", "#3a3319", "#8a7426"  # «Поддержать звездой» — тёмно-жёлтая
+NOTES_LINES = 6       # окно обновлений: заметки не выше стольких строк, дальше — полоса прокрутки (владелец 29.11.2026)
+NOTES_CHARS = 6000    # заметки целиком (раньше обрезались до 480 знаков «…»)
 POINTER_GAP = 24  # окно подтверждения у указателя мыши — с таким зазором, чтобы не перекрывать то, что под ним
 
 
@@ -720,11 +738,25 @@ class PopupsMixin:
         pill.pack(anchor="w", pady=(10, 0))
         tk.Label(pill, text=ver_txt, bg=CARD_HI, fg=FG, font=(FONT, 9, "bold")).pack()
 
-        notes = (updater.clean_notes(info["raw_notes"], i18n.lang())
+        notes = (updater.clean_notes(info["raw_notes"], i18n.lang(), max_chars=NOTES_CHARS)
                  if info and info.get("raw_notes") else (info or {}).get("notes"))
-        if notes:
-            tk.Label(box, text=notes, bg=CARD, fg=MUTED, font=(FONT, 9), anchor="w",
-                     justify="left", wraplength=wrap).pack(fill="x", pady=(10, 0))
+        if notes:  # заметки — не выше NOTES_LINES строк, дальше — тонкая полоса прокрутки (владелец 29.11.2026)
+            nf = tk.Frame(box, bg=CARD)
+            nf.pack(fill="x", pady=(10, 0))
+            import tkinter.font as tkfont
+            fnt = tkfont.Font(font=(FONT, 9))
+            chars = max(20, wrap // max(1, fnt.measure("0")))
+            txt = tk.Text(nf, bg=CARD, fg=MUTED, font=(FONT, 9), wrap="word", relief="flat", highlightthickness=0,
+                          borderwidth=0, padx=0, pady=0, width=chars, height=NOTES_LINES, cursor="arrow")
+            txt.insert("1.0", notes)
+            txt.configure(state="disabled")
+            txt.pack(fill="x", padx=(0, 10))
+            sb = ThinScrollbar(nf, txt, x=0, bg=CARD)
+            txt.configure(yscrollcommand=sb.set)
+            # строки после переноса — считаем сами: до показа окна Text считает их по ширине в 1 пиксель
+            lines = wrapped_lines(notes, fnt, chars * fnt.measure("0"))
+            txt.configure(height=max(1, min(NOTES_LINES, lines)))
+            self._update_notes, self._update_notes_sb = txt, sb
         if err:
             tk.Label(box, text=str(err), bg=CARD, fg=MUTED, font=(FONT, 9), anchor="w",
                      justify="left", wraplength=wrap).pack(fill="x", pady=(8, 0))
@@ -736,6 +768,13 @@ class PopupsMixin:
 
         btns = tk.Frame(box, bg=CARD)
         btns.pack(fill="x", pady=(12, 0))
+        star = FlatButton(btns, "⭐  " + T("Поддержать звездой на GitHub"),  # просьба владельца 29.11.2026
+                          lambda: (webbrowser.open(f"https://github.com/{updater.REPO}"), self.close_update_popup()),
+                          bg=STAR_BG, fg=YELLOW, hover=STAR_HOVER, highlightthickness=1,
+                          highlightbackground=STAR_LINE, highlightcolor=STAR_LINE)
+        star.configure(font=(FONT, 10, "bold"))
+        star.pack(fill="x", pady=(0, 6))
+        self._update_star = star
         can_install = avail and bool(info.get("asset_url")) and getattr(sys, "frozen", False)
         if can_install and not getattr(self, "_update_downloading", False):
             FlatButton(btns, "⬇  " + T("Скачать и установить v{ver}", ver=info["latest"]),

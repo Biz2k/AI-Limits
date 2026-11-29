@@ -551,6 +551,8 @@ ROWS = {
         "Um ein {service}-Konto hinzuzufügen, installieren Sie {product} auf diesem Computer.",
         "Pour ajouter un compte {service}, installez {product} sur cet ordinateur.",
         "要添加 {service} 账号，请在这台电脑上安装 {product}。"),
+    "Support with a star on GitHub": ("Mit einem Stern auf GitHub unterstützen", "Soutenir avec une étoile sur GitHub",
+                                      "在 GitHub 上点星支持"),
     "Check for updates": ("Nach Updates suchen", "Rechercher des mises à jour", "检查更新"),
     "Checking for updates…": ("Suche nach Updates…", "Recherche de mises à jour…", "正在检查更新…"),
     "You are on the latest version": ("Sie haben die neueste Version", "Vous avez la dernière version", "已是最新版本"),

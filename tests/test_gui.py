@@ -1522,10 +1522,39 @@ def main():
         app.open_update_popup()
         yield wait(0.3)
         ut = " ".join(texts(app.update_win))
-        assert "Доступна версия 9.9.9" in ut and "GitHub: v9.9.9" in ut and "Новая функция" in ut, ut
+        notes = app._update_notes
+        assert "Доступна версия 9.9.9" in ut and "GitHub: v9.9.9" in ut and "Новая функция" in notes.get("1.0", "end"), ut
+        assert int(notes.cget("height")) == 2 and not app._update_notes_sb.shown       # коротко — без полосы
+        star = app._update_star                                                         # «Поддержать звездой» (владелец)
+        assert star.cget("text").endswith("Поддержать звездой на GitHub") and star.cget("fg") == __import__("ui_theme").YELLOW
+        opened = []
+        import webbrowser
+        real_open = webbrowser.open
+        webbrowser.open = opened.append
+        try:
+            star.event_generate("<Button-1>")
+        finally:
+            webbrowser.open = real_open
+        assert opened == ["https://github.com/Biz2k/AI-Limits"] and app.update_win is None, opened
+        app.open_update_popup()
+        yield wait(0.3)
         app.update_win.event_generate("<Escape>")
         yield wait(0.2)
         assert app.update_win is None
+        long_notes = "\n".join(f"• Пункт {i}: длинное описание изменения, которое занимает строку" for i in range(30))
+        real_long = updater.check_latest
+        updater.check_latest = lambda timeout=12: dict(real_long(), notes=long_notes)
+        app.check_updates(silent=True)
+        yield wait(1)
+        app.open_update_popup()
+        yield wait(0.4)
+        notes = app._update_notes
+        import ui_popups as _UP
+        assert int(notes.cget("height")) == _UP.NOTES_LINES and app._update_notes_sb.shown,             (notes.cget("height"), app._update_notes_sb.shown)                      # длинно — 6 строк и полоса
+        assert "Пункт 29" in notes.get("1.0", "end"), "заметки обрезаны"
+        assert app._update_notes_sb.winfo_rootx() >= notes.winfo_rootx() + notes.winfo_width() - 2
+        app.close_update_popup()
+        updater.check_latest = real_long
 
         updater.check_latest = lambda timeout=12: {
             "current": L.__version__, "latest": L.__version__, "tag": f"v{L.__version__}",
