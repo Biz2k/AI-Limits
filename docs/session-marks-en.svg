@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="560" height="336" viewBox="0 0 560 336">
+<rect width="560" height="336" rx="10" fill="#0e1014"/>
+<text x="20" y="28" font-family="Segoe UI, Segoe UI Variable Text, Arial, sans-serif" font-size="15" font-weight="600" fill="#e8eaef">Session squares on the account card strip</text>
+<text x="20" y="47" font-family="Segoe UI, Segoe UI Variable Text, Arial, sans-serif" font-size="12" fill="#8a91a0">the number is the session number; a click opens it</text>
+<rect x="20" y="62" width="520" height="24" rx="4" fill="#171a21"/>
+<rect x="20" y="62" width="12" height="24" fill="#6d6af2"/>
+<rect x="20.5" y="66.5" width="17" height="15" fill="#5b8def"/>
+<text x="29.0" y="78" text-anchor="middle" font-family="Segoe UI, Segoe UI Variable Text, Arial, sans-serif" font-size="11" font-weight="700" fill="#0e1014">1</text>
+<text x="52" y="78.5" font-family="Segoe UI, Segoe UI Variable Text, Arial, sans-serif" font-size="13" fill="#e8eaef">agent is working</text>
+<rect x="20" y="92" width="520" height="24" rx="4" fill="#171a21"/>
+<rect x="20" y="92" width="12" height="24" fill="#6d6af2"/>
+<rect x="20.5" y="96.5" width="17" height="15" fill="#f2c94c"/>
+<text x="29.0" y="108" text-anchor="middle" font-family="Segoe UI, Segoe UI Variable Text, Arial, sans-serif" font-size="11" font-weight="700" fill="#0e1014">2</text>
+<text x="52" y="108.5" font-family="Segoe UI, Segoe UI Variable Text, Arial, sans-serif" font-size="13" fill="#e8eaef">waiting for permission — Allow / Reject</text>
+<rect x="20" y="122" width="520" height="24" rx="4" fill="#171a21"/>
+<rect x="20" y="122" width="12" height="24" fill="#6d6af2"/>
+<rect x="20.5" y="126.5" width="17" height="15" fill="#1d212a"/>
+<text x="29.0" y="138" text-anchor="middle" font-family="Segoe UI, Segoe UI Variable Text, Arial, sans-serif" font-size="11" font-weight="700" fill="#3ecf8e">3</text>
+<text x="52" y="138.5" font-family="Segoe UI, Segoe UI Variable Text, Arial, sans-serif" font-size="13" fill="#e8eaef">waiting for a message (the turn is over)</text>
+<rect x="20" y="152" width="520" height="24" rx="4" fill="#171a21"/>
+<rect x="20" y="152" width="12" height="24" fill="#6d6af2"/>
+<rect x="20.5" y="156.5" width="17" height="15" fill="#1d212a"/>
+<text x="29.0" y="168" text-anchor="middle" font-family="Segoe UI, Segoe UI Variable Text, Arial, sans-serif" font-size="11" font-weight="700" fill="#8a91a0">4</text>
+<text x="52" y="168.5" font-family="Segoe UI, Segoe UI Variable Text, Arial, sans-serif" font-size="13" fill="#e8eaef">starting</text>
+<rect x="20" y="182" width="520" height="24" rx="4" fill="#171a21"/>
+<rect x="20" y="182" width="12" height="24" fill="#6d6af2"/>
+<rect x="20.5" y="186.5" width="17" height="15" fill="#1d212a"/>
+<text x="29.0" y="198" text-anchor="middle" font-family="Segoe UI, Segoe UI Variable Text, Arial, sans-serif" font-size="11" font-weight="700" fill="#ff5c5c">5</text>
+<text x="52" y="198.5" font-family="Segoe UI, Segoe UI Variable Text, Arial, sans-serif" font-size="13" fill="#e8eaef">error</text>
+<rect x="20" y="212" width="520" height="24" rx="4" fill="#171a21"/>
+<rect x="20" y="212" width="12" height="24" fill="#6d6af2"/>
+<rect x="20.5" y="216.5" width="17" height="15" fill="#1d212a"/>
+<text x="29.0" y="228" text-anchor="middle" font-family="Segoe UI, Segoe UI Variable Text, Arial, sans-serif" font-size="11" font-weight="700" fill="#5c6372">6</text>
+<text x="52" y="228.5" font-family="Segoe UI, Segoe UI Variable Text, Arial, sans-serif" font-size="13" fill="#e8eaef">suspended — continues with the next message</text>
+<line x1="20" y1="248" x2="540" y2="248" stroke="#2a2f3a"/>
+<rect x="20" y="258" width="520" height="24" rx="4" fill="#171a21"/>
+<rect x="20" y="258" width="12" height="24" fill="#6d6af2"/>
+<rect x="20.5" y="262.5" width="17" height="15" fill="#1d212a"/>
+<text x="29.0" y="274" text-anchor="middle" font-family="Segoe UI, Segoe UI Variable Text, Arial, sans-serif" font-size="11" font-weight="700" fill="#e8eaef">3</text>
+<text x="52" y="274.5" font-family="Segoe UI, Segoe UI Variable Text, Arial, sans-serif" font-size="13" fill="#e8eaef">folded card: how many sessions it has</text>
+<rect x="20" y="288" width="520" height="24" rx="4" fill="#171a21"/>
+<rect x="20" y="288" width="12" height="24" fill="#6d6af2"/>
+<rect x="20.5" y="292.5" width="17" height="15" fill="#f2c94c"/>
+<text x="29.0" y="304" text-anchor="middle" font-family="Segoe UI, Segoe UI Variable Text, Arial, sans-serif" font-size="11" font-weight="700" fill="#0e1014">3</text>
+<text x="52" y="304.5" font-family="Segoe UI, Segoe UI Variable Text, Arial, sans-serif" font-size="13" fill="#e8eaef">… and one of them waits for permission</text>
+</svg>

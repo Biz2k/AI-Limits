@@ -604,8 +604,12 @@ def main():
     yield wait(0.3)
     w0 = root.winfo_width()
     right0 = root.winfo_x() + w0
+    frames = []                                                         # каждый размер окна по пути (без моргания)
+    bid = root.bind("<Configure>", lambda e: frames.append((e.x, e.width)) if e.widget is root else None, add="+")
     app.toggle_two_columns()
     yield wait(0.5)
+    root.unbind("<Configure>", bid)
+    assert frames and all(abs(x + w - right0) <= 2 for x, w in frames), ("окно моргнуло: правый край сдвигался", right0, frames)
     assert SAVED[-1]["two_columns"] and root.winfo_width() > w0 * 1.5, (w0, root.winfo_width())
     assert abs(root.winfo_x() + root.winfo_width() - right0) <= 2, "окно в две колонки расширилось не влево"
     pos = {k: (int(app.cards[k].outer.grid_info()["row"]), int(app.cards[k].outer.grid_info()["column"]))

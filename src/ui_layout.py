@@ -57,7 +57,16 @@ class LayoutMixin:
         right = self.root.winfo_x() + w  # правый край окна остаётся на месте: шире — влево, уже — вправо (владелец)
         w = round(2 * w - 40 * k) if two else round((w + 40 * k) / 2)
         w = max(440, min(w, self.root.winfo_screenwidth() - 40))
-        self.apply_minsize()
+        # Сначала новая ширина вместе с новым левым краем, потом наименьший размер: иначе Tk при росте minsize сам
+        # расширял окно вправо и показывал это на миг до сдвига влево (владелец 29.11.2026: окно моргало).
+        y = self.root.winfo_y()
+        x = max(self._work_area(right - 1, y + 10)[0], right - w)
+        geo = f"{w}x{self.root.winfo_height()}+{x}+{y}"
+        if not two:
+            self.apply_minsize(geo)
+        self.root.geometry(geo)
+        if two:
+            self.apply_minsize(geo)  # с geo: root.geometry() до отрисовки ещё прежний — не перебить новый размер
         self.layout_cards()
         self.fit_height(width=w, right=right)
         self.persist()

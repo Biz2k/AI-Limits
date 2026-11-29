@@ -104,6 +104,10 @@ window.
 - Session numbers sit on the colored strip of each account card (1, 2, 3…, colored by state); when they don't fit a
   folded card, a single square shows how many there are (yellow if one waits for permission). A click opens the
   session. Sessions keep running when the orchestrator app restarts and are resumed after AI Limits restarts.
+  Colors of the squares:
+
+  <img src="docs/session-marks-en.svg" alt="Session squares: blue — working, yellow — waiting for permission, green number — waiting for a message, gray — starting, red — error, dim — suspended; a folded card shows one square with the number of sessions" width="560">
+
 - Tokens, keys, e-mails and MCP addresses are never shown to the model.
 
 **Other**
