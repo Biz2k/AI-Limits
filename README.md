@@ -126,6 +126,9 @@ window.
   <img src="docs/screenshot-two-columns.png" alt="Two columns" width="520">
 </p>
 <p>
+  <img src="docs/screenshot-sessions.png" alt="Agent sessions" width="680">
+</p>
+<p>
   <img src="docs/screenshot-chart.png" alt="Usage chart" width="340">
   <img src="docs/screenshot-alert.png" alt="Threshold warning" width="340">
 </p>

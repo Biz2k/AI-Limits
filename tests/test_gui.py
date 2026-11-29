@@ -701,6 +701,7 @@ def main():
     sid = "20261128-120000-aaaa"
     info = {"id": sid, "email": "a@example.com", "name": "Alpha", "kind": "acp", "owner": "Claude Code",
             "title": "Проверка окна", "started": "2026-11-28 12:00:00", "agy_model": ["--model", "gemini-4-neon"],
+            "config": {"model": "gemini-4-neon", "thought_level": "medium", "mode": "plan"},
             "spec": {"cwd": "D:\\Work", "skills": ["s1"], "mcp": [], "plugins": [], "allow": ["command(git)"],
                      "mode": "plan"}}
     os.makedirs(os.path.join(agent_sessions.DATA, "sessions", sid), exist_ok=True)
@@ -853,6 +854,10 @@ def main():
     assert app._sess_input.get("1.0", "end").strip() == ""
     # меню правой кнопки у сессии в списке (владелец 29.11.2026)
     assert "<Button-3>" in app._sess_rows[sid]["title"].bind()
+    row_ = app._sess_rows[sid]                                            # агент и модель с уровнем (владелец, 1.7.2)
+    assert row_["agent"].cget("text") == "agy" and row_["model"].cget("text") == "·  gemini-4-neon · medium",         (row_["agent"].cget("text"), row_["model"].cget("text"))
+    assert row_["agent"].winfo_rooty() == row_["model"].winfo_rooty() > row_["title"].winfo_rooty()  # своей строкой
+    assert row_["agent"].winfo_rootx() < row_["model"].winfo_rootx()
     pm = app._sess_menu(sid, 200, 200)
     items = {w.cget("text"): w for w in walk_all(pm) if isinstance(w, tk.Label) and w.cget("text")}
     assert list(items) == ["Прервать сессию", "Закрыть сессию", "Возобновить", "Разрешить", "Отклонить",
@@ -945,6 +950,12 @@ def main():
     yield wait(0.5)
     marks = [w for w in walk_all(app.menu_win) if getattr(w, "_mcp_key", None) == "a@example.com"]
     assert len(marks) == 1 and isinstance(marks[0], tk.Canvas), "нет значка mcp у Google-аккаунта"
+    cl_marks = [w for w in walk_all(app.menu_win) if getattr(w, "_mcp_key", None) == "claude:me@example.com"]
+    assert len(cl_marks) == 1, "нет значка mcp у аккаунта Claude Code (1.7.2: сессии Claude Code через MCP)"
+    cl_marks[0].event_generate("<Button-1>")
+    assert app.s.get("mcp_off") == ["claude:me@example.com"]
+    cl_marks[0].event_generate("<Button-1>")
+    assert app.s.get("mcp_off") == []
     assert "mcp" in [marks[0].itemcget(i, "text") for i in marks[0]._items if marks[0].type(i) == "text"]
     ui_theme_ = __import__("ui_theme")
     mk = marks[0]

@@ -132,6 +132,9 @@
   <img src="docs/screenshot-two-columns.png" alt="Дві колонки" width="520">
 </p>
 <p>
+  <img src="docs/screenshot-sessions.png" alt="Сесії агентів" width="680">
+</p>
+<p>
   <img src="docs/screenshot-chart.png" alt="Графік витрат" width="340">
   <img src="docs/screenshot-alert.png" alt="Попередження про поріг" width="340">
 </p>

@@ -476,10 +476,13 @@ class AccountsMixin:
 
     def _account_row(self, box, kind, ident, name, email, stored, redraw=None, prof=None):
         row = tk.Frame(box, bg=CARD)
-        mcp_toggle = kind == "google" and stored  # сессии агентов — только у сохранённых Google-аккаунтов
-        row.pack(fill="x", padx=(4 if mcp_toggle else 36, 2), pady=1)
-        if mcp_toggle:
-            self._mcp_toggle(row, email)
+        # сессии агентов: agy — у сохранённых Google-аккаунтов; Codex и Claude Code — у аккаунтов ChatGPT и Claude, и у
+        # аккаунта самой программы (1.7.2, владелец); ключ — как у сессий: email Google или «codex:» / «claude:» + email
+        mcp_key = (email.lower() if kind == "google" and stored else
+                   A.ident(kind, email) if kind in ("chatgpt", "claude") and email else None)
+        row.pack(fill="x", padx=(4 if mcp_key else 36, 2), pady=1)
+        if mcp_key:
+            self._mcp_toggle(row, mcp_key)
         text = tk.Frame(row, bg=CARD)
         text.pack(side="left", fill="x", expand=True)
         title = tk.Label(text, text=name or A.PRODUCT[kind], bg=CARD, fg=FG if name else MUTED, font=(FONT, 10), anchor="w")
@@ -502,7 +505,7 @@ class AccountsMixin:
             Tooltip(button("↻", lambda b: self.relogin(kind, ident, email, prof)),
                     T("Войти в аккаунт заново — обновить вход"))
 
-    def _mcp_toggle(self, row, email):
+    def _mcp_toggle(self, row, key):
         """Значок слева от аккаунта (1.7.0, владелец; вариант B): две стрелки обмена линиями и под ними очень мелко
         «mcp». Включён (белое на синем, как выбранная кнопка меню ⚙) — аккаунт доступен через MCP-сервер; выключен
         (серое на тёмном) — MCP его не показывает и сессий на нём не открывает (gui.json → mcp_off). Высота — как у
@@ -524,7 +527,6 @@ class AccountsMixin:
                  b.create_line(w - m, y2, m, y2, width=lw, arrow="last", arrowshape=shape),
                  b.create_text(w / 2, h - round(7 * k), text="mcp", font=(FONT, -max(8, round(9 * k)), "bold"))]
         b._items = items
-        key = email.lower()
 
         def draw():
             on = key not in (self.s.get("mcp_off") or [])

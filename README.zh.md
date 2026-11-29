@@ -110,6 +110,9 @@
   <img src="docs/screenshot-two-columns.png" alt="两列显示" width="520">
 </p>
 <p>
+  <img src="docs/screenshot-sessions.png" alt="智能体会话" width="680">
+</p>
+<p>
   <img src="docs/screenshot-chart.png" alt="用量图表" width="340">
   <img src="docs/screenshot-alert.png" alt="阈值提醒" width="340">
 </p>

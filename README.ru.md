@@ -127,6 +127,9 @@
   <img src="docs/screenshot-two-columns.png" alt="Две колонки" width="520">
 </p>
 <p>
+  <img src="docs/screenshot-sessions.png" alt="Сессии агентов" width="680">
+</p>
+<p>
   <img src="docs/screenshot-chart.png" alt="График расхода" width="340">
   <img src="docs/screenshot-alert.png" alt="Предупреждение о пороге" width="340">
 </p>

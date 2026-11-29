@@ -142,6 +142,9 @@ sont déjà connectées et permet de gérer et de changer les comptes des trois 
   <img src="docs/screenshot-two-columns.png" alt="Deux colonnes" width="520">
 </p>
 <p>
+  <img src="docs/screenshot-sessions.png" alt="Sessions d’agents" width="680">
+</p>
+<p>
   <img src="docs/screenshot-chart.png" alt="Graphique de consommation" width="340">
   <img src="docs/screenshot-alert.png" alt="Alerte de seuil" width="340">
 </p>

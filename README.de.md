@@ -140,6 +140,9 @@ angemeldet sind, und verwaltet und wechselt die Konten aller drei Programme in e
   <img src="docs/screenshot-two-columns.png" alt="Zwei Spalten" width="520">
 </p>
 <p>
+  <img src="docs/screenshot-sessions.png" alt="Agenten-Sitzungen" width="680">
+</p>
+<p>
   <img src="docs/screenshot-chart.png" alt="Verbrauchsdiagramm" width="340">
   <img src="docs/screenshot-alert.png" alt="Warnung bei Schwelle" width="340">
 </p>

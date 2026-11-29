@@ -22,6 +22,23 @@ REFRESH_MS = 150
 PERM_LINES, PERM_CHARS = 5, 360  # длинный запрос (скрипт) в полосе разрешения — обрезается; целиком — в ленте
 
 
+AGENT_NAMES = {"acp": "agy", "codex": "Codex", "claude": "Claude Code"}
+
+
+def session_model(s):
+    """«модель · уровень размышления» сессии: что выставлено на самом деле (config), иначе — из набора."""
+    try:
+        cfg = s.config() or {}
+    except Exception:
+        cfg = {}
+    spec = getattr(s, "spec", None) or {}
+    model = cfg.get("model") or spec.get("model") or ""
+    if model == "default" and cfg.get("resolved"):  # Claude Code: «default» — показать, какая модель на деле
+        model = cfg["resolved"]
+    level = cfg.get("thought_level") or spec.get("effort") or ""
+    return " · ".join(x for x in (model, level) if x) or "—"
+
+
 def state_text(state):
     text, color = STATE_VIEW.get(state, (state, MUTED))
     return T(text), color
@@ -249,13 +266,20 @@ class SessionsMixin:
         st.pack(side="right")
         title = tk.Label(box, bg=CARD, fg=MUTED, font=(FONT, 9), anchor="w")
         title.pack(fill="x")
+        line = tk.Frame(box, bg=CARD)  # агент (agy / Codex / Claude Code) и модель · уровень размышления (владелец)
+        line.pack(fill="x")
+        agent = tk.Label(line, bg=CARD, fg=MUTED, font=(FONT, 8), anchor="w")
+        agent.pack(side="left")
+        model = tk.Label(line, bg=CARD, fg=FAINT, font=(FONT, 8), anchor="w")
+        model.pack(side="left", padx=(4, 0))
         owner = tk.Label(box, bg=CARD, fg=FAINT, font=(FONT, 8), anchor="w")
         owner.pack(fill="x")
-        parts = (row, box, top, name, st, title, owner)
+        parts = (row, box, top, name, st, title, line, agent, model, owner)
         for wdg in parts:
             wdg.bind("<Button-1>", lambda e, i=s.id: self._sess_select(i))
             wdg.bind("<Button-3>", lambda e, i=s.id: self._sess_menu(i, e.x_root, e.y_root))
-        return {"row": row, "strip": strip, "parts": parts, "name": name, "st": st, "title": title, "owner": owner}
+        return {"row": row, "strip": strip, "parts": parts, "name": name, "agent": agent, "st": st, "title": title,
+                "model": model, "owner": owner}
 
     def _sess_row_update(self, s):
         r = self._sess_rows.get(s.id)
@@ -270,6 +294,8 @@ class SessionsMixin:
         _set(r["strip"], bg=color if sel or s.state == "permission" else bg)
         _set(r["name"], text=s.info["name"] + (f" · {num}" if num else ""), fg=FG if s.state != "closed" else FAINT)
         _set(r["st"], text=text, fg=color)
+        _set(r["agent"], text=AGENT_NAMES.get(s.info.get("kind"), "agy"))
+        _set(r["model"], text="·  " + session_model(s))
         title = s.info.get("title") or T("без названия")
         _set(r["title"], text=title if len(title) <= 40 else title[:39] + "…")
         _set(r["owner"], text=T("запустил: {who}", who=s.info.get("owner") or "—") + "  ·  " + (s.info.get("started") or "")[5:16])
