@@ -4,7 +4,7 @@ import tkinter.font as tkfont
 
 from i18n import T
 from ui_theme import (
-    BG, Bar, CARD, CARD_HI, FAINT, FG, FONT, GREEN, LINE, MUTED, Tooltip, YELLOW, color_for, local_time,
+    BG, Bar, CARD, CARD_HI, FAINT, FG, FONT, GREEN, LINE, MUTED, RED, Tooltip, YELLOW, color_for, local_time,
     short_reset)
 
 
@@ -184,6 +184,11 @@ class CardView:
     MARK_GAP, MARK_TOP = 3, 6  # зазор между квадратиками и отступ сверху полоски
     MARK_SHIFT = 3  # сдвиг квадратиков вправо от середины полоски, px (владелец 29.11.2026)
     MARK_FONT, MARK_PADX = (FONT, 8, "bold"), 5  # размер — как у прежних значков в заголовке плитки (1.7.0)
+    # Цвета (владелец 29.11.2026): все квадратики залиты, цифра тёмная; на плитке четыре состояния — «запускается»
+    # показан как «работает», «ждёт сообщения» и «приостановлена» — одно «ожидание» (в окне сессий — по-прежнему порознь)
+    MARK_STATES = {"starting": ("работает", "green"), "working": ("работает", "green"),
+                   "permission": ("ждёт разрешения", "yellow"), "idle": ("ожидание", "muted"),
+                   "suspended": ("ожидание", "muted"), "error": ("ошибка", "red")}
 
     def set_sessions(self, items):
         """items — [(номер, id сессии, состояние)] открытых сессий аккаунта."""
@@ -214,19 +219,17 @@ class CardView:
         if not items:
             return
         from i18n import T
-        import ui_sessions
+        colors = {"green": GREEN, "yellow": YELLOW, "muted": MUTED, "red": RED}
         marks = []
         if fits:
             for num, sid, state in items:
-                text, color = ui_sessions.state_text(state)
-                busy = state in ("working", "permission")
-                marks.append((str(num), sid, color if busy else CARD_HI, BG if busy else color, None,
-                              T("Сессия агента {n}: {state}", n=num, state=text)))
+                text, color = self.MARK_STATES.get(state, ("ожидание", "muted"))
+                marks.append((str(num), sid, colors[color], BG, None,
+                              T("Сессия агента {n}: {state}", n=num, state=T(text))))
         else:
             perm = any(st == "permission" for _, _, st in items)
-            marks.append((str(len(items)), items[0][1], YELLOW if perm else CARD_HI, BG if perm else FG,
-                          None if perm else FG, T("Сессий агентов: {n}", n=len(items))
-                          + ("\n" + T("одна из них ждёт разрешения") if perm else "")))
+            marks.append((str(len(items)), items[0][1], YELLOW if perm else MUTED, BG, None,
+                          T("Сессий агентов: {n}", n=len(items)) + ("\n" + T("одна из них ждёт разрешения") if perm else "")))
         # квадратик — размера прежнего значка (надпись + padx 5), без рамки (владелец 29.11.2026)
         widest = 0
         for i, (text, sid, bg, fg, _ring, tip) in enumerate(marks):

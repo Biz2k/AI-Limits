@@ -106,7 +106,7 @@ window.
   session. Sessions keep running when the orchestrator app restarts and are resumed after AI Limits restarts.
   Colors of the squares:
 
-  <img src="docs/session-marks-en.svg" alt="Session squares: blue — working, yellow — waiting for permission, green number — waiting for a message, gray — starting, red — error, dim — suspended; a folded card shows one square with the number of sessions" width="560">
+  <img src="docs/session-marks-en.svg" alt="Session squares: green — working, yellow — waiting for permission, gray — waiting (for a message or paused), red — error; a folded card shows one square with the number of sessions" width="680">
 
 - Tokens, keys, e-mails and MCP addresses are never shown to the model.
 

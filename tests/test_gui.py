@@ -746,7 +746,13 @@ def main():
     yield wait(0.2)
     m1, m2 = card.sess_marks
     assert 2 <= m2.winfo_rooty() - (m1.winfo_rooty() + m1.winfo_height()) <= 4, "зазор между квадратиками"
-    assert m2.cget("bg") != m1.cget("bg")                                    # цвет — по состоянию
+    assert (m1.cget("bg"), m2.cget("bg")) == (G.MUTED, G.GREEN) and m1.cget("fg") == m2.cget("fg") == G.BG  # залиты
+    for state, color in (("starting", G.GREEN), ("suspended", G.MUTED), ("error", G.RED), ("permission", G.YELLOW)):
+        card.set_sessions([(1, "s1", state)])
+        yield wait(0.1)
+        assert card.sess_marks[0].cget("bg") == color, (state, card.sess_marks[0].cget("bg"))
+    card.set_sessions([(1, "s1", "idle"), (2, "s2", "working")])
+    yield wait(0.1)
     app.toggle("a@example.com")                                              # свёрнутая: 4 сессии не помещаются — число
     yield wait(0.4)
     assert set(card.outer.grid_info()["sticky"]) == set("new"), card.outer.grid_info()["sticky"]  # не тянется под соседнюю
@@ -757,7 +763,7 @@ def main():
     card.set_sessions([(1, "s1", "idle"), (2, "s2", "idle"), (3, "s3", "idle"), (4, "s4", "idle")])
     yield wait(0.3)
     cnt = card.sess_marks[0]
-    assert cnt.cget("text") == "4" and cnt.cget("fg") == G.FG                # число — белым
+    assert cnt.cget("text") == "4" and cnt.cget("bg") == G.MUTED and cnt.cget("fg") == G.BG  # число — на сером
     app.toggle("a@example.com")
     yield wait(0.4)
     assert set(card.outer.grid_info()["sticky"]) == set("nsew")
