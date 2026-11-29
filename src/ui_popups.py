@@ -57,14 +57,16 @@ class PopupsMixin:
                 pass
         return 0, 0, self.root.winfo_screenwidth(), self.root.winfo_screenheight()
 
-    def confirm(self, anchor, title, text, on_yes, at_pointer=False):
+    def confirm(self, anchor, title, text, on_yes, at_pointer=False, near=None):
         """Своё тёмное окно подтверждения (вместо системного) рядом с виджетом anchor, в пределах экрана.
         at_pointer — рядом с указателем мыши (не вплотную) и в пределах главного окна (1.5.2: удаление аккаунта
         из меню — его кнопка исчезает вместе с меню, и окно уезжало в угол экрана).
-        «Да» вызывает on_yes; «Нет», Esc и щелчок мимо окна — закрывают."""
+        near — у точки экрана (x, y), над ней, в пределах её монитора (меню трея: окно программы может быть
+        спрятано). «Да» вызывает on_yes; «Нет», Esc и щелчок мимо окна — закрывают."""
         self.close_confirm()
         px, py = self.root.winfo_pointerxy()
-        ax, ay, aw, ah = anchor.winfo_rootx(), anchor.winfo_rooty(), anchor.winfo_width(), anchor.winfo_height()
+        ax, ay, aw, ah = (anchor.winfo_rootx(), anchor.winfo_rooty(), anchor.winfo_width(), anchor.winfo_height()) \
+            if anchor is not None else (px, py, 0, 0)
         self.close_menu()  # координаты взяты до закрытия меню: anchor может лежать в нём
         p = tk.Toplevel(self.root)
         p.overrideredirect(True)
@@ -90,7 +92,12 @@ class PopupsMixin:
         # под кнопкой, правым краем по её правому краю; не помещается — над ней; всегда в пределах монитора
         p.update_idletasks()
         w, h = p.winfo_reqwidth(), p.winfo_reqheight()
-        if at_pointer:
+        if near:
+            left, top, right, bottom = self._work_area(*near)
+            x, y = near[0] - w // 2, near[1] - h - POINTER_GAP  # над точкой (у трея — над панелью задач)
+            if y < top + 8:
+                y = near[1] + POINTER_GAP
+        elif at_pointer:
             x, y = px - w // 2, py + POINTER_GAP  # под указателем, с зазором
             r = self.root
             left, top = r.winfo_rootx(), r.winfo_rooty()

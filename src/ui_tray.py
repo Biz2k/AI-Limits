@@ -271,9 +271,14 @@ class TrayMixin:
             lb.bind("<Leave>", lambda e: lb.config(bg=CARD))
             lb.bind("<Button-1>", lambda e: (self.close_tray_menu(), cmd()))
 
-        item(T("Открыть"), self.show_window)
+        # «Открыть» — только если окно не открыто; «Сессии» и «Закрыть все сессии» — только если сессии есть
+        # (владелец 29.11.2026)
+        if self.root.state() != "normal":
+            item(T("Открыть"), self.show_window)
         n = self.open_sessions_count()  # как кнопка «Сессии» в шапке окна (владелец)
-        item(T("Сессии") + (f" · {n}" if n else ""), self.open_sessions)
+        if n:
+            item(T("Сессии") + f" · {n}", self.open_sessions)
+            item(T("Закрыть все сессии"), lambda: self.close_all_sessions(near=(x, y)))
         item(T("Обновить"), self.refresh)
         tk.Frame(box, bg=LINE, height=1).pack(fill="x", pady=5, padx=4)
         item(T("Выход"), self.quit_app)

@@ -120,9 +120,6 @@ class RowView:
         self.bar.set(used, col)
 
 
-MARK_RING = "#ffffff"  # белая рамка номеров сессий на полоске
-
-
 class CardView:
     """Карточка (Claude Code или Google-аккаунт). Рамка, заголовок и строки создаются один раз;
     update(spec) меняет только то, что изменилось в данных."""
@@ -185,6 +182,7 @@ class CardView:
             _vis(w, False)
 
     MARK_GAP, MARK_TOP = 3, 6  # зазор между квадратиками и отступ сверху полоски
+    MARK_SHIFT = 3  # сдвиг квадратиков вправо от середины полоски, px (владелец 29.11.2026)
     MARK_FONT, MARK_PADX = (FONT, 8, "bold"), 5  # размер — как у прежних значков в заголовке плитки (1.7.0)
 
     def set_sessions(self, items):
@@ -197,8 +195,8 @@ class CardView:
 
     def _place_sessions(self):
         """Квадратики на полоске: номера сессий (цвет — состояние), щелчок — окно на этой сессии. Если все не
-        помещаются по высоте плитки (свёрнутая) — один квадратик с числом сессий: обведённый, чтобы не спутать
-        с номером; жёлтый, если какая-то сессия ждёт разрешения; щелчок — окно на первой сессии аккаунта."""
+        помещаются по высоте плитки (свёрнутая) — один квадратик с числом сессий (цвет надписи — белый, у номеров —
+        цвет состояния); жёлтый, если какая-то сессия ждёт разрешения; щелчок — окно на первой сессии аккаунта."""
         items = self._sess_items or []
         gap, top = self.MARK_GAP, self.MARK_TOP
         probe = tk.Label(self.outer, text="0", font=self.MARK_FONT, padx=self.MARK_PADX, pady=0)
@@ -211,7 +209,7 @@ class CardView:
             return
         self._sess_fits = fits
         for w in self.sess_marks:
-            w.box.destroy()
+            w.destroy()
         self.sess_marks = []
         if not items:
             return
@@ -229,26 +227,18 @@ class CardView:
             marks.append((str(len(items)), items[0][1], YELLOW if perm else CARD_HI, BG if perm else FG,
                           None if perm else FG, T("Сессий агентов: {n}", n=len(items))
                           + ("\n" + T("одна из них ждёт разрешения") if perm else "")))
-        # квадратик — размера прежнего значка (надпись + padx 5); белая рамка по 1 px слева и справа — внутри этой
-        # же области (владелец 29.11.2026); у числа сессий рамка со всех сторон — не спутать с номером
+        # квадратик — размера прежнего значка (надпись + padx 5), без рамки (владелец 29.11.2026)
         widest = 0
-        for i, (text, sid, bg, fg, ring, tip) in enumerate(marks):
-            probe = tk.Label(self.outer, text=text, font=self.MARK_FONT, padx=self.MARK_PADX, pady=0)
-            mw = probe.winfo_reqwidth()
-            probe.destroy()
-            widest = max(widest, mw)
-            box = tk.Frame(self.outer, bg=MARK_RING, width=mw, height=mh, cursor="hand2")
-            box.place(in_=self.strip, relx=0.5, y=top + i * (mh + gap), width=mw, height=mh, anchor="n")
-            edge = 1 if ring else 0
-            mk = tk.Label(box, text=text, bg=bg, fg=fg, font=self.MARK_FONT, padx=0, pady=0, cursor="hand2")
-            mk.place(x=1, y=edge, width=mw - 2, height=mh - 2 * edge)
-            mk.box, mk.ring = box, bool(ring)
-            for w in (box, mk):
-                w.bind("<Button-1>", lambda e, s=sid: self.app.open_sessions(s))
+        for i, (text, sid, bg, fg, _ring, tip) in enumerate(marks):
+            mk = tk.Label(self.outer, text=text, bg=bg, fg=fg, font=self.MARK_FONT, padx=self.MARK_PADX, pady=0,
+                          cursor="hand2")
+            widest = max(widest, mk.winfo_reqwidth())
+            mk.place(in_=self.strip, relx=0.5, x=self.MARK_SHIFT, y=top + i * (mh + gap), anchor="n")
+            mk.bind("<Button-1>", lambda e, s=sid: self.app.open_sessions(s))
             Tooltip(mk, tip)
             self.sess_marks.append(mk)
-        # квадратик шире полоски (12) — торчит с обеих сторон: слева у рамки плитки место под это
-        side = max(2, (widest - int(self.strip.cget("width")) + 1) // 2)
+        # квадратик шире полоски (12) и сдвинут вправо: слева у рамки плитки — место под то, что торчит влево
+        side = max(1, (widest - int(self.strip.cget("width")) + 1) // 2 - self.MARK_SHIFT)
         if self.frame.pack_info().get("padx") not in ((side, 0), f"{side} 0"):
             self.frame.pack_configure(padx=(side, 0))
 

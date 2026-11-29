@@ -416,8 +416,8 @@ class AccountsMixin:
                     if ident not in self.names():
                         self.names()[ident] = A.suggest_name(kind, kept["email"], self.taken_names(ident))
                         self.persist()
-                self.notify(T("Codex теперь работает под {email}", email=r["email"]) if kind == "chatgpt"
-                            else T("Claude Code теперь работает под {email}", email=r["email"]), GREEN)
+                self.notify(T("Codex работает под {email}", email=r["email"]) if kind == "chatgpt"
+                            else T("Claude Code работает под {email}", email=r["email"]), GREEN)
                 self.refresh()
             self.root.after(0, done)
         threading.Thread(target=work, daemon=True).start()

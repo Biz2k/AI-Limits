@@ -102,8 +102,14 @@ class SessionsMixin:
         left = tk.Frame(w, bg=CARD, width=290)
         left.pack(side="left", fill="y")
         left.pack_propagate(False)
-        tk.Label(left, text=T("Сессии агентов"), bg=CARD, fg=FG, font=(FONT_D, 12, "bold"), anchor="w",
-                 padx=14, pady=10).pack(fill="x")
+        # «Сессии N» и кнопка «Закрыть» — закрыть все сессии (владелец 29.11.2026)
+        top = tk.Frame(left, bg=CARD)
+        top.pack(fill="x", padx=14, pady=10)
+        self._sess_close_all_btn = FlatButton(top, T("Закрыть"), lambda: self.close_all_sessions(
+            anchor=self._sess_close_all_btn))
+        Tooltip(self._sess_close_all_btn, lambda: T("Закрыть все сессии"))
+        self._sess_count_lb = tk.Label(top, text=T("Сессии"), bg=CARD, fg=FG, font=(FONT_D, 12, "bold"), anchor="w")
+        self._sess_count_lb.pack(side="left")
         self._sess_list = tk.Frame(left, bg=CARD)
         self._sess_list.pack(fill="both", expand=True)
         self._sess_empty = tk.Label(left, text="", bg=CARD, fg=FAINT, font=(FONT, 9), justify="left",
@@ -209,6 +215,12 @@ class SessionsMixin:
             self._sess_rows = {s.id: self._sess_row(s) for s in ss}
         for s in ss:
             self._sess_row_update(s)
+        n = len([s for s in ss if s.state != "closed"])
+        _set(self._sess_count_lb, text=T("Сессии") + (f" {n}" if n else ""))
+        if n and not self._sess_close_all_btn.winfo_ismapped():
+            self._sess_close_all_btn.pack(side="right")
+        elif not n and self._sess_close_all_btn.winfo_manager():
+            self._sess_close_all_btn.pack_forget()
         if ss:
             self._sess_empty.pack_forget()
         else:
@@ -505,6 +517,28 @@ class SessionsMixin:
 
     def _sess_do_close(self):
         self._sess_run(lambda s: s.close("владелец"), T("Сессия закрыта"))
+
+    def close_all_sessions(self, anchor=None, near=None):
+        """Закрыть все открытые сессии (меню трея, кнопка «Закрыть» в окне сессий). Если какой-то агент сейчас
+        работает (или ждёт разрешения) — сначала подтверждение (владелец 29.11.2026)."""
+        ss = H.HUB.all(include_closed=False)
+        if not ss:
+            return
+        active = [s for s in ss if s.state in ("starting", "working", "permission")]
+
+        def go():
+            def work():
+                for s in ss:
+                    try:
+                        s.close("владелец")
+                    except Exception:
+                        pass
+            threading.Thread(target=work, name="sess-close-all", daemon=True).start()
+        if not active:
+            return go()
+        self.confirm(anchor, T("Закрыть все сессии?"),
+                     T("Сессий: {n}, из них работают сейчас: {active}. Их текущая работа будет прервана; "
+                       "закрытую сессию можно позже продолжить.", n=len(ss), active=len(active)), go, near=near)
 
     def _sess_do_resume(self):
         self._sess_run(lambda s: s.resume("владелец"), T("Сессия возобновлена"))

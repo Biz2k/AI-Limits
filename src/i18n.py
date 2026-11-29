@@ -87,7 +87,7 @@ TEXTS = {
         ("Antigravity will restart; unfinished agent replies will be interrupted.",
          "Antigravity перезапуститься, незавершені відповіді агента перервуться."),
     "Antigravity: подготовка…": ("Antigravity: preparing…", "Antigravity: підготовка…"),
-    "Antigravity теперь работает под {email}": ("Antigravity now runs as {email}", "Antigravity тепер працює під {email}"),
+    "Antigravity работает под {email}": ("Antigravity runs as {email}", "Antigravity працює під {email}"),
     "В Antigravity вошёл {now}, а не {email}": ("Antigravity signed in as {now}, not {email}", "В Antigravity увійшов {now}, а не {email}"),
     "никто": ("nobody", "ніхто"),
     "Не удалось сменить аккаунт: {error}": ("Could not switch the account: {error}",
@@ -112,9 +112,9 @@ TEXTS = {
     'Не удалось сменить аккаунт Claude Code: {error}':
         ('Could not switch the Claude Code account: {error}',
          'Не вдалося змінити акаунт Claude Code: {error}'),
-    'Claude Code теперь работает под {email}':
-        ('Claude Code now works as {email}',
-         'Claude Code тепер працює під {email}'),
+    'Claude Code работает под {email}':
+        ('Claude Code works as {email}',
+         'Claude Code працює під {email}'),
     'Этот аккаунт сейчас вошёл в Claude Code':
         ('Claude Code is signed in to this account now',
          'Цей акаунт зараз увійшов у Claude Code'),
@@ -163,9 +163,9 @@ TEXTS = {
     'Не удалось сменить аккаунт Codex: {error}':
         ('Could not switch the Codex account: {error}',
          'Не вдалося змінити акаунт Codex: {error}'),
-    'Codex теперь работает под {email}':
-        ('Codex now works as {email}',
-         'Codex тепер працює під {email}'),
+    'Codex работает под {email}':
+        ('Codex works as {email}',
+         'Codex працює під {email}'),
     'Войдите в аккаунт Claude в открывшемся браузере…':
         ('Sign in to your Claude account in the browser that opened…',
          'Увійдіть в акаунт Claude у браузері, що відкрився…'),
@@ -377,6 +377,10 @@ TEXTS = {
     "Прервать": ("Stop", "Перервати"),
     "Сессий агентов: {n}": ("Agent sessions: {n}", "Сесій агентів: {n}"),
     "одна из них ждёт разрешения": ("one of them is waiting for permission", "одна з них чекає дозволу"),
+    "Закрыть": ("Close", "Закрити"),
+    "Закрыть все сессии": ("Close all sessions", "Закрити всі сесії"),
+    "Закрыть все сессии?": ("Close all sessions?", "Закрити всі сесії?"),
+    "Сессий: {n}, из них работают сейчас: {active}. Их текущая работа будет прервана; закрытую сессию можно позже продолжить.": ("Sessions: {n}, working right now: {active}. Their current work will be stopped; a closed session can be continued later.", "Сесій: {n}, з них працюють зараз: {active}. Їхню поточну роботу буде перервано; закриту сесію можна пізніше продовжити."),
     "Прервать сессию": ("Interrupt session", "Перервати сесію"),
     "Возобновить": ("Resume", "Відновити"),
     "Снова запустить агента в этой сессии — он помнит прежний разговор": ("Start the agent in this session again — it remembers the earlier conversation", "Знову запустити агента в цій сесії — він пам'ятає попередню розмову"),

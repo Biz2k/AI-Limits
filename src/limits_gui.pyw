@@ -226,13 +226,18 @@ class App(PopupsMixin, TrayMixin, HistoryMixin, LayoutMixin, AccountsMixin, Sess
         except Exception:
             pass
 
-    def fit_height(self, width=None):
-        """Высота окна по содержимому; width — заодно новая ширина (смена числа колонок)."""
+    def fit_height(self, width=None, right=None):
+        """Высота окна по содержимому; width — заодно новая ширина (смена числа колонок); right — правый край окна,
+        который остаётся на месте (окно растёт влево и сужается вправо), но не левее края его монитора."""
         self.root.update_idletasks()
         need = (self.cv.winfo_rooty() - self.root.winfo_rooty()) + self.body.winfo_reqheight() + 14
         need = min(need, self.root.winfo_screenheight() - 120)
         x, y = self.root.winfo_x(), self.root.winfo_y()
-        self.root.geometry(f"{width or self.root.winfo_width()}x{need}+{x}+{y}")
+        width = width or self.root.winfo_width()
+        if right is not None:
+            left = self._work_area(right - 1, y + 10)[0]  # левый край монитора, на котором правый край окна
+            x = max(left, right - width)
+        self.root.geometry(f"{width}x{need}+{x}+{y}")
         self._fit_req = self.body.winfo_reqheight()
 
     def apply_minsize(self, geo=None):
@@ -499,7 +504,7 @@ class App(PopupsMixin, TrayMixin, HistoryMixin, LayoutMixin, AccountsMixin, Sess
             try:
                 now = L.ide_switch_account(email, on_status=say)
                 ok = (now or "").lower() == email.lower()
-                msg, col = ((T("Antigravity теперь работает под {email}", email=now), GREEN) if ok else
+                msg, col = ((T("Antigravity работает под {email}", email=now), GREEN) if ok else
                             (T("В Antigravity вошёл {now}, а не {email}", now=now or T("никто"), email=email), YELLOW))
                 expect = email if ok else None
             except L.IdeSwitchUnverified as e:

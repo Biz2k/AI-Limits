@@ -445,7 +445,7 @@ def main():
     assert t_ide["title"] == "b" and not app.tile_info["a@example.com"]["ide"] and "antigravity" not in app.cards
     assert app.card_order == order_before, (order_before, app.card_order)  # плитки на местах, переехала метка IDE
     assert app.cards["b@example.com"] is card_b and card_b.ide_mode == "current" and app.cards["a@example.com"].ide_mode == "switch"
-    assert "Antigravity теперь работает под b@example.com" == app.status.cget("text"), app.status.cget("text")
+    assert "Antigravity работает под b@example.com" == app.status.cget("text"), app.status.cget("text")
     assert not app.footer.winfo_ismapped()                              # сообщение занимает всю строку
     app.status_sticky = 0
     app.set_status_updated()
@@ -539,9 +539,19 @@ def main():
 
     app.show_tray_menu(400, 400)
     yield wait()
-    assert {"Открыть", "Обновить", "Выход"} <= set(texts(app.tray_menu))
+    items = set(texts(app.tray_menu))
+    assert {"Обновить", "Выход"} <= items and "Открыть" not in items, items       # окно открыто — «Открыть» нет
+    assert not any(i.startswith("Сессии") or i == "Закрыть все сессии" for i in items), items  # сессий нет
     app.close_tray_menu()
     assert app.tray_menu is None
+    root.iconify()
+    yield wait(0.3)
+    app.show_tray_menu(400, 400)
+    yield wait()
+    assert "Открыть" in set(texts(app.tray_menu))                            # свёрнуто — «Открыть» есть
+    app.close_tray_menu()
+    app.show_window()
+    yield wait(0.3)
     step("меню иконки в трее")
 
     E = types.SimpleNamespace  # событие мыши: нужны только координаты экрана
@@ -582,10 +592,14 @@ def main():
     assert app.card_order == ["a@example.com", "claude", "b@example.com"]
     step("перетаскивание плитки за цветную полоску (плавно): порядок сохраняется, его повторяют мини-окно трея и меню")
 
+    root.geometry(f"+{root.winfo_screenwidth() // 2}+{root.winfo_y()}")  # место слева — окно растёт влево
+    yield wait(0.3)
     w0 = root.winfo_width()
+    right0 = root.winfo_x() + w0
     app.toggle_two_columns()
     yield wait(0.5)
     assert SAVED[-1]["two_columns"] and root.winfo_width() > w0 * 1.5, (w0, root.winfo_width())
+    assert abs(root.winfo_x() + root.winfo_width() - right0) <= 2, "окно в две колонки расширилось не влево"
     pos = {k: (int(app.cards[k].outer.grid_info()["row"]), int(app.cards[k].outer.grid_info()["column"]))
            for k in app.card_order}
     assert pos == {"a@example.com": (0, 0), "claude": (0, 1), "b@example.com": (1, 0)}, pos
@@ -700,24 +714,22 @@ def main():
     assert app.sessions_btn.winfo_rootx() < app.refresh_btn.winfo_rootx() < app.menu_btn.winfo_rootx()
     assert not app.cards["b@example.com"].sess_marks                     # у другого аккаунта значков нет
     yield wait(0.3)                                                    # значок показан на экране
-    # номера — на боковой полоске, размера прежних значков; белая рамка 1 px слева и справа — внутри (владелец)
+    # номера — на боковой полоске, размера прежних значков, без рамки, сдвинуты на 3 px вправо (владелец)
     mk = card.sess_marks[0]
-    box = mk.box
     probe = tk.Label(root, text="1", font=card.MARK_FONT, padx=card.MARK_PADX, pady=0)
-    assert (box.winfo_width(), box.winfo_height()) == (probe.winfo_reqwidth(), probe.winfo_reqheight()), \
-        (box.winfo_width(), box.winfo_height(), probe.winfo_reqwidth(), probe.winfo_reqheight())
+    assert (mk.winfo_width(), mk.winfo_height()) == (probe.winfo_reqwidth(), probe.winfo_reqheight()), \
+        (mk.winfo_width(), mk.winfo_height(), probe.winfo_reqwidth(), probe.winfo_reqheight())
     probe.destroy()
-    assert str(box.place_info()["in"]) == str(card.strip) and box.cget("bg") == "#ffffff"
-    assert mk.winfo_rootx() - box.winfo_rootx() == 1 and mk.winfo_width() == box.winfo_width() - 2
-    assert mk.winfo_height() == box.winfo_height()                          # сверху и снизу рамки нет
-    left = box.winfo_rootx() - card.strip.winfo_rootx()
-    right = box.winfo_rootx() + box.winfo_width() - card.strip.winfo_rootx() - card.strip.winfo_width()
-    assert abs(left + right) <= 1 and card.frame.winfo_rootx() <= box.winfo_rootx() + 1 + abs(left), (left, right)
-    assert box.winfo_rooty() - card.strip.winfo_rooty() <= 10                # сверху полоски
+    assert str(mk.place_info()["in"]) == str(card.strip) and int(mk.cget("highlightthickness")) == 0
+    left = mk.winfo_rootx() - card.strip.winfo_rootx()
+    right = mk.winfo_rootx() + mk.winfo_width() - card.strip.winfo_rootx() - card.strip.winfo_width()
+    assert abs((left + right) - 2 * card.MARK_SHIFT) <= 1, (left, right)     # на 3 px правее середины
+    assert card.frame.winfo_rootx() <= mk.winfo_rootx(), "слева квадратик обрезан"
+    assert mk.winfo_rooty() - card.strip.winfo_rooty() <= 10                 # сверху полоски
     card.set_sessions([(1, "s1", "idle"), (2, "s2", "working")])
     yield wait(0.2)
     m1, m2 = card.sess_marks
-    assert 2 <= m2.box.winfo_rooty() - (m1.box.winfo_rooty() + m1.box.winfo_height()) <= 4, "зазор между квадратиками"
+    assert 2 <= m2.winfo_rooty() - (m1.winfo_rooty() + m1.winfo_height()) <= 4, "зазор между квадратиками"
     assert m2.cget("bg") != m1.cget("bg")                                    # цвет — по состоянию
     app.toggle("a@example.com")                                              # свёрнутая: 4 сессии не помещаются — число
     yield wait(0.4)
@@ -729,7 +741,7 @@ def main():
     card.set_sessions([(1, "s1", "idle"), (2, "s2", "idle"), (3, "s3", "idle"), (4, "s4", "idle")])
     yield wait(0.3)
     cnt = card.sess_marks[0]
-    assert cnt.cget("text") == "4" and cnt.ring and cnt.winfo_height() == cnt.box.winfo_height() - 2  # обведён
+    assert cnt.cget("text") == "4" and cnt.cget("fg") == G.FG                # число — белым
     app.toggle("a@example.com")
     yield wait(0.4)
     assert set(card.outer.grid_info()["sticky"]) == set("nsew")
@@ -850,6 +862,27 @@ def main():
     ent.insert(0, "лишнее")
     ent._done(False)                                                     # Esc — без изменений
     assert sess.info["title"] == "Отчёт по сборке"
+    assert app._sess_count_lb.cget("text") == "Сессии 1" and app._sess_close_all_btn.winfo_ismapped()
+    app.show_tray_menu(400, 400)
+    yield wait()
+    items = texts(app.tray_menu)
+    assert "Сессии · 1" in items and "Закрыть все сессии" in items, items
+    app.close_tray_menu()
+    closed = []
+    sess.close = lambda who: closed.append(who)
+    sess.state = "working"
+    app._sess_close_all_btn.event_generate("<Button-1>")                    # агент работает — сначала подтверждение
+    yield wait(0.3)
+    assert app.confirm_win is not None and "Закрыть все сессии?" in texts(app.confirm_win), "нет подтверждения"
+    assert not closed
+    app.confirm_win.event_generate("<Return>")
+    yield wait(1, lambda: closed == ["владелец"], "«Закрыть все» не закрыло сессию")
+    sess.state = "idle"
+    closed.clear()
+    app.close_all_sessions(near=(400, 400))                                 # никто не работает — без вопроса
+    yield wait(1, lambda: closed == ["владелец"], "«Закрыть все» без подтверждения не сработало")
+    assert app.confirm_win is None
+    del sess.close
     app.close_sessions()
     assert app.sessions_win is None and not win.winfo_exists()
     # «mcp» слева от Google-аккаунта в «Управлении аккаунтами» — исключить из MCP и вернуть (владелец)
@@ -916,6 +949,7 @@ def main():
     app.warn = old
     app.close_menu()
     assert not SAVED[-1]["two_columns"] and abs(root.winfo_width() - w0) < 4, (w0, root.winfo_width())
+    assert abs(root.winfo_x() + root.winfo_width() - right0) <= 2, "окно в одну колонку сузилось не вправо"
     assert {int(app.cards[k].outer.grid_info()["column"]) for k in app.card_order} == {0}
     app.s["order"] = []
     app.render(app.data)
@@ -989,7 +1023,7 @@ def main():
     # сообщение — в две строки на месте «Обновлено» и «макс.»; длинное — обрезается, целиком в подсказке
     root.geometry(f"{w_keep + 400}x{h_keep}")
     yield wait(0.3)
-    app.say("Antigravity теперь работает под очень-длинный-адрес-для-проверки-переноса@example.com — "
+    app.say("Antigravity работает под очень-длинный-адрес-для-проверки-переноса@example.com — "
             "можно продолжать работу в программе", G.GREEN)
     yield wait(0.2)
     assert not app.footer.winfo_ismapped() and app.status.winfo_ismapped()
@@ -1262,7 +1296,7 @@ def main():
     assert any("открытые — под прежним" in x for x in texts(app.confirm_win))  # предупреждение об открытых сеансах
     app.confirm_win.event_generate("<Return>")
     yield wait(5, lambda: got == ["second@example.com"] and not app.prog_switching, "Claude не переключился")
-    assert app.status.cget("text") == "Claude Code теперь работает под second@example.com"
+    assert app.status.cget("text") == "Claude Code работает под second@example.com"
     assert app.names().get("claude:me@example.com") == "Работа"         # имя прежнего аккаунта сохранилось
     ui_accounts.CL.switch = real_cl
     app.status_sticky = 0
@@ -1342,7 +1376,7 @@ def main():
     assert app.confirm_win is not None and "Переключить Codex на cx2@example.com?" in texts(app.confirm_win)
     app.confirm_win.event_generate("<Return>")
     yield wait(5, lambda: switched == ["cx2@example.com"] and not app.prog_switching, "Codex не переключился")
-    assert app.status.cget("text") == "Codex теперь работает под cx2@example.com", app.status.cget("text")
+    assert app.status.cget("text") == "Codex работает под cx2@example.com", app.status.cget("text")
     ui_accounts.CX.switch = real_switch
     accounts.remove_profile(other)
     app.status_sticky = 0

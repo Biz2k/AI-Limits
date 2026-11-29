@@ -54,11 +54,12 @@ class LayoutMixin:
         self.s["two_columns"] = two
         k = self.root.winfo_fpixels("1i") / 96
         w = self.root.winfo_width()
+        right = self.root.winfo_x() + w  # правый край окна остаётся на месте: шире — влево, уже — вправо (владелец)
         w = round(2 * w - 40 * k) if two else round((w + 40 * k) / 2)
         w = max(440, min(w, self.root.winfo_screenwidth() - 40))
         self.apply_minsize()
         self.layout_cards()
-        self.fit_height(width=w)
+        self.fit_height(width=w, right=right)
         self.persist()
 
     # ------------------------------------------------ перетаскивание
