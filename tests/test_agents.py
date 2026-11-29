@@ -130,7 +130,7 @@ def test_accounts_and_models():
     check([a["name"] for a in accs] == ["Alpha", "b"], "аккаунты AI Limits: имена из gui.json, иначе часть email")
     check(accs[0]["refresh_token"] == FAKE_RT["a@example.com"], "refresh-токен расшифрован (DPAPI)")
     check(S.find_account("B@Example.com", accs)["email"] == "b@example.com", "поиск по email")
-    check(S.model_for("a@example.com") == ["--model", "gemini-4-neon", "--effort", "high"], "по умолчанию Neon high")
+    check(S.model_for("a@example.com") == ["--model", "gemini-4-neon", "--effort", "medium"], "по умолчанию Neon medium")
     try:
         S.model_args("gemini-4-neon-medium", "low")
         check(False, "двойной уровень — ошибка")
@@ -422,12 +422,12 @@ def test_mcp_tools():
         n_conf = len(acp_reports("session/set_config_option"))
         _, lm = tool("list_models", account="b", refresh=True)
         check([m["model"] for m in lm["models"]] == ["gemini-4-hydrogen", "gemini-3.8-flash"]
-              and lm["default"] == {"model": "gemini-4-hydrogen", "effort": "high"}
+              and lm["default"] == {"model": "gemini-4-hydrogen", "effort": "medium"}
               and len(acp_reports("session/set_config_option")) == n_conf,
               "опрос моделей без выбора модели; по умолчанию — модель agy, если своей у аккаунта нет")
         _, st = tool("start_session", account="b", cwd=WORK, title="W")
         check(st["state"] == "idle" and st["config"]["model"] == "gemini-4-hydrogen"
-              and st["config"]["thought_level"] == "high", "сессия без модели по умолчанию — на модели agy")
+              and st["config"]["thought_level"] == "medium", "сессия без модели по умолчанию — на модели agy")
         check(any("оставлена модель agy gemini-4-hydrogen" in e["text"] for e in H.HUB.get(st["session"]).events),
               "в ленте — заметка о модели")
         tool("close_session", session=st["session"])
