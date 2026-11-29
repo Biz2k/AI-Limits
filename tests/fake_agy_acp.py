@@ -43,6 +43,22 @@ def reader():
 
 
 pending_answers = {}
+# модели и настройки, как их присылает agy 1.5.19 (уровень — в имени модели; у Orchestrator уровня нет)
+CONFIG = {"model": "gemini-4-neon", "thought_level": "high", "mode": "default"}
+MODEL_OPTS = [("gemini-4-neon", "Gemini 4 Neon"), ("gemini-4-carbon", "Gemini 4 Carbon"),
+              ("gemini-pro-orchestrator", "Orchestrator (Carbon)")]
+AVAILABLE = ["gemini-4-neon-high", "gemini-4-neon-xhigh", "gemini-4-neon-medium", "gemini-4-neon-low",
+             "gemini-4-carbon-medium", "gemini-4-carbon-high", "gemini-4-carbon-low", "gemini-pro-orchestrator"]
+
+
+def config_options():
+    def opt(cid, values):
+        return {"id": cid, "name": cid, "category": cid, "type": "select", "currentValue": CONFIG[cid],
+                "options": [{"value": v, "name": n, **({"description": "d-" + v} if cid == "mode" else {})}
+                            for v, n in values]}
+    return [opt("model", MODEL_OPTS),
+            opt("thought_level", [(v, v.title()) for v in ("low", "medium", "high", "xhigh")]),
+            opt("mode", [(v, v) for v in ("default", "accept-edits", "auto", "plan")])]
 cancelled = threading.Event()
 
 
@@ -124,14 +140,18 @@ def main():
             t = json.load(open(tok, encoding="utf-8")) if os.path.exists(tok) else {}
             report(method=method, cwd=params.get("cwd"), mcp=params.get("mcpServers"),
                    token_email=t.get("id_token_email"), auth_method=t.get("auth_method"))
-            send({"jsonrpc": "2.0", "id": mid, "result": {"sessionId": "fake-acp-1"}})
+            send({"jsonrpc": "2.0", "id": mid, "result": {
+                "sessionId": "fake-acp-1", "configOptions": config_options(),
+                "models": {"currentModelId": "gemini-4-neon-high",
+                           "availableModels": [{"modelId": m, "name": m} for m in AVAILABLE]}}})
         elif method == "session/load":
             report(method=method, session=params.get("sessionId"), mcp=params.get("mcpServers"))
             chunk(params.get("sessionId"), "agent_message_chunk", "REPLAY")  # история — её писать не надо
             send({"jsonrpc": "2.0", "id": mid, "result": {}})
         elif method == "session/set_config_option":
             report(method=method, config=params.get("configId"), value=params.get("value"))
-            send({"jsonrpc": "2.0", "id": mid, "result": {}})
+            CONFIG[params.get("configId")] = params.get("value")
+            send({"jsonrpc": "2.0", "id": mid, "result": {"configOptions": config_options()}})
         elif method == "session/prompt":
             text = "".join(p.get("text", "") for p in params.get("prompt") or [])
             report(method=method, text=text)

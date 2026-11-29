@@ -12,6 +12,10 @@
     владельца или оркестратора (кто первый);
   - session/load {sessionId, cwd, mcpServers} — продолжение после перезапуска (agy повторяет историю потоком —
     её не пишем, лента уже есть в events.jsonl).
+  - ответ session/new (и set_config_option): configOptions [{id: model|thought_level|mode, currentValue,
+    options[{value, name, description}]}] и models.availableModels [{modelId}] — модели аккаунта с уровнем в имени
+    (gemini-4-neon-high, …-xhigh); модель без уровня в имени — уровень не выбирается. Запоминаем по аккаунту в
+    models.json папки agents (MCP list_models, 1.7.1).
 """
 import fnmatch
 import json
@@ -27,6 +31,8 @@ STATES = ("starting", "working", "permission", "idle", "error", "suspended", "cl
 OPEN = ("starting", "working", "permission", "idle", "error")  # процесс есть
 EFFORT_ACP = {"low": "low", "medium": "medium", "high": "high", "xhigh": "xhigh", "max": "xhigh"}
 MAX_EVENTS = 2000
+MODELS_FILE = "models.json"  # модели и уровни аккаунтов — из последнего ответа session/new
+_MODELS_LOCK = threading.Lock()
 OUT_LINES, OUT_CHARS = 6, 700  # сколько вывода команды держать в ленте (последние строки)
 
 
@@ -61,6 +67,90 @@ def _ns(**kw):
     for k, v in kw.items():
         setattr(a, k, v)
     return a
+
+
+def parse_config(res):
+    """Ответ agy (session/new, session/load, set_config_option) → (нынешние {model, thought_level, mode},
+    допустимые значения {id: [...]}, модели аккаунта {models, modes} или None — в ответе нет availableModels
+    (так у set_config_option)."""
+    opts = {o.get("id"): o for o in res.get("configOptions") or [] if isinstance(o, dict) and o.get("id")}
+    current = {k: o["currentValue"] for k, o in opts.items() if o.get("currentValue") is not None}
+    allowed = {k: [x.get("value") for x in o.get("options") or [] if isinstance(x, dict)] for k, o in opts.items()}
+    avail = [m.get("modelId") for m in ((res.get("models") or {}).get("availableModels") or [])
+             if isinstance(m, dict) and m.get("modelId")]
+    if not avail:
+        return current, allowed, None
+    names = {x.get("value"): x.get("name") for x in (opts.get("model") or {}).get("options") or []
+             if isinstance(x, dict) and x.get("value")}
+    bases, levels = list(names), {}
+    for mid in avail:
+        base, _, lvl = mid.rpartition("-")
+        if base and lvl in S.EFFORTS:
+            levels.setdefault(base, []).append(lvl)
+        else:
+            levels.setdefault(mid, [])
+    bases += [b for b in levels if b not in bases]
+    models = []
+    for b in bases:
+        lv = sorted(set(levels.get(b, [])), key=list(S.EFFORTS).index)
+        models.append(dict({"model": b, "name": names.get(b) or b, "levels": lv},
+                           **({} if lv else {"note": "fixed thinking level"})))
+    modes = [{"mode": x.get("value"), "description": x.get("description") or x.get("name") or ""}
+             for x in (opts.get("mode") or {}).get("options") or [] if isinstance(x, dict)]
+    return current, allowed, {"models": models, "modes": modes}
+
+
+def models_path():
+    return os.path.join(S.DATA, MODELS_FILE)
+
+
+def load_models(email):
+    """Модели аккаунта из последней сессии: {models: [{model, name, levels}], modes, at} или None."""
+    return (S._load_json(models_path(), {}) or {}).get(email.lower())
+
+
+def save_models(email, data):
+    with _MODELS_LOCK:
+        allm = S._load_json(models_path(), {}) or {}
+        allm[email.lower()] = dict(data, at=time.strftime("%Y-%m-%d %H:%M"))
+        S._write_json(models_path(), allm)
+
+
+def model_levels(email, model):
+    """Уровни модели аккаунта по запомненному списку; None — модели нет в списке или списка нет."""
+    data = load_models(email) or {}
+    m = next((x for x in data.get("models") or [] if x.get("model") == model), None)
+    return m["levels"] if m else None
+
+
+def check_model(email, model, effort):
+    """Проверка модели и уровня по запомненному списку аккаунта (до открытия сессии); списка нет — не проверяем."""
+    data = load_models(email)
+    if not data or not (model or effort):
+        return
+    model, effort = model_options({"model": model, "effort": effort}, email)
+    known = [x["model"] for x in data.get("models") or []]
+    if model and model not in known:
+        raise S.SessionError(f"у аккаунта нет модели {model}; есть: {', '.join(known)} (list_models)")
+    levels = model_levels(email, model) or []
+    if model and effort and levels and effort not in levels:
+        raise S.SessionError(f"у модели {model} уровни: {', '.join(levels)} — {effort} нет (list_models)")
+
+
+def probe_models(email):
+    """Модели аккаунта без сессии в окне: agy acp — initialize и session/new (запроса к модели нет, лимит не
+    тратится), затем процесс остановлен, папка с домом и входом удалена."""
+    os.makedirs(S.DATA, exist_ok=True)
+    info, home, _ = S.open_session(_ns(account=email, cwd=S.DATA), "probe")
+    sess = AcpSession(Hub(), info, home)
+    try:
+        sess.start()
+    finally:
+        try:
+            sess.stop()
+        finally:
+            S.safe_rmtree(S.session_dir(info["id"]))
+    return load_models(email)
 
 
 def acp_mcp(names):
@@ -363,23 +453,48 @@ class AcpSession:
             if resume and acp_sid:
                 self.loading = True
                 try:
-                    self._request("session/load", {"sessionId": acp_sid, "cwd": self.spec["cwd"],
-                                                   "mcpServers": mcp}, 120)
+                    self._on_config(self._request("session/load", {"sessionId": acp_sid, "cwd": self.spec["cwd"],
+                                                                   "mcpServers": mcp}, 120))
                 finally:
                     self.loading = False
             else:
                 res = self._request("session/new", {"cwd": self.spec["cwd"], "mcpServers": mcp}, 120)
                 self.info["acp_session"] = acp_sid = res["sessionId"]
+                self._on_config(res)
             model, effort = model_options(self.spec, self.info["email"])
             for cid, val in (("model", model), ("thought_level", effort), ("mode", self.spec.get("mode"))):
                 if val:
-                    self._request("session/set_config_option", {"sessionId": acp_sid, "configId": cid, "value": val}, 30)
+                    self._on_config(self._request("session/set_config_option",
+                                                  {"sessionId": acp_sid, "configId": cid, "value": val}, 30))
         except Exception as e:
             self._event("error", str(e))
             self.stop(suspend=True)
             raise
         self._set_state("idle")
         return self
+
+    def _on_config(self, res):
+        """Что выставлено в сессии (модель, уровень, режим) — в info; модели аккаунта — в models.json."""
+        current, allowed, models = parse_config(res or {})
+        if models and models["models"]:
+            save_models(self.info["email"], models)
+        with self.lock:
+            if current:
+                self.info["config"] = dict(self.info.get("config") or {}, **current)
+            if allowed.get("thought_level"):
+                self.info["thought_levels"] = allowed["thought_level"]
+
+    def config(self):
+        """Нынешние модель, уровень и режим сессии и уровни её модели (по списку аккаунта); пусто — agy не сообщил."""
+        with self.lock:
+            cfg = dict(self.info.get("config") or {})
+            fallback = self.info.get("thought_levels")
+        if not cfg:
+            return {}
+        out = {k: cfg.get(k) for k in ("model", "thought_level", "mode") if cfg.get(k) is not None}
+        levels = model_levels(self.info["email"], cfg.get("model")) if cfg.get("model") else None
+        out["thought_levels"] = levels if levels is not None else (fallback or [])
+        return out
 
     def send(self, text, who):
         """Сообщение агенту (оркестратор или владелец); идёт ход — в очередь; сессия закрыта — продолжить."""
@@ -493,6 +608,9 @@ class AcpSession:
                     "started": self.info.get("started"), "cwd": self.spec.get("cwd"),
                     "skills": self.spec.get("skills"), "mcp": self.spec.get("mcp"), "allow": self.spec.get("allow"),
                     "last_response": self.last_response, "queued": len(self.queue)}
+            cfg = self.config()
+            if cfg:
+                snap["config"] = cfg
             if self.pending:
                 snap["pending_permission"] = {"title": self.pending["title"], "kind": self.pending["tool"].get("kind")}
             if events:

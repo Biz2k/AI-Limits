@@ -40,7 +40,10 @@ INSTRUCTIONS = (
     "`send_message` → `close_session` when done; `run_task` does one prompt and closes. Calls wait up to timeout_s; "
     "if the state is still 'working', call `get_session` with wait_s. State 'permission' means the agent waits for an "
     "approval: decide with `answer_permission` or let the owner decide in the window (whoever answers first). After "
-    "your app restarts, `list_sessions` shows your open sessions. Never ask a sub-agent to run /logout.")
+    "your app restarts, `list_sessions` shows your open sessions. Never ask a sub-agent to run /logout. "
+    "The sub-agents' 'agents' are agy models: `list_models` gives an account's models and their thinking levels "
+    "(agy --agent profiles are not used in sessions) — do not ask a sub-agent to run agy commands for that; "
+    "start_session and get_session show the model, level and mode the session really has (`config`).")
 
 _SET = {  # общая схема набора сессии
     "profile": {"type": "string", "description": "Saved profile (see list_profiles); the fields below add to it."},
@@ -51,8 +54,10 @@ _SET = {  # общая схема набора сессии
               "description": "Approved without asking in this session: command(git), command(dotnet *), "
                              "mcp(siemens-toolkit/*), read_file(D:\\\\Work), write_file(D:\\\\Work). Anything else waits "
                              "for answer_permission or the owner. unsandboxed(...) is refused."},
-    "model": {"type": "string", "description": "agy model, e.g. gemini-4-neon (default from list_accounts)."},
-    "effort": {"type": "string", "enum": list(S.EFFORTS)},
+    "model": {"type": "string", "description": "agy model id from list_models, e.g. gemini-4-neon (default from "
+              "list_accounts)."},
+    "effort": {"type": "string", "enum": list(S.EFFORTS),
+               "description": "Thinking level; the levels of each model — list_models (max is the same as xhigh)."},
     "mode": {"type": "string", "enum": list(S.MODES),
              "description": "default = ask per permissions; accept-edits; auto = edits and safe commands; plan = no changes."},
     "rules": {"type": "string", "description": "Instructions for the session (GEMINI.md): text or a file path."},
@@ -73,13 +78,20 @@ TOOLS = [
      "inputSchema": _obj({}), "annotations": {"readOnlyHint": True}},
     {"name": "list_accounts", "description": "Saved Google accounts by name, default model and effort, open sessions.",
      "inputSchema": _obj({}), "annotations": {"readOnlyHint": True}},
+    {"name": "list_models", "description": "Models (the sub-agents' 'agents') and thinking levels of an account, as "
+     "agy reports them: `model` ids and `levels` for start_session effort (no levels = fixed), modes. From the "
+     "account's last session; refresh=true (or no session yet) asks agy now (~2 s, no prompt, no limits used).",
+     "inputSchema": _obj({"account": {"type": "string", "description": "Account name from list_accounts."},
+                          "refresh": {"type": "boolean", "default": False}}, ["account"]),
+     "annotations": {"readOnlyHint": True}},
     {"name": "list_profiles", "description": "Saved session profiles (reusable sets).",
      "inputSchema": _obj({}), "annotations": {"readOnlyHint": True}},
     {"name": "save_profile", "description": "Save or replace a named session profile.",
      "inputSchema": _obj(dict({"name": {"type": "string"}}, **{k: v for k, v in _SET.items() if k != "profile"},
                               **_CWD), ["name"])},
     {"name": "start_session", "description": "Open a sub-agent session under an account with the given set; with "
-     "`prompt` also sends the first message. Returns the session id and state (and the answer when it finished).",
+     "`prompt` also sends the first message. Returns the session id, state, `config` (model, thinking level, mode "
+     "as agy set them) and the answer when it finished.",
      "inputSchema": _obj(dict({"account": {"type": "string", "description": "Account name from list_accounts."},
                                "title": {"type": "string", "description": "Short name shown to the owner."},
                                "prompt": {"type": "string", "description": "First message (optional)."}},
@@ -160,14 +172,32 @@ def tool_catalog(args):
     return S.catalog()
 
 
+def _defaults(email, cfg=None):
+    cfg = cfg or S.load_config()
+    return dict(S.DEFAULTS, **cfg.get("default", {}), **cfg.get("accounts", {}).get(email.lower(), {}))
+
+
 def tool_list_accounts(args):
     cfg = S.load_config()
     out = []
     for acc in [a for a in S.load_accounts() if a["mcp"]]:  # исключённые владельцем не показываются
-        m = dict(S.DEFAULTS, **cfg.get("default", {}), **cfg.get("accounts", {}).get(acc["email"].lower(), {}))
+        m = _defaults(acc["email"], cfg)
         out.append({"name": acc["name"], "model": m.get("model"), "effort": m.get("effort"),
                     "signed_in": bool(acc["refresh_token"]), "open_sessions": len(H.HUB.by_account(acc["email"]))})
     return {"accounts": out}
+
+
+def tool_list_models(args):
+    acc = _mcp_account(args["account"])
+    data, source = (None, "") if args.get("refresh") else (H.load_models(acc["email"]), "last session")
+    if not data:
+        data, source = H.probe_models(acc["email"]), "asked agy now"
+    if not data:
+        raise S.SessionError("agy не прислал список моделей")
+    m = _defaults(acc["email"])
+    return {"account": acc["name"], "default": {"model": m.get("model"), "effort": m.get("effort")},
+            "models": data.get("models") or [], "modes": data.get("modes") or [], "as_of": data.get("at"),
+            "source": source}
 
 
 def tool_list_profiles(args):
@@ -183,6 +213,7 @@ def tool_save_profile(args):
 
 def tool_start_session(args):
     args = dict(args, account=_mcp_account(args["account"])["email"])
+    H.check_model(args["account"], args.get("model"), args.get("effort"))
     sess = H.HUB.start(_ns(args), owner=_client(), title=args.get("title"))
     if args.get("prompt"):
         sess.send(args["prompt"], _client())
@@ -226,6 +257,7 @@ def tool_list_sessions(args):
 
 def tool_run_task(args):
     args = dict(args, account=_mcp_account(args["account"])["email"])
+    H.check_model(args["account"], args.get("model"), args.get("effort"))
     sess = H.HUB.start(_ns(args), owner=_client(), title=args.get("title"))
     sess.send(args["prompt"], _client())
     snap = _snap(sess, True, args.get("timeout_s") or WAIT_S)
@@ -235,7 +267,8 @@ def tool_run_task(args):
     return snap
 
 
-HANDLERS = {"catalog": tool_catalog, "list_accounts": tool_list_accounts, "list_profiles": tool_list_profiles,
+HANDLERS = {"catalog": tool_catalog, "list_accounts": tool_list_accounts, "list_models": tool_list_models,
+            "list_profiles": tool_list_profiles,
             "save_profile": tool_save_profile, "start_session": tool_start_session,
             "send_message": tool_send_message, "get_session": tool_get_session,
             "answer_permission": tool_answer_permission, "cancel_turn": tool_cancel_turn,

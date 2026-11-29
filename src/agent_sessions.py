@@ -223,7 +223,8 @@ def catalog():
         "plugins": list(available_plugins()),
         "owner_permissions": {"config.json": grants, "settings.json": settings_perm},
         "owner_config": user,
-        "efforts": list(EFFORTS), "modes": list(MODES),
+        "efforts": [e for e in EFFORTS if e != "max"], "modes": list(MODES),
+        "models": "per account — list_models (models, their thinking levels; max is the same as xhigh)",
         "note": "сессия видит только то, что передано в --skill/--mcp/--plugin/--allow; разрешения владельца "
                 "в сессию не переносятся; навыки и MCP самой рабочей папки (.agents) видны всегда",
     }

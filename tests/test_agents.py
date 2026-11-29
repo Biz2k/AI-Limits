@@ -266,6 +266,14 @@ def test_hub():
           "MCP набора — в session/new (stdio и http)")
     conf = {r["config"]: r["value"] for r in acp_reports("session/set_config_option")}
     check(conf == {"model": "gemini-4-neon", "thought_level": "low", "mode": "plan"}, "модель, уровень, режим")
+    check(sess.snapshot()["config"] == {"model": "gemini-4-neon", "thought_level": "low", "mode": "plan",
+                                        "thought_levels": ["low", "medium", "high", "xhigh"]},
+          "config: что agy выставил в сессии и уровни её модели")
+    ms = H.load_models("a@example.com")
+    check([m["model"] for m in ms["models"]] == ["gemini-4-neon", "gemini-4-carbon", "gemini-pro-orchestrator"]
+          and ms["models"][1]["levels"] == ["low", "medium", "high"] and ms["models"][2]["levels"] == []
+          and ms["modes"][0] == {"mode": "default", "description": "d-default"},
+          "модели аккаунта (уровни — из имён agy, без уровня — фиксированный) — в models.json")
     check(skills_of(sess.id) == ["s1"], "навыки — только выбранные")
     sess.send("hello", "Orch")
     snap = sess.wait(10)
@@ -356,14 +364,33 @@ def test_mcp_tools():
     check(r["protocolVersion"] == "2025-03-26" and r["serverInfo"]["name"] == "ai-limits", "initialize")
     check(M.handle({"jsonrpc": "2.0", "method": "notifications/initialized"}) is None, "уведомление — без ответа")
     names = [t["name"] for t in call("tools/list")["result"]["tools"]]
-    check(names == ["catalog", "list_accounts", "list_profiles", "save_profile", "start_session", "send_message",
-                    "get_session", "answer_permission", "cancel_turn", "close_session", "list_sessions", "run_task"],
-          "tools/list: 12 инструментов")
+    check(names == ["catalog", "list_accounts", "list_models", "list_profiles", "save_profile", "start_session",
+                    "send_message", "get_session", "answer_permission", "cancel_turn", "close_session",
+                    "list_sessions", "run_task"], "tools/list: 13 инструментов")
+    _, cat = tool("catalog")
+    check("max" not in cat["efforts"] and "list_models" in cat["models"], "catalog: уровни без max, модели — list_models")
+    root = S.sessions_root()
+    dirs = set(os.listdir(root)) if os.path.isdir(root) else set()
+    n_new, n_hub = len(acp_reports("session/new")), len(H.HUB.all())
+    _, lm = tool("list_models", account="b", refresh=True)
+    check(lm["source"] == "asked agy now" and lm["account"] == "b" and len(acp_reports("session/new")) == n_new + 1
+          and lm["models"][0] == {"model": "gemini-4-neon", "name": "Gemini 4 Neon",
+                                  "levels": ["low", "medium", "high", "xhigh"]}
+          and lm["models"][2]["note"] == "fixed thinking level", "list_models refresh: спросил agy (session/new)")
+    check(set(os.listdir(root)) == dirs and len(H.HUB.all()) == n_hub, "после опроса нет ни сессии, ни её папки с входом")
+    _, lm = tool("list_models", account="b")
+    check(lm["source"] == "last session" and lm["default"]["model"], "list_models: из запомненного, модель по умолчанию")
+    r, err = tool("start_session", account="b", cwd=WORK, model="gemini-4-carbon", effort="xhigh")
+    check(r["isError"] and "low, medium, high" in err, "уровня нет у модели — ошибка до открытия сессии")
+    r, err = tool("run_task", account="b", cwd=WORK, prompt="x", model="gemini-9")
+    check(r["isError"] and "gemini-4-neon" in err, "неизвестная модель — ошибка со списком моделей")
+    check(len(H.HUB.all()) == n_hub, "после отказов сессий нет")
     check(call("tools/call", {"name": "nope"})["error"]["code"] == -32602, "неизвестный инструмент — ошибка")
     _, acc = tool("list_accounts")
     check([a["name"] for a in acc["accounts"]] == ["Alpha", "b"], "list_accounts: имена без email")
     _, st = tool("start_session", account="Alpha", cwd=WORK, title="T", prompt="hi", skills=["s1"])
     check(st["state"] == "idle" and st["last_response"] == "echo: hi" and st["number"] == 1, "start_session с первым сообщением")
+    check(st["config"]["model"] == "gemini-4-neon" and st["config"]["thought_levels"], "start_session: config сессии")
     sid = st["session"]
     _, st = tool("send_message", session=sid, text="PERM Remove-Item x")
     check(st["state"] == "permission" and st["pending_permission"]["kind"] == "execute", "send_message: ждёт разрешения")
@@ -398,6 +425,8 @@ def test_mcp_tools():
         check(r["isError"] and "исключил из MCP" in err, "на исключённом аккаунте сессию не открыть")
         r, err = tool("run_task", account="b@example.com", prompt="x", cwd=WORK)
         check(r["isError"] and "исключил из MCP" in err, "run_task — тоже")
+        r, err = tool("list_models", account="b")
+        check(r["isError"] and "исключил из MCP" in err, "list_models — тоже")
     finally:
         json.dump(gui, open(gp, "w", encoding="utf-8"))
 
