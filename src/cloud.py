@@ -383,6 +383,9 @@ def _codex_window(w):
 
 OPENAI_TOKEN_URL = "https://auth.openai.com/oauth/token"
 CODEX_REFRESH_BEFORE = 86400  # профиль: обновить токен, если до истечения меньше суток
+# Обновление токена профиля — по одному: OpenAI при обновлении меняет refresh-токен (прежний гаснет), а обновляют
+# и окно (лимиты), и сессии Codex (codex_session_tokens) — из разных потоков.
+_CODEX_LOCK = threading.RLock()
 
 
 def _codex_refresh(profile, data):
@@ -410,16 +413,8 @@ def codex_fetch(profile=None):
     его токен только читается (обновляет его сам Codex, живёт около 10 дней), чтобы не сбить ему вход.
     Свой профиль AI Limits обновляет токен сам: этим входом больше никто не пользуется."""
     if profile is not None:
-        data = accounts.read_secret(profile)
-        tokens = data.get("tokens") or {}
-        if accounts.jwt_claims(tokens.get("access_token", "")).get("exp", 0) < time.time() + CODEX_REFRESH_BEFORE:
-            tokens = _codex_refresh(profile, data)
-        try:
-            return _codex_usage(tokens)
-        except RuntimeError as e:
-            if not str(e).startswith("HTTP 401"):
-                raise
-        return _codex_usage(_codex_refresh(profile, data))
+        with _CODEX_LOCK:
+            return _codex_fetch_profile(profile)
     if not codex_installed():
         raise RuntimeError(T("Codex не установлен или в него не входили"))
     with open(storage.CODEX_AUTH, encoding="utf-8") as f:
@@ -432,6 +427,41 @@ def codex_fetch(profile=None):
         if str(e).startswith("HTTP 401"):
             raise RuntimeError(T("вход Codex устарел — запустите Codex, он обновит его сам")) from None
         raise
+
+
+def codex_session_tokens(profile=None, stale=None):
+    """Вход для сессии Codex (codex app-server, 1.7.1): {"access_token", "account_id", "plan"} — без
+    refresh-токена: обновляет токен только AI Limits. profile — профиль AI Limits (токен обновляется заранее, если
+    до истечения меньше суток, или если сессия получила 401 на `stale` и токен с тех пор не менялся); без profile —
+    вход самого Codex, только чтение (его обновляет сам Codex)."""
+    if profile is not None:
+        with _CODEX_LOCK:
+            data = accounts.read_secret(profile)
+            t = data.get("tokens") or {}
+            exp = accounts.jwt_claims(t.get("access_token", "")).get("exp", 0)
+            if exp < time.time() + CODEX_REFRESH_BEFORE or (stale and t.get("access_token") == stale):
+                t = _codex_refresh(profile, data)
+    else:
+        with open(storage.CODEX_AUTH, encoding="utf-8") as f:
+            t = json.load(f).get("tokens") or {}
+    if not t.get("access_token"):
+        raise RuntimeError("нет входа ChatGPT для сессии Codex")
+    claims = accounts.jwt_claims(t["access_token"])
+    plan = (claims.get("https://api.openai.com/auth") or {}).get("chatgpt_plan_type")
+    return {"access_token": t["access_token"], "account_id": t.get("account_id") or "", "plan": plan}
+
+
+def _codex_fetch_profile(profile):
+    data = accounts.read_secret(profile)
+    tokens = data.get("tokens") or {}
+    if accounts.jwt_claims(tokens.get("access_token", "")).get("exp", 0) < time.time() + CODEX_REFRESH_BEFORE:
+        tokens = _codex_refresh(profile, data)
+    try:
+        return _codex_usage(tokens)
+    except RuntimeError as e:
+        if not str(e).startswith("HTTP 401"):
+            raise
+    return _codex_usage(_codex_refresh(profile, data))
 
 
 def _codex_usage(tokens):

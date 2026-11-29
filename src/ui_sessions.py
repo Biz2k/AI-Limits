@@ -72,9 +72,13 @@ class SessionsMixin:
         n = self.open_sessions_count()
         if getattr(self, "sessions_btn", None):
             _set(self.sessions_btn, text=T("Сессии") + (f" · {n}" if n else ""))
+        info = getattr(self, "tile_info", {}) or {}
         for key, card in getattr(self, "cards", {}).items():
-            if "@" in key and ":" not in key and hasattr(card, "set_sessions"):
-                card.set_sessions([(s.hub.number(s), s.id, s.state) for s in H.HUB.by_account(key)])
+            t = info.get(key) or {}
+            if t.get("kind") not in ("google", "chatgpt") or not t.get("email") or not hasattr(card, "set_sessions"):
+                continue
+            acct = t["email"].lower() if t["kind"] == "google" else t["ident"]  # ChatGPT — сессии Codex
+            card.set_sessions([(s.hub.number(s), s.id, s.state) for s in H.HUB.by_account(acct)])
 
     # ------------------------------------------------ окно
     def open_sessions(self, sid=None):

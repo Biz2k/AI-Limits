@@ -185,8 +185,9 @@ class App(PopupsMixin, TrayMixin, HistoryMixin, LayoutMixin, AccountsMixin, Sess
         import mcp_server
         out = {}
         for t in list((getattr(self, "tile_info", None) or {}).values()):
-            if t.get("kind") == "google" and t.get("email"):
-                out[t["email"].lower()] = mcp_server.limits_entry(t.get("res"))
+            if t.get("kind") in ("google", "chatgpt") and t.get("email"):  # ключ — как у сессий (agent_hub)
+                key = t["email"].lower() if t["kind"] == "google" else t["ident"]
+                out[key] = mcp_server.limits_entry(t.get("res"))
         upd = getattr(self, "_updated_at", None)
         return {"updated": upd.strftime("%Y-%m-%d %H:%M") if upd else None, "accounts": out}
 

@@ -352,7 +352,7 @@ class AcpSession:
             self.turn, self.pending = None, None
             self._event("error", "процесс агента завершился")
             self._set_state("suspended")
-            S.close_session(self.info)
+            self._release()
 
     def _on_message(self, msg):
         if "id" in msg and "method" not in msg:  # ответ на наш запрос
@@ -604,9 +604,13 @@ class AcpSession:
             slot.setdefault("error", {"message": "сессия остановлена"})
             slot["done"].set()
         self.waiting.clear()
-        S.close_session(self.info)  # файл входа — удалить
+        self._release()
         self.info.update(pid=None, ended=time.strftime("%Y-%m-%d %H:%M:%S"))
         self._set_state("suspended" if suspend else "closed")
+
+    def _release(self):
+        """Процесс остановлен: файл входа agy — удалить, в session.json — время конца."""
+        S.close_session(self.info)
 
     def rename(self, title):
         """Название сессии от владельца (окно сессий): заголовки agy его больше не меняют."""
@@ -644,7 +648,7 @@ class AcpSession:
                     "owner": self.info.get("owner"), "state": self.state, "number": self.hub.number(self),
                     "started": self.info.get("started"), "cwd": self.spec.get("cwd"),
                     "skills": self.spec.get("skills"), "mcp": self.spec.get("mcp"), "allow": self.spec.get("allow"),
-                    "last_response": self.last_response, "queued": len(self.queue)}
+                    "last_response": self.last_response, "queued": len(self.queue), "agent": "agy"}
             cfg = self.config()
             if cfg:
                 snap["config"] = cfg
@@ -654,6 +658,11 @@ class AcpSession:
                 snap["events"] = [{k: e[k] for k in ("t", "kind", "text", "who", "decision", "status", "exit", "output")
                                    if k in e} for e in self.events[-events:]]
         return snap
+
+
+def account_key(info):
+    """Ключ аккаунта сессии: email Google-аккаунта (agy) или «codex:<email>» (Codex) — почта у них может совпадать."""
+    return (info.get("key") or info["email"]).lower()
 
 
 class Hub:
@@ -678,15 +687,30 @@ class Hub:
             self.loaded = True
             S.sweep()  # сессии закрытого окна: файлы входа — удалить
             for info in S.all_sessions():
-                if info.get("kind") == "acp" and info["id"] not in self.sessions:
+                if info.get("kind") in ("acp", "codex") and info["id"] not in self.sessions:
                     info.pop("live", None)
-                    self.sessions[info["id"]] = AcpSession(self, info)
+                    if info["kind"] == "codex":
+                        import codex_sessions as C
+                        self.sessions[info["id"]] = C.CodexSession(self, info)
+                    else:
+                        self.sessions[info["id"]] = AcpSession(self, info)
 
     def start(self, args, owner=None, title=None):
         """Новая сессия: args — как у agent_sessions (account, skills, mcp, …, cwd)."""
         info, home, _ = S.open_session(args, "acp")
         info.update(owner=owner, title=title or "", title_set=bool(title))
         sess = AcpSession(self, info, home)
+        with self.lock:
+            self.sessions[sess.id] = sess
+        sess.start()
+        return sess
+
+    def start_codex(self, acc, args, owner=None, title=None):
+        """Новая сессия Codex под аккаунтом ChatGPT (codex_sessions.accounts())."""
+        import codex_sessions as C
+        info, home = C.open_session(acc, args)
+        info.update(owner=owner, title=title or "", title_set=bool(title))
+        sess = C.CodexSession(self, info, home)
         with self.lock:
             self.sessions[sess.id] = sess
         sess.start()
@@ -711,11 +735,12 @@ class Hub:
         """Номер сессии у её аккаунта среди незакрытых (1, 2, 3 — значки на плитке); закрытая — 0."""
         if sess.state == "closed":
             return 0
-        same = [s for s in self.all(False) if s.info["email"].lower() == sess.info["email"].lower()]
+        same = self.by_account(account_key(sess.info))
         return same.index(sess) + 1 if sess in same else 0
 
-    def by_account(self, email):
-        return [s for s in self.all(False) if s.info["email"].lower() == email.lower()]
+    def by_account(self, key):
+        """Открытые сессии аккаунта: key — email Google-аккаунта или ключ ChatGPT «codex:<email>»."""
+        return [s for s in self.all(False) if account_key(s.info) == key.lower()]
 
     def shutdown(self):
         """Выход из AI Limits: процессы остановить, сессии остаются приостановленными — их можно продолжить."""

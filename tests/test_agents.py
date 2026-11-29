@@ -35,6 +35,7 @@ storage.KEYS_FILE = os.path.join(storage.APPDIR, "keys.dat")
 import i18n  # noqa: E402
 
 i18n.set_lang("ru")
+storage.CODEX_AUTH = os.path.join(TMP, "codexhome", "auth.json")  # не настоящий вход Codex владельца
 import agent_sessions as S  # noqa: E402
 import mcp_server as M  # noqa: E402
 import agent_hub as H  # noqa: E402
@@ -384,7 +385,7 @@ def test_mcp_tools():
         "b@example.com": M.limits_entry({"plan": "PRO", "models": [week(20.0, "29.11 09:00")]})}}
     _, lim = tool("get_limits")
     check(lim["updated"] == "2026-11-29 12:00" and lim["most_left"] == "b"
-          and lim["accounts"][0] == {"name": "Alpha", "state": "ok", "plan": "PRO",
+          and lim["accounts"][0] == {"name": "Alpha", "agent": "agy", "state": "ok", "plan": "PRO",
                                      "week": {"used_percent": 70.0, "left_percent": 30.0,
                                               "resets_at": "2026-12-01T10:00:00Z"},
                                      "five_hours": {"used_percent": 10.0, "left_percent": 90.0, "resets_at": "x"},
@@ -588,11 +589,197 @@ def test_window_and_sweep():
           "sweep: брошенная сессия закрыта, файл входа удалён")
 
 
+def jwt(**claims):
+    import base64
+    enc = lambda d: base64.urlsafe_b64encode(json.dumps(d).encode()).decode().rstrip("=")
+    return enc({"alg": "none"}) + "." + enc(claims) + ".sig"
+
+
+CX_RT = {"p": "rt_profile_secret_1234", "m": "rt_main_secret_5678"}
+
+
+def cx_reports(method=None):
+    p = os.environ["FAKE_CODEX_OUT"]
+    rows = [json.loads(x) for x in open(p, encoding="utf-8").read().splitlines()] if os.path.exists(p) else []
+    return [r for r in rows if method is None or r.get("method") == method]
+
+
+def test_codex():
+    """Сессии Codex (codex app-server): аккаунты ChatGPT, вход только access-токеном, набор, ход, разрешения,
+    прерывание, новый токен по просьбе Codex, аккаунт самого Codex, модели, продолжение после «перезапуска»."""
+    import accounts as A
+    import cloud
+    import codex_sessions as C
+    exp = int(time.time()) + 9 * 86400
+    plan = {"https://api.openai.com/auth": {"chatgpt_plan_type": "plus"}}
+    main_tok = jwt(exp=exp, n="main", **plan)
+    write(storage.CODEX_AUTH, json.dumps({"tokens": {"access_token": main_tok, "account_id": "acc-main",
+                                                     "id_token": jwt(email="m@example.com"),
+                                                     "refresh_token": CX_RT["m"]}}))
+    main_before = open(storage.CODEX_AUTH, "rb").read()
+    prof = {"kind": "chatgpt", "email": "p@example.com", "dir": "chatgpt-test"}
+    A.save_profiles([prof])
+    os.makedirs(os.path.join(A.profiles_dir(), "chatgpt-test"), exist_ok=True)
+    prof_tok = jwt(exp=exp, n="prof", **plan)
+    A.write_secret(prof, {"tokens": {"access_token": prof_tok, "account_id": "acc-prof",
+                                     "id_token": jwt(email="p@example.com"), "refresh_token": CX_RT["p"]}})
+    real_codex = os.path.dirname(storage.CODEX_AUTH)
+    write(os.path.join(real_codex, "config.toml"),
+          '[mcp_servers.cx1]\ncommand = "cx.exe"\nargs = ["-a"]\nenv = { "K" = "%s" }\nstartup_timeout_sec = 20\n\n'
+          '[mcp_servers.ai-limits]\nurl = "http://127.0.0.1:1/mcp"\n' % MCP_SECRET)
+    skill(os.path.join(real_codex, "skills"), "cs1", "codex skill")
+    os.makedirs(os.path.join(real_codex, "skills", ".system", "x"))
+    os.environ.update(CODEX_EXE=os.path.join(HERE, "fake_codex_app.py"), FAKE_CODEX_OUT=os.path.join(TMP, "codex.jsonl"))
+    H.HUB = H.Hub()
+    M.LIMITS = None
+
+    accs = {a["name"]: a for a in C.accounts()}
+    check(set(accs) == {"p", "m"} and accs["p"]["key"] == "codex:p@example.com" and accs["p"]["profile"]
+          and accs["m"]["in_codex"] and accs["m"]["profile"] is None, "аккаунты ChatGPT: профиль и аккаунт Codex")
+    _, cat = tool("catalog")
+    check([s["name"] for s in cat["codex"]["skills"]] == ["cs1"] and [m["name"] for m in cat["codex"]["mcp"]] == ["cx1"]
+          and "ultra" in cat["codex"]["efforts"], "catalog: навыки и MCP Codex владельца (без ai-limits)")
+    _, acc = tool("list_accounts")
+    check([(a["name"], a["agent"]) for a in acc["accounts"]] == [("Alpha", "agy"), ("b", "agy"), ("p", "codex"),
+                                                                 ("m", "codex")], "list_accounts: agy и codex")
+
+    _, st = tool("start_session", account="p", cwd=WORK, title="CX", prompt="hi", skills=["cs1"], mcp=["cx1"],
+                 allow=["command(git)"], rules="be brief")
+    sid = st["session"]
+    check(st["state"] == "idle" and st["last_response"] == "echo: hi" and st["agent"] == "codex" and st["number"] == 1
+          and st["config"] == {"model": "gpt-6.1-terra", "thought_level": "medium", "mode": "default",
+                               "thought_levels": ["low", "medium", "high", "xhigh", "max", "ultra"]},
+          "сессия Codex: ответ, модель по умолчанию, уровень medium")
+    login = cx_reports("account/login/start")[-1]
+    check(login["type"] == "chatgptAuthTokens" and login["token"] == prof_tok[-6:] and login["account"] == "acc-prof"
+          and "refreshToken" not in " ".join(login["keys"]) and not cx_reports() == [] and
+          not any(r.get("error") for r in cx_reports()), "вход только access-токеном профиля; без поля jsonrpc")
+    ts = cx_reports("thread/start")[-1]
+    check(ts["approvalPolicy"] == "untrusted" and ts["sandbox"] == "workspace-write" and ts["cwd"] == WORK
+          and ts["developerInstructions"] == "be brief" and cx_reports("turn/start")[-1]["effort"] == "medium",
+          "thread/start: папка, режим, инструкции; ход — уровень medium")
+    home = os.path.join(S.session_dir(sid), "home")
+    conf = open(os.path.join(home, "config.toml"), encoding="utf-8").read()
+    check('[mcp_servers."cx1"]' in conf and "ai-limits" not in conf and os.path.isfile(os.path.join(home, "skills", "cs1", "SKILL.md"))
+          and not os.path.exists(os.path.join(home, "auth.json")), "CODEX_HOME: выбранные MCP и навык, файла входа нет")
+    import tomllib
+    check(tomllib.loads(conf)["mcp_servers"]["cx1"] == {"command": "cx.exe", "args": ["-a"], "env": {"K": MCP_SECRET},
+                                                        "startup_timeout_sec": 20}, "config.toml читается как TOML")
+    dump = "".join(open(os.path.join(r, f), encoding="utf-8", errors="ignore").read()
+                   for r, _, fs in os.walk(S.session_dir(sid)) for f in fs)
+    check(CX_RT["p"] not in dump and prof_tok not in dump, "в папке сессии нет ни refresh-, ни access-токена")
+    sess = H.HUB.get(sid)
+    check([e["kind"] for e in sess.events] == ["user", "thought", "agent"], "лента: сообщение, размышление, ответ")
+
+    _, st = tool("send_message", session=sid, text="PERM git status")
+    ev = next(e for e in reversed(sess.events) if e["kind"] == "tool")
+    check(st["last_response"] == "allowed" and ev["text"] == "git status" and ev["exit"] == 0
+          and ev["output"] == "line A\nline B of git status" and cx_reports("approval")[-1]["decision"] == "accept",
+          "правило command(git) — разрешено само (команда без pwsh); код и вывод")
+    _, st = tool("send_message", session=sid, text="PERM Remove-Item x")
+    check(st["state"] == "permission" and st["pending_permission"]["title"] == "Remove-Item x", "нет правила — ждёт решения")
+    _, st = tool("answer_permission", session=sid, allow=False)
+    check(st["last_response"] == "denied" and cx_reports("approval")[-1]["decision"] == "decline", "отказ дошёл до Codex")
+    _, st = tool("send_message", session=sid, text="EDIT D:\\x.txt")
+    check(st["state"] == "permission" and "x.txt" in st["pending_permission"]["title"], "правка файла — ждёт решения")
+    sess.answer(True, "владелец")
+    sess.wait(10)
+    check(cx_reports("approval")[-1] == dict(cx_reports("approval")[-1], kind="edit", decision="accept")
+          and sess.last_response == "allowed", "разрешение владельца на правку")
+    sess.send("SLOW", "Orch")
+    for _ in range(50):
+        if sess.turn and sess.turn.get("id"):
+            break
+        time.sleep(0.1)
+    tool("cancel_turn", session=sid)
+    check(sess.wait(10)["state"] == "idle" and any(e["kind"] == "note" and e["text"] == "ход прерван" for e in sess.events),
+          "прерывание хода (turn/interrupt)")
+    new_tok = jwt(exp=exp + 99, n="prof2", **plan)
+    calls = []
+
+    def fake_refresh(profile, data):
+        calls.append(profile["email"])
+        t = dict(data["tokens"], access_token=new_tok, refresh_token="rt_profile_secret_new")
+        A.write_secret(profile, dict(data, tokens=t))
+        return t
+    real_refresh, cloud._codex_refresh = cloud._codex_refresh, fake_refresh
+    try:
+        _, st = tool("send_message", session=sid, text="REFRESH")
+    finally:
+        cloud._codex_refresh = real_refresh
+    rf = cx_reports("refresh")[-1]
+    check(st["last_response"] == "refreshed" and rf["changed"] and rf["got"] == new_tok[-6:] and calls == ["p@example.com"]
+          and any(e["kind"] == "note" and "токен" in e["text"] for e in sess.events),
+          "401 → Codex просит токен: AI Limits обновляет вход профиля и отдаёт новый access-токен")
+    _, st = tool("send_message", session=sid, text="FAIL")
+    check(st["state"] == "error" and "500" in sess.events[-1]["text"], "ход не удался — ошибка в ленте")
+
+    _, st2 = tool("start_session", account="m", cwd=WORK, prompt="hello")
+    check(st2["last_response"] == "echo: hello" and cx_reports("account/login/start")[-1]["token"] == main_tok[-6:]
+          and open(storage.CODEX_AUTH, "rb").read() == main_before, "аккаунт Codex: его вход только читается")
+    _, st3 = tool("start_session", account="p", cwd=WORK, prompt="two")
+    check(st3["number"] == 2 and H.HUB.number(H.HUB.get(st2["session"])) == 1, "номера сессий — по аккаунту ChatGPT")
+
+    _, lm = tool("list_models", account="m")
+    check(lm["agent"] == "codex" and lm["source"] == "last session" and [m["model"] for m in lm["models"]] == [
+        "gpt-6.1-terra", "gpt-6-luna"] and lm["default"] == {"model": "gpt-6.1-terra", "effort": "medium"},
+          "list_models Codex: из сессии, скрытые модели не показаны")
+    root, n_login = S.sessions_root(), len(cx_reports("account/login/start"))
+    dirs = set(os.listdir(root))
+    _, lm = tool("list_models", account="p", refresh=True)
+    check(lm["source"] == "asked Codex now" and len(cx_reports("account/login/start")) == n_login + 1
+          and set(os.listdir(root)) == dirs and not [d for d in os.listdir(S.DATA) if d.startswith("probe-")],
+          "list_models refresh: спросил Codex без сессии и папки")
+    r, err = tool("start_session", account="p", cwd=WORK, model="gpt-6-luna", effort="ultra")
+    check(r["isError"] and "low, medium, high, xhigh, max" in err, "у модели нет уровня — ошибка до открытия")
+    r, err = tool("start_session", account="b", cwd=WORK, effort="ultra")
+    check(r["isError"] and "Codex" in err, "ultra у agy — ошибка")
+    r, err = tool("start_session", account="p", cwd=WORK, plugins=["p1"])
+    check(r["isError"] and "плагины" in err, "плагины в сессию Codex не передаются")
+
+    M.LIMITS = lambda: {"updated": "x", "accounts": {
+        "codex:p@example.com": M.limits_entry({"plan": "plus", "limits": [{"name": "Неделя", "used": 10.0, "resets_at": "r"}]}),
+        "codex:m@example.com": M.limits_entry({"plan": "plus", "limits": [{"name": "Неделя", "used": 50.0, "resets_at": "r"}]}),
+        "a@example.com": M.limits_entry({"plan": "PRO", "models": [{"name": "Неделя", "used": 0.0, "resets_at": "r"}]})}}
+    _, lim = tool("get_limits", agent="codex")
+    check([a["name"] for a in lim["accounts"]] == ["p", "m"] and lim["most_left"] == "p"
+          and lim["accounts"][0]["week"]["left_percent"] == 90.0 and lim["accounts"][0]["open_sessions"] == 2,
+          "get_limits agent=codex: лимиты Codex-аккаунтов, больше всего — p")
+    _, lim = tool("get_limits", model="gpt-6-luna")
+    check(lim["most_left"] == "p" and [a.get("has_model") for a in lim["accounts"]][2:] == [True, True],
+          "get_limits model: модели Codex по списку аккаунта")
+    M.LIMITS = None
+
+    for s in (st2["session"], st3["session"]):
+        tool("close_session", session=s)
+    H.HUB.shutdown()  # выход из AI Limits — сессия приостановлена
+    check(H.HUB.get(sid).state == "suspended", "выход из окна — сессия Codex приостановлена")
+    H.HUB = H.Hub()  # новое окно
+    again = H.HUB.get(sid)
+    check(isinstance(again, C.CodexSession) and again.state == "suspended", "после перезапуска — та же сессия Codex")
+    _, st = tool("send_message", session=sid, text="after restart")
+    check(st["last_response"] == "echo: after restart" and cx_reports("thread/resume")[-1]["threadId"] == again.info["thread"],
+          "продолжение: thread/resume той же беседы")
+    tool("close_session", session=sid)
+    gp = os.path.join(storage.APPDIR, "gui.json")
+    gui = json.load(open(gp, encoding="utf-8"))
+    json.dump(dict(gui, mcp_off=["codex:m@example.com"]), open(gp, "w", encoding="utf-8"))
+    try:
+        _, acc = tool("list_accounts")
+        r, err = tool("start_session", account="m", cwd=WORK)
+        check("m" not in [a["name"] for a in acc["accounts"]] and r["isError"] and "исключил" in err,
+              "исключённый из MCP аккаунт ChatGPT — не виден и недоступен")
+    finally:
+        json.dump(gui, open(gp, "w", encoding="utf-8"))
+    os.remove(A.profiles_file())
+    os.remove(storage.CODEX_AUTH)
+
+
 if __name__ == "__main__":
     setup()
     try:
         for t in (test_accounts_and_models, test_catalog, test_run_set, test_profiles_resume_clean, test_token_errors,
-                  test_hub, test_mcp_tools, test_mcp_http, test_window_and_sweep):
+                  test_hub, test_mcp_tools, test_codex, test_mcp_http, test_window_and_sweep):
             print(t.__name__)
             t()
         print("все проверки агентов прошли")

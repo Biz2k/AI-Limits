@@ -88,6 +88,10 @@ window.
   **Claude Code**, **Codex** or **Antigravity** and the model connects the server itself.
 - A model (the orchestrator) can then run Gemini sub-agents through the Antigravity CLI (`agy`) under any saved
   Google account — without the browser sign-in and several at once, each in its own session.
+- Codex sub-agents too (`codex app-server`), under saved ChatGPT accounts and the account Codex itself is signed in
+  to: each session gets only a short-lived access token from AI Limits — the sign-in is not copied, sessions don't
+  disturb each other or your Codex. The orchestrator sees models and limits of every account (`list_models`,
+  `get_limits`) and picks one.
 - For every session the orchestrator chooses the skills, MCP servers, plugins, permission rules, model, reasoning
   effort, mode, working folder (trusted automatically) and instructions; nothing else from your settings is passed
   on. It sees your skills and MCP servers by name (`catalog`), can save reusable sets and continue a session later.
