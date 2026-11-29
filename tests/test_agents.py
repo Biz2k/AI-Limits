@@ -370,9 +370,35 @@ def test_mcp_tools():
     check(r["protocolVersion"] == "2025-03-26" and r["serverInfo"]["name"] == "ai-limits", "initialize")
     check(M.handle({"jsonrpc": "2.0", "method": "notifications/initialized"}) is None, "уведомление — без ответа")
     names = [t["name"] for t in call("tools/list")["result"]["tools"]]
-    check(names == ["catalog", "list_accounts", "list_models", "list_profiles", "save_profile", "start_session",
-                    "send_message", "get_session", "answer_permission", "cancel_turn", "close_session",
-                    "list_sessions", "run_task"], "tools/list: 13 инструментов")
+    check(names == ["catalog", "list_accounts", "get_limits", "list_models", "list_profiles", "save_profile",
+                    "start_session", "send_message", "get_session", "answer_permission", "cancel_turn",
+                    "close_session", "list_sessions", "run_task"], "tools/list: 14 инструментов")
+    M.LIMITS = None
+    r, err = tool("get_limits")
+    check(r["isError"] and "окно" in err, "get_limits без окна — ошибка")
+    week = lambda used, seen=None: dict({"name": "Неделя", "used": used, "resets_at": "2026-12-01T10:00:00Z"},
+                                        **({"seen": seen} if seen else {}))
+    M.LIMITS = lambda: {"updated": "2026-11-29 12:00", "accounts": {
+        "a@example.com": M.limits_entry({"plan": "PRO", "models": [week(70.0), {"name": "5 часов", "used": 10.0,
+                                                                                 "resets_at": "x"}]}),
+        "b@example.com": M.limits_entry({"plan": "PRO", "models": [week(20.0, "29.11 09:00")]})}}
+    _, lim = tool("get_limits")
+    check(lim["updated"] == "2026-11-29 12:00" and lim["most_left"] == "b"
+          and lim["accounts"][0] == {"name": "Alpha", "state": "ok", "plan": "PRO",
+                                     "week": {"used_percent": 70.0, "left_percent": 30.0,
+                                              "resets_at": "2026-12-01T10:00:00Z"},
+                                     "five_hours": {"used_percent": 10.0, "left_percent": 90.0, "resets_at": "x"},
+                                     "open_sessions": 0}
+          and lim["accounts"][1]["week"]["cached_at"] == "29.11 09:00", "get_limits: лимиты из окна, больше всего — b")
+    check("@" not in json.dumps(lim), "get_limits: без email")
+    _, lim = tool("get_limits", account="Alpha")
+    check([a["name"] for a in lim["accounts"]] == ["Alpha"], "get_limits одного аккаунта")
+    _, acc = tool("list_accounts")
+    check(acc["accounts"][0]["limits"] == "week 30% left · five_hours 90% left", "list_accounts: остаток коротко")
+    check(M.limits_entry(None) == {"state": "loading"}
+          and M.limits_entry({"plan": "PRO", "verify": True, "models": []})["state"] == "logout"
+          and M.limits_entry(RuntimeError("bad x@example.com token")) == {"state": "error", "error": "bad … token"}
+          and M.limits_entry(S.cloud.Offline("net"))["state"] == "offline", "состояния: загрузка, LOGOUT, ошибка без email, офлайн")
     _, cat = tool("catalog")
     check("max" not in cat["efforts"] and "list_models" in cat["models"], "catalog: уровни без max, модели — list_models")
     root = S.sessions_root()
@@ -433,6 +459,9 @@ def test_mcp_tools():
         check(r["isError"] and "исключил из MCP" in err, "run_task — тоже")
         r, err = tool("list_models", account="b")
         check(r["isError"] and "исключил из MCP" in err, "list_models — тоже")
+        _, lim = tool("get_limits")
+        check([a["name"] for a in lim["accounts"]] == ["Alpha"] and lim["most_left"] == "Alpha",
+              "get_limits: исключённого аккаунта нет")
     finally:
         json.dump(gui, open(gp, "w", encoding="utf-8"))
 

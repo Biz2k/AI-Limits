@@ -13,6 +13,7 @@ import hmac
 import http.server
 import json
 import os
+import re
 import secrets
 import socket
 import sys
@@ -23,6 +24,7 @@ import urllib.parse
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import agent_hub as H  # noqa: E402
 import agent_sessions as S  # noqa: E402
+import cloud  # noqa: E402
 import version  # noqa: E402
 from i18n import T  # noqa: E402
 
@@ -36,7 +38,8 @@ INSTRUCTIONS = (
     "once. Sessions live in the AI Limits window: the owner sees each one live in 'Agent sessions', can type into it "
     "and approve tool permissions; a session survives a restart of your app. Each session gets only what you pass: "
     "skills, MCP servers, plugins, permission rules (allow), model, effort, mode, working folder and instructions. "
-    "Call `catalog` first, `list_accounts` for account names. `start_session` (optionally with a first prompt) → "
+    "Call `catalog` first, `list_accounts` for account names; choose an account with limits left — `get_limits` "
+    "(unless the owner named one). `start_session` (optionally with a first prompt) → "
     "`send_message` → `close_session` when done; `run_task` does one prompt and closes. Calls wait up to timeout_s; "
     "if the state is still 'working', call `get_session` with wait_s. State 'permission' means the agent waits for an "
     "approval: decide with `answer_permission` or let the owner decide in the window (whoever answers first). After "
@@ -78,6 +81,13 @@ TOOLS = [
      "inputSchema": _obj({}), "annotations": {"readOnlyHint": True}},
     {"name": "list_accounts", "description": "Saved Google accounts by name, default model and effort, open sessions.",
      "inputSchema": _obj({}), "annotations": {"readOnlyHint": True}},
+    {"name": "get_limits", "description": "Remaining Gemini limits of the owner's Google accounts as the AI Limits "
+     "window shows them: week and 5 hours (used / left %, reset time; cached_at = an earlier value), plan, state "
+     "(ok; logout = the owner must sign in again; offline; error; loading), open sessions, and `most_left` — the "
+     "account with the most weekly limit left. Use it to pick the account for a task. The window refreshes the data "
+     "itself (`updated`).",
+     "inputSchema": _obj({"account": {"type": "string", "description": "One account (name); all if omitted."}}),
+     "annotations": {"readOnlyHint": True}},
     {"name": "list_models", "description": "Models (the sub-agents' 'agents') and thinking levels of an account, as "
      "agy reports them: `model` ids and `levels` for start_session effort (no levels = fixed), modes. From the "
      "account's last session; refresh=true (or no session yet) asks agy now (~2 s, no prompt, no limits used).",
@@ -119,6 +129,9 @@ TOOLS = [
                                "title": {"type": "string"}},
                               **_SET, **_CWD, timeout_s=_WAIT["timeout_s"]), ["account", "prompt", "cwd"])},
 ]
+LIMITS = None  # функция окна AI Limits: {"updated", "accounts": {email: limits_entry(...)}} (App.mcp_limits)
+_EMAIL = re.compile(r"[\w.+-]+@[\w-]+(\.[\w-]+)+")
+WINDOWS = {"Неделя": "week", "5 часов": "five_hours"}
 _CTX = threading.local()  # кто вызывает: имя клиента MCP (по Mcp-Session-Id)
 CLIENTS = {}              # Mcp-Session-Id → имя клиента из initialize
 
@@ -177,13 +190,60 @@ def _defaults(email, cfg=None):
     return dict(S.DEFAULTS, **cfg.get("default", {}), **cfg.get("accounts", {}).get(email.lower(), {}))
 
 
+def limits_entry(res):
+    """Данные плитки Google-аккаунта окна → лимиты для оркестратора (без email)."""
+    if res is None:
+        return {"state": "loading"}
+    if isinstance(res, Exception):
+        return {"state": "offline" if cloud.is_offline(res) else "error", "error": _EMAIL.sub("…", str(res))[:200]}
+    if not isinstance(res, dict):
+        return {"state": "no data"}
+    out = {"state": "logout" if res.get("verify") else "offline" if res.get("offline") else "ok",
+           "plan": res.get("plan")}
+    for m in res.get("models") or []:
+        key = WINDOWS.get(m.get("name"))
+        if key and m.get("used") is not None:
+            w = {"used_percent": round(m["used"], 1), "left_percent": round(100 - m["used"], 1),
+                 "resets_at": m.get("resets_at")}
+            if m.get("seen"):
+                w["cached_at"] = m["seen"]
+            out[key] = w
+    return out
+
+
+def _limits():
+    """Лимиты из окна; сервер без окна (проверки) или ошибка — None."""
+    try:
+        return LIMITS() if LIMITS else None
+    except Exception:
+        return None
+
+
+def tool_get_limits(args):
+    data = _limits()
+    if data is None:
+        raise S.SessionError("лимиты знает только окно AI Limits — данных нет")
+    accs = [_mcp_account(args["account"])] if args.get("account") else [a for a in S.load_accounts() if a["mcp"]]
+    out = [dict({"name": a["name"]}, **(data.get("accounts", {}).get(a["email"].lower()) or {"state": "no data"}),
+                open_sessions=len(H.HUB.by_account(a["email"]))) for a in accs]
+    ok = [x for x in out if x["state"] == "ok" and "week" in x]
+    best = max(ok, key=lambda x: (x["week"]["left_percent"], (x.get("five_hours") or {}).get("left_percent", 100)),
+               default=None)
+    return {"updated": data.get("updated"), "accounts": out, "most_left": best["name"] if best else None}
+
+
 def tool_list_accounts(args):
-    cfg = S.load_config()
+    cfg, lim = S.load_config(), (_limits() or {}).get("accounts", {})
     out = []
     for acc in [a for a in S.load_accounts() if a["mcp"]]:  # исключённые владельцем не показываются
         m = _defaults(acc["email"], cfg)
-        out.append({"name": acc["name"], "model": m.get("model"), "effort": m.get("effort"),
-                    "signed_in": bool(acc["refresh_token"]), "open_sessions": len(H.HUB.by_account(acc["email"]))})
+        e = {"name": acc["name"], "model": m.get("model"), "effort": m.get("effort"),
+             "signed_in": bool(acc["refresh_token"]), "open_sessions": len(H.HUB.by_account(acc["email"]))}
+        li = lim.get(acc["email"].lower())
+        if li:  # коротко; подробно — get_limits
+            e["limits"] = li["state"] if li["state"] != "ok" else " · ".join(
+                f"{k} {li[k]['left_percent']:g}% left" for k in ("week", "five_hours") if k in li) or "ok"
+        out.append(e)
     return {"accounts": out}
 
 
@@ -267,7 +327,8 @@ def tool_run_task(args):
     return snap
 
 
-HANDLERS = {"catalog": tool_catalog, "list_accounts": tool_list_accounts, "list_models": tool_list_models,
+HANDLERS = {"catalog": tool_catalog, "list_accounts": tool_list_accounts, "get_limits": tool_get_limits,
+            "list_models": tool_list_models,
             "list_profiles": tool_list_profiles,
             "save_profile": tool_save_profile, "start_session": tool_start_session,
             "send_message": tool_send_message, "get_session": tool_get_session,

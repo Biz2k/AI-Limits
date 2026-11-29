@@ -649,6 +649,10 @@ def main():
                           headers={"Content-Type": "application/json"})
         with _ur.urlopen(req, timeout=10) as resp:
             assert _json.loads(resp.read())["result"]["serverInfo"]["name"] == "ai-limits"
+        import mcp_server as _M                                            # get_limits: лимиты плиток окна
+        lim = _M.LIMITS()
+        assert set(lim["accounts"]) == {"a@example.com", "b@example.com"} and lim["updated"], lim
+        assert all(v["state"] == "ok" and "week" in v and "five_hours" in v for v in lim["accounts"].values()), lim
         yield wait(0.3)
         copy_btn = app._menu["copy_prompt"]
         assert copy_btn.winfo_ismapped() and copy_btn.master is mcp_item("MCP-сервер")   # в строке чекбокса

@@ -179,9 +179,21 @@ class App(PopupsMixin, TrayMixin, HistoryMixin, LayoutMixin, AccountsMixin, Sess
             self.persist()
         return key
 
+    def mcp_limits(self):
+        """Лимиты Google-аккаунтов для MCP-сервера (get_limits, list_accounts) — из плиток окна; зовётся из потока
+        сервера (tile_info окно заменяет целиком, здесь только чтение)."""
+        import mcp_server
+        out = {}
+        for t in list((getattr(self, "tile_info", None) or {}).values()):
+            if t.get("kind") == "google" and t.get("email"):
+                out[t["email"].lower()] = mcp_server.limits_entry(t.get("res"))
+        upd = getattr(self, "_updated_at", None)
+        return {"updated": upd.strftime("%Y-%m-%d %H:%M") if upd else None, "accounts": out}
+
     def start_mcp(self, quiet=False):
         import mcp_server
         self.stop_mcp()
+        mcp_server.LIMITS = self.mcp_limits
         port = int(self.s.get("mcp_port") or mcp_server.DEFAULT_PORT)
         try:
             self.mcp_http = mcp_server.McpHttpServer(port, self.mcp_key()).start()
