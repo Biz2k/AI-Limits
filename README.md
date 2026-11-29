@@ -18,8 +18,8 @@ window.
 > French, Ukrainian, Chinese and Russian (⚙ → Language); the console version is in Russian.
 
 <p>
-  <img src="docs/screenshot-main.png" alt="Main window" width="340">
-  <img src="docs/screenshot-settings.png" alt="Settings menu" width="340">
+  <img src="docs/screenshot-main.png" alt="Main window" width="361">
+  <img src="docs/screenshot-settings.png" alt="Settings menu" width="192">
 </p>
 
 ---
@@ -120,17 +120,17 @@ window.
 - No third-party packages: Python standard library only (tkinter + ctypes).
 
 <p>
-  <img src="docs/screenshot-accounts.png" alt="Manage accounts" width="340">
+  <img src="docs/screenshot-accounts.png" alt="Manage accounts" width="192">
 </p>
 <p>
-  <img src="docs/screenshot-two-columns.png" alt="Two columns" width="520">
+  <img src="docs/screenshot-two-columns.png" alt="Two columns" width="691">
 </p>
 <p>
-  <img src="docs/screenshot-sessions.png" alt="Agent sessions" width="680">
+  <img src="docs/screenshot-sessions.png" alt="Agent sessions" width="589">
 </p>
 <p>
-  <img src="docs/screenshot-chart.png" alt="Usage chart" width="340">
-  <img src="docs/screenshot-alert.png" alt="Threshold warning" width="340">
+  <img src="docs/screenshot-chart.png" alt="Usage chart" width="275">
+  <img src="docs/screenshot-alert.png" alt="Threshold warning" width="200">
 </p>
 
 ---

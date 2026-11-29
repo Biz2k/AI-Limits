@@ -17,8 +17,8 @@
 > французском, украинском, китайском и русском (⚙ → «Язык»; по умолчанию английский); консольная версия — на русском.
 
 <p>
-  <img src="docs/screenshot-main.png" alt="Главное окно" width="340">
-  <img src="docs/screenshot-settings.png" alt="Меню настроек" width="340">
+  <img src="docs/screenshot-main.png" alt="Главное окно" width="361">
+  <img src="docs/screenshot-settings.png" alt="Меню настроек" width="192">
 </p>
 
 ---
@@ -121,17 +121,17 @@
 - Без сторонних пакетов: только стандартная библиотека Python (tkinter и ctypes).
 
 <p>
-  <img src="docs/screenshot-accounts.png" alt="Управление аккаунтами" width="340">
+  <img src="docs/screenshot-accounts.png" alt="Управление аккаунтами" width="192">
 </p>
 <p>
-  <img src="docs/screenshot-two-columns.png" alt="Две колонки" width="520">
+  <img src="docs/screenshot-two-columns.png" alt="Две колонки" width="691">
 </p>
 <p>
-  <img src="docs/screenshot-sessions.png" alt="Сессии агентов" width="680">
+  <img src="docs/screenshot-sessions.png" alt="Сессии агентов" width="589">
 </p>
 <p>
-  <img src="docs/screenshot-chart.png" alt="График расхода" width="340">
-  <img src="docs/screenshot-alert.png" alt="Предупреждение о пороге" width="340">
+  <img src="docs/screenshot-chart.png" alt="График расхода" width="275">
+  <img src="docs/screenshot-alert.png" alt="Предупреждение о пороге" width="200">
 </p>
 
 ---

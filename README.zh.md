@@ -16,8 +16,8 @@
 > （⚙ → 语言）；控制台版本为俄语。
 
 <p>
-  <img src="docs/screenshot-main.png" alt="主窗口" width="340">
-  <img src="docs/screenshot-settings.png" alt="设置菜单" width="340">
+  <img src="docs/screenshot-main.png" alt="主窗口" width="361">
+  <img src="docs/screenshot-settings.png" alt="设置菜单" width="192">
 </p>
 
 ---
@@ -104,17 +104,17 @@
 - 不依赖第三方包：只用 Python 标准库（tkinter + ctypes）。
 
 <p>
-  <img src="docs/screenshot-accounts.png" alt="管理账号" width="340">
+  <img src="docs/screenshot-accounts.png" alt="管理账号" width="192">
 </p>
 <p>
-  <img src="docs/screenshot-two-columns.png" alt="两列显示" width="520">
+  <img src="docs/screenshot-two-columns.png" alt="两列显示" width="691">
 </p>
 <p>
-  <img src="docs/screenshot-sessions.png" alt="智能体会话" width="680">
+  <img src="docs/screenshot-sessions.png" alt="智能体会话" width="589">
 </p>
 <p>
-  <img src="docs/screenshot-chart.png" alt="用量图表" width="340">
-  <img src="docs/screenshot-alert.png" alt="阈值提醒" width="340">
+  <img src="docs/screenshot-chart.png" alt="用量图表" width="275">
+  <img src="docs/screenshot-alert.png" alt="阈值提醒" width="200">
 </p>
 
 ---

@@ -18,8 +18,8 @@
 > версія — російською.
 
 <p>
-  <img src="docs/screenshot-main.png" alt="Головне вікно" width="340">
-  <img src="docs/screenshot-settings.png" alt="Меню налаштувань" width="340">
+  <img src="docs/screenshot-main.png" alt="Головне вікно" width="361">
+  <img src="docs/screenshot-settings.png" alt="Меню налаштувань" width="192">
 </p>
 
 ---
@@ -126,17 +126,17 @@
 - Без сторонніх пакетів: лише стандартна бібліотека Python (tkinter і ctypes).
 
 <p>
-  <img src="docs/screenshot-accounts.png" alt="Керування акаунтами" width="340">
+  <img src="docs/screenshot-accounts.png" alt="Керування акаунтами" width="192">
 </p>
 <p>
-  <img src="docs/screenshot-two-columns.png" alt="Дві колонки" width="520">
+  <img src="docs/screenshot-two-columns.png" alt="Дві колонки" width="691">
 </p>
 <p>
-  <img src="docs/screenshot-sessions.png" alt="Сесії агентів" width="680">
+  <img src="docs/screenshot-sessions.png" alt="Сесії агентів" width="589">
 </p>
 <p>
-  <img src="docs/screenshot-chart.png" alt="Графік витрат" width="340">
-  <img src="docs/screenshot-alert.png" alt="Попередження про поріг" width="340">
+  <img src="docs/screenshot-chart.png" alt="Графік витрат" width="275">
+  <img src="docs/screenshot-alert.png" alt="Попередження про поріг" width="200">
 </p>
 
 ---

@@ -17,8 +17,8 @@ angemeldet sind, und verwaltet und wechselt die Konten aller drei Programme in e
 > Französisch, Ukrainisch, Chinesisch und Russisch (⚙ → Sprache); die Konsolenversion ist russisch.
 
 <p>
-  <img src="docs/screenshot-main.png" alt="Hauptfenster" width="340">
-  <img src="docs/screenshot-settings.png" alt="Einstellungsmenü" width="340">
+  <img src="docs/screenshot-main.png" alt="Hauptfenster" width="361">
+  <img src="docs/screenshot-settings.png" alt="Einstellungsmenü" width="192">
 </p>
 
 ---
@@ -134,17 +134,17 @@ angemeldet sind, und verwaltet und wechselt die Konten aller drei Programme in e
 - Keine Fremdpakete: nur die Python-Standardbibliothek (tkinter + ctypes).
 
 <p>
-  <img src="docs/screenshot-accounts.png" alt="Konten verwalten" width="340">
+  <img src="docs/screenshot-accounts.png" alt="Konten verwalten" width="192">
 </p>
 <p>
-  <img src="docs/screenshot-two-columns.png" alt="Zwei Spalten" width="520">
+  <img src="docs/screenshot-two-columns.png" alt="Zwei Spalten" width="691">
 </p>
 <p>
-  <img src="docs/screenshot-sessions.png" alt="Agenten-Sitzungen" width="680">
+  <img src="docs/screenshot-sessions.png" alt="Agenten-Sitzungen" width="589">
 </p>
 <p>
-  <img src="docs/screenshot-chart.png" alt="Verbrauchsdiagramm" width="340">
-  <img src="docs/screenshot-alert.png" alt="Warnung bei Schwelle" width="340">
+  <img src="docs/screenshot-chart.png" alt="Verbrauchsdiagramm" width="275">
+  <img src="docs/screenshot-alert.png" alt="Warnung bei Schwelle" width="200">
 </p>
 
 ---

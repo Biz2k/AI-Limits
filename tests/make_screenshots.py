@@ -11,7 +11,6 @@ sys.path.insert(0, SRC)
 G = SourceFileLoader("limits_gui", os.path.join(SRC, "limits_gui.pyw")).load_module()
 L = G.L
 import accounts, history, storage, ui_accounts, updater
-from PIL import ImageGrab
 
 storage.APPDIR = tempfile.mkdtemp(prefix="ailimits_shots_")
 import agent_sessions
@@ -62,26 +61,50 @@ root = tk.Tk()
 app = G.App(root)
 
 
+def print_window(hwnd):
+    """Картинка окна через PrintWindow (PW_RENDERFULLCONTENT): только само окно — чужие окна и меню поверх не
+    попадают (владелец 29.11.2026: на снимок попало стороннее меню)."""
+    import ctypes
+    from ctypes import wintypes
+    from PIL import Image
+    u, g = ctypes.windll.user32, ctypes.windll.gdi32
+    r = wintypes.RECT()
+    u.GetWindowRect(hwnd, ctypes.byref(r))
+    w, h = r.right - r.left, r.bottom - r.top
+    hdc = u.GetWindowDC(hwnd)
+    mdc = g.CreateCompatibleDC(hdc)
+    bmp = g.CreateCompatibleBitmap(hdc, w, h)
+    g.SelectObject(mdc, bmp)
+    u.PrintWindow(hwnd, mdc, 2)
+
+    class BMI(ctypes.Structure):
+        _fields_ = [("biSize", wintypes.DWORD), ("biWidth", wintypes.LONG), ("biHeight", wintypes.LONG),
+                    ("biPlanes", wintypes.WORD), ("biBitCount", wintypes.WORD), ("biCompression", wintypes.DWORD),
+                    ("biSizeImage", wintypes.DWORD), ("biXPelsPerMeter", wintypes.LONG),
+                    ("biYPelsPerMeter", wintypes.LONG), ("biClrUsed", wintypes.DWORD), ("biClrImportant", wintypes.DWORD)]
+    bmi = BMI(ctypes.sizeof(BMI), w, -h, 1, 32, 0, 0, 0, 0, 0, 0)
+    buf = ctypes.create_string_buffer(w * h * 4)
+    g.GetDIBits(mdc, bmp, 0, h, buf, ctypes.byref(bmi), 0)
+    g.DeleteObject(bmp)
+    g.DeleteDC(mdc)
+    u.ReleaseDC(hwnd, hdc)
+    img = Image.frombuffer("RGBA", (w, h), buf, "raw", "BGRA", 0, 1).convert("RGB")
+    # рамка DWM окна с заголовком шире видимой: обрезать до видимой части (DWMWA_EXTENDED_FRAME_BOUNDS)
+    v = wintypes.RECT()
+    if ctypes.windll.dwmapi.DwmGetWindowAttribute(hwnd, 9, ctypes.byref(v), ctypes.sizeof(v)) == 0:
+        img = img.crop((v.left - r.left, v.top - r.top, v.right - r.left, v.bottom - r.top))
+    return img
+
+
 def grab(win, name):
+    import ctypes
     win.update()
-    win.attributes("-topmost", True)
-    win.lift()
-    time.sleep(0.6)
     win.attributes("-alpha", 1.0)  # проявление закончено — без просвечивания фона
     win.update()
-    time.sleep(0.6)
+    time.sleep(0.8)
     win.update()
-    x, y = win.winfo_rootx(), win.winfo_rooty()
-    if win is root:  # окно с рамкой Windows — снимаем вместе с заголовком
-        import ctypes
-        from ctypes import wintypes
-        r = wintypes.RECT()
-        hwnd = ctypes.windll.user32.GetParent(root.winfo_id())
-        ctypes.windll.dwmapi.DwmGetWindowAttribute(hwnd, 9, ctypes.byref(r), ctypes.sizeof(r))
-        box = (r.left, r.top, r.right, r.bottom)
-    else:
-        box = (x, y, x + win.winfo_width(), y + win.winfo_height())
-    img = ImageGrab.grab(bbox=box, all_screens=True)
+    hwnd = ctypes.windll.user32.GetParent(win.winfo_id()) or win.winfo_id()
+    img = print_window(hwnd)
     img.save(os.path.join(OUT, name))
     print("saved", name, img.size, flush=True)
 

@@ -17,8 +17,8 @@ sont déjà connectées et permet de gérer et de changer les comptes des trois 
 > ukrainien, chinois et russe (⚙ → Langue) ; la version console est en russe.
 
 <p>
-  <img src="docs/screenshot-main.png" alt="Fenêtre principale" width="340">
-  <img src="docs/screenshot-settings.png" alt="Menu des paramètres" width="340">
+  <img src="docs/screenshot-main.png" alt="Fenêtre principale" width="361">
+  <img src="docs/screenshot-settings.png" alt="Menu des paramètres" width="192">
 </p>
 
 ---
@@ -136,17 +136,17 @@ sont déjà connectées et permet de gérer et de changer les comptes des trois 
 - Aucun paquet tiers : uniquement la bibliothèque standard de Python (tkinter + ctypes).
 
 <p>
-  <img src="docs/screenshot-accounts.png" alt="Gérer les comptes" width="340">
+  <img src="docs/screenshot-accounts.png" alt="Gérer les comptes" width="192">
 </p>
 <p>
-  <img src="docs/screenshot-two-columns.png" alt="Deux colonnes" width="520">
+  <img src="docs/screenshot-two-columns.png" alt="Deux colonnes" width="691">
 </p>
 <p>
-  <img src="docs/screenshot-sessions.png" alt="Sessions d’agents" width="680">
+  <img src="docs/screenshot-sessions.png" alt="Sessions d’agents" width="589">
 </p>
 <p>
-  <img src="docs/screenshot-chart.png" alt="Graphique de consommation" width="340">
-  <img src="docs/screenshot-alert.png" alt="Alerte de seuil" width="340">
+  <img src="docs/screenshot-chart.png" alt="Graphique de consommation" width="275">
+  <img src="docs/screenshot-alert.png" alt="Alerte de seuil" width="200">
 </p>
 
 ---
