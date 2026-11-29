@@ -91,12 +91,15 @@ window.
 - For every session the orchestrator chooses the skills, MCP servers, plugins, permission rules, model, reasoning
   effort, mode, working folder (trusted automatically) and instructions; nothing else from your settings is passed
   on. It sees your skills and MCP servers by name (`catalog`), can save reusable sets and continue a session later.
-- **Agent sessions window** (the **Sessions** button next to ⚙, or the tray menu): every sub-agent session the
-  orchestrator opened — its live feed (messages, thinking, tool calls), who started it and its state. You can type
-  into a session, **Allow / Reject** a tool call the agent asks for (the orchestrator can answer too — whoever is
-  first), stop the current turn or close the session. Account cards show numbered badges (1, 2, 3…) for their open
-  sessions; a click opens that session. Sessions keep running when the orchestrator app restarts and are resumed
-  after AI Limits restarts.
+- **Agent sessions window** (the **Sessions** button in the header, or the tray menu): every open sub-agent session
+  — its live feed (messages, thinking, commands with ✓ / ✕ and the exit code), who started it and its state. You can
+  type into a session, quote the agent's text, **Allow / Reject** a tool call the agent asks for (the orchestrator can
+  answer too — whoever is first), stop the current turn or close the session. Right-click a session for more:
+  resume, rename, open its working folder, copy its ID. **Close** next to "Sessions N" (or **Close sessions** in the
+  tray menu) closes them all, asking first if an agent is working. Closed sessions leave the list.
+- Session numbers sit on the colored strip of each account card (1, 2, 3…, colored by state); when they don't fit a
+  folded card, a single square shows how many there are (yellow if one waits for permission). A click opens the
+  session. Sessions keep running when the orchestrator app restarts and are resumed after AI Limits restarts.
 - Tokens, keys, e-mails and MCP addresses are never shown to the model.
 
 **Other**
