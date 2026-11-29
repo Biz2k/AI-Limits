@@ -131,7 +131,8 @@ class CardView:
         self._msg_pady = None
         self.outer = tk.Frame(app.body, bg=BG)
         self.frame = f = tk.Frame(self.outer, bg=CARD, highlightbackground=LINE, highlightthickness=1)
-        f.pack(fill="both", expand=True)  # в две колонки карточки одной строки — одной высоты
+        # в две колонки карточки одной строки — одной высоты; отступ 2 слева — место, куда торчат номера сессий
+        f.pack(fill="both", expand=True, padx=(2, 0))
         # цветная полоска слева — ручка перетаскивания: при наведении светлеет, курсор «переместить»
         self.accent, self.quiet = accent, False
         self.strip = tk.Frame(f, bg=accent, width=12, cursor="fleur")
@@ -139,6 +140,9 @@ class CardView:
         self.strip.bind("<Enter>", lambda e: self.strip_hover(True))
         self.strip.bind("<Leave>", lambda e: self.strip_hover(False))
         app.bind_drag(self, self.strip)
+        # номера сессий агентов — квадратики столбиком сверху полоски (1.7.1, владелец); не помещаются — число
+        self.sess_marks, self._sess_items, self._sess_fits = [], None, None
+        self.strip.bind("<Configure>", lambda e: self._place_sessions(), add="+")
         inner = tk.Frame(f, bg=CARD)
         inner.pack(side="left", fill="both", expand=True, padx=16, pady=14)
         h = tk.Frame(inner, bg=CARD)
@@ -159,11 +163,6 @@ class CardView:
         self.badge = tk.Label(h, bg=CARD_HI, fg=accent, font=(FONT, 8, "bold"), padx=7, pady=1)
         self.badge.grid(row=0, column=2, padx=8)
         self.badge_tip = Tooltip(self.badge, "")
-        # значки сессий агентов (1.7.0): номера открытых сессий аккаунта, щелчок — окно с этой сессией
-        self.sess_box = tk.Frame(h, bg=CARD)
-        self.sess_box.grid(row=0, column=3, sticky="w")
-        self.sess_box.grid_remove()  # пустая рамка места не занимает (иначе длинное имя подрезалось бы лишнего)
-        self.sess_marks = []
         self.summary = tk.Label(h, bg=CARD, font=(FONT, 10, "bold"))
         self.summary.grid(row=0, column=4, padx=(0, 8))
         self.ide = tk.Label(h, bg=CARD)
@@ -182,27 +181,56 @@ class CardView:
         for w in (self.arrow, self.badge, self.summary, self.ide):
             _vis(w, False)
 
+    MARK_W, MARK_H, MARK_GAP, MARK_TOP = 16, 14, 3, 6  # квадратик шире полоски (12) — немного торчит по бокам
+
     def set_sessions(self, items):
-        """items — [(номер, номер сессии, состояние)]; значки пересоздаются, только если что-то изменилось."""
-        if items == getattr(self, "_sess_items", None):
+        """items — [(номер, id сессии, состояние)] открытых сессий аккаунта."""
+        if items == self._sess_items:
             return
         self._sess_items = items
+        self._sess_fits = None  # перерисовать
+        self._place_sessions()
+
+    def _place_sessions(self):
+        """Квадратики на полоске: номера сессий (цвет — состояние), щелчок — окно на этой сессии. Если все не
+        помещаются по высоте плитки (свёрнутая) — один квадратик с числом сессий: обведённый, чтобы не спутать
+        с номером; жёлтый, если какая-то сессия ждёт разрешения; щелчок — окно на первой сессии аккаунта."""
+        items = self._sess_items or []
+        # в пикселях без масштаба — как ширина полоски (12): иначе при 125% квадратик торчал бы на 4 px с каждой стороны
+        mw, mh, gap, top = self.MARK_W, self.MARK_H, self.MARK_GAP, self.MARK_TOP
+        height = self.strip.winfo_height()
+        fits = max(1, (height - top + gap) // (mh + gap)) if height > 1 else 99
+        fits = min(fits, len(items)) if len(items) <= fits else 0  # 0 — показать число
+        if fits == self._sess_fits and len(self.sess_marks) == (fits or (1 if items else 0)):
+            return
+        self._sess_fits = fits
         for w in self.sess_marks:
             w.destroy()
         self.sess_marks = []
+        if not items:
+            return
         from i18n import T
         import ui_sessions
-        for num, sid, state in items:
-            text, color = ui_sessions.state_text(state)
-            busy = state in ("working", "permission")
-            mk = tk.Label(self.sess_box, text=str(num), bg=color if busy else CARD_HI, fg=BG if busy else color,
-                          font=(FONT, 8, "bold"), padx=5, pady=0, cursor="hand2")
-            mk.pack(side="left", padx=(0, 3))
-            mk.bind("<Button-1>", lambda e, i=sid: self.app.open_sessions(i))
-            Tooltip(mk, T("Сессия агента {n}: {state}", n=num, state=text))
+        marks = []
+        if fits:
+            for num, sid, state in items:
+                text, color = ui_sessions.state_text(state)
+                busy = state in ("working", "permission")
+                marks.append((str(num), sid, color if busy else CARD_HI, BG if busy else color, None,
+                              T("Сессия агента {n}: {state}", n=num, state=text)))
+        else:
+            perm = any(st == "permission" for _, _, st in items)
+            marks.append((str(len(items)), items[0][1], YELLOW if perm else CARD_HI, BG if perm else FG,
+                          None if perm else FG, T("Сессий агентов: {n}", n=len(items))
+                          + ("\n" + T("одна из них ждёт разрешения") if perm else "")))
+        for i, (text, sid, bg, fg, ring, tip) in enumerate(marks):
+            mk = tk.Label(self.outer, text=text, bg=bg, fg=fg, font=(FONT, 7 if len(text) > 1 else 8, "bold"),
+                          padx=0, pady=0, cursor="hand2", highlightthickness=1 if ring else 0,
+                          highlightbackground=ring or bg)
+            mk.place(in_=self.strip, relx=0.5, y=top + i * (mh + gap), width=mw, height=mh, anchor="n")
+            mk.bind("<Button-1>", lambda e, s=sid: self.app.open_sessions(s))
+            Tooltip(mk, tip)
             self.sess_marks.append(mk)
-        (self.sess_box.grid if items else self.sess_box.grid_remove)()
-        self.fit_title()
 
     def fit_title(self):
         """Длинный email в заголовке укорачивается «…», чтобы значок, остаток и «→ в IDE» не обрезались."""
@@ -210,8 +238,6 @@ class CardView:
         if width <= 1:
             return
         pads = {self.arrow: 6, self.badge: 16, self.summary: 8, self.ide: 10}
-        if getattr(self, "sess_marks", None):  # значки сессий агентов (1.7.0)
-            pads[self.sess_box] = 4
         room = width - sum(w.winfo_reqwidth() + pad for w, pad in pads.items() if getattr(w, "_on", True)) - 8
         font = tkfont.Font(font=self.title.cget("font"))
         text = self.full_title
@@ -300,6 +326,7 @@ class CardView:
         for view, (_, used, resets_at, seen) in zip(self.rows, spec["rows"]):
             view.update(used, resets_at, seen, warn, spec.get("dim", False), quiet)
 
+        self.folded = bool(spec["folded"])  # свёрнутая плитка в две колонки не тянется под соседнюю
         content_on = bool(msg or names)
         if content_on != self._content_on:
             self._content_on = content_on

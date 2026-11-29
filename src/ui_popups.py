@@ -624,11 +624,13 @@ class PopupsMixin:
             _set(btn, text=f"● ↑ {info['latest']}", fg=GREEN)
             self.update_tip.text = T("Доступна версия {ver}", ver=info["latest"])
             if not btn.winfo_manager():
-                btn.pack(side="right", padx=(0, 6))
+                btn.pack(side="right", padx=(0, 6), before=self.status_row)  # кнопки — раньше строки статуса
+            self._fit_header()
         else:
             self.update_tip.text = T("Проверить обновления")
             if btn.winfo_manager():
                 btn.pack_forget()
+                self._fit_header()
 
     def close_update_popup(self, *_):
         w, self.update_win = getattr(self, "update_win", None), None

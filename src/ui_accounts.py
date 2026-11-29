@@ -354,7 +354,8 @@ class AccountsMixin:
             lbl.bind("<Button-1>", lambda e: self.cancel_add())
         if on:
             lbl.config(text=T("Отменить"))
-            lbl.pack(side="right", before=self.status)
+            slaves = self.status_row.pack_slaves()  # раньше сообщения в порядке упаковки: длинное её не вытеснит
+            lbl.pack(side="right", **({"before": slaves[0]} if slaves else {}))
         else:
             lbl.pack_forget()
 

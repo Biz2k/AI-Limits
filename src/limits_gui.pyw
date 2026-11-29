@@ -13,6 +13,7 @@ import sys
 import threading
 import time
 import tkinter as tk
+import tkinter.font as tkfont
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import limits as L  # noqa: E402
@@ -96,9 +97,12 @@ class App(PopupsMixin, TrayMixin, HistoryMixin, LayoutMixin, AccountsMixin, Sess
         self.dark_titlebar()
 
         # header
+        # шапка — одна строка (1.7.1, владелец): «AI Limits», «Обновлено ЧЧ:ММ» и «макс. …», справа кнопки. Места
+        # мало — прячутся по очереди «AI Limits», «Обновлено», «макс.» (_fit_header): кнопки видны всегда целиком
         hdr = tk.Frame(root, bg=BG)
         hdr.pack(fill="x", padx=20, pady=(18, 6))
-        tk.Label(hdr, text="AI Limits", bg=BG, fg=FG, font=(FONT_D, 18, "bold")).pack(side="left")
+        self.hdr = hdr
+        self.hdr_title = tk.Label(hdr, text="AI Limits", bg=BG, fg=FG, font=(FONT_D, 18, "bold"))  # упаковка — в _fit_header
         # справа налево: ⚙, Обновить, Сессии, [↑ версия] → на экране: [↑ версия], Сессии, Обновить, ⚙
         # (1.7.0, владелец: ⚙ и «Обновить» поменять местами — ⚙ теперь крайняя справа)
         self.menu_btn = FlatButton(hdr, "⚙", self.open_menu)
@@ -115,12 +119,14 @@ class App(PopupsMixin, TrayMixin, HistoryMixin, LayoutMixin, AccountsMixin, Sess
         self._update_info = None
         self._update_checking = False
         self._update_downloading = False
-        # строка под заголовком: слева «Обновлено ЧЧ:ММ» (и сообщения), справа «макс. email → 100%»
-        self.status_row = tk.Frame(root, bg=BG)
-        self.status_row.pack(fill="x", padx=20)
+        # «Обновлено ЧЧ:ММ» (и сообщения) и «макс. email 100%» — в той же строке, справа от «AI Limits»
+        self.status_row = tk.Frame(hdr, bg=BG)
+        self.status_row.pack(side="left", fill="x", expand=True, padx=(0, 8))
         self.status = tk.Label(self.status_row, text="", bg=BG, fg=FAINT, font=(FONT, 9), anchor="w")
         root.iconphoto(True, self.make_icon())
-        self.status.pack(side="left", fill="x", expand=True)
+        self.status_tip = Tooltip(self.status, lambda: self.status.cget("text") if self._status_cut else "")
+        self._status_cut = False
+        hdr.bind("<Configure>", lambda e: self._fit_header(), add="+")
 
         # scrollable body
         wrap = tk.Frame(root, bg=BG)
@@ -640,6 +646,7 @@ class App(PopupsMixin, TrayMixin, HistoryMixin, LayoutMixin, AccountsMixin, Sess
         if relayout:
             self.layout_cards()
         self.update_session_badges()  # значки сессий агентов на плитках (новые плитки — тоже)
+        self.sync_card_sticky()  # свёрнутая плитка в две колонки — одной строкой, не тянется под соседнюю
         self.root.after_idle(self.autofit)  # содержимое стало выше или ниже — подогнать окно
 
         self.set_status_updated()
@@ -667,15 +674,57 @@ class App(PopupsMixin, TrayMixin, HistoryMixin, LayoutMixin, AccountsMixin, Sess
         self._sync_footer()
 
     def _sync_footer(self):
-        """«макс. email → N%» виден, если есть что показать и в строке статуса нет сообщения."""
-        if self.footer is None:
+        """«макс. email N%» виден, если есть что показать, в строке нет сообщения и хватает места (_fit_header)."""
+        self._fit_header()
+
+    def _fit_header(self):
+        """Шапка в одну строку (1.7.1, владелец): кнопки справа видны всегда целиком; на остальное место —
+        «AI Limits», «Обновлено ЧЧ:ММ» и «макс. …». Не помещается — прячутся «AI Limits», затем «Обновлено»,
+        затем «макс.». Сообщение (say) важнее: прячется только «AI Limits», длинное сообщение обрезается краем
+        (целиком — в подсказке)."""
+        hdr = getattr(self, "hdr", None)
+        if hdr is None:
             return
-        on = bool(getattr(self, "_footer_on", False)) and not getattr(self, "_status_msg", False)
-        if on != bool(self.footer.winfo_manager()):
-            if on:
-                self.footer.pack(side="right", before=self.status)
-            else:
-                self.footer.pack_forget()
+        width = hdr.winfo_width()
+        if width <= 1:
+            return
+        def padx(w):
+            v = w.pack_info().get("padx", 0)
+            return sum(int(str(x)) for x in v) if isinstance(v, (tuple, list)) else int(str(v) or 0)
+        buttons = sum(w.winfo_reqwidth() + padx(w) for w in hdr.pack_slaves()
+                      if w not in (self.hdr_title, self.status_row))
+        gap = 16  # между «AI Limits» и строкой статуса
+        room = width - buttons - 8
+        title_w = tkfont.Font(font=self.hdr_title.cget("font")).measure("AI Limits") + 2 + gap
+        has_text = bool(self.status.cget("text"))
+        status_w = self.status.winfo_reqwidth() if has_text else 0
+        msg = getattr(self, "_status_msg", False)
+        want_footer = self.footer is not None and getattr(self, "_footer_on", False) and not msg
+        footer_w = self.footer.winfo_reqwidth() + 14 if want_footer else 0
+        if msg:
+            show_footer, show_status = False, has_text
+            show_title = title_w + status_w <= room
+        else:
+            show_footer = want_footer and footer_w <= room
+            show_status = has_text and status_w + (footer_w if show_footer else 0) <= room
+            show_title = title_w + (status_w if show_status else 0) + (footer_w if show_footer else 0) <= room
+        state = (show_title, show_status, show_footer)
+        if state != getattr(self, "_hdr_state", None):
+            self._hdr_state = state
+            for w in (self.status, self.footer):
+                if w is not None and w.winfo_manager():
+                    w.pack_forget()
+            # «AI Limits» прячется пустым текстом, а не pack_forget: высота шапки не меняется. В порядке
+            # упаковки — после кнопок: места не хватит — сжимается надпись, а не кнопка
+            self.hdr_title.config(text="AI Limits" if show_title else "")
+            if not self.hdr_title.winfo_manager():
+                self.hdr_title.pack(side="left", before=self.status_row)
+            self.status_row.pack_configure(padx=(gap if show_title else 0, 8))
+            if show_status:
+                self.status.pack(side="left")
+            if show_footer:
+                self.footer.pack(side="left", padx=(14 if show_status else 0, 0))
+        self._status_cut = show_status and status_w > room - (title_w if show_title else 0)
 
 
 def main():

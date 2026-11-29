@@ -32,7 +32,21 @@ class LayoutMixin:
         for i, k in enumerate(self.card_order):
             col = i % cols
             padx = (20, 20) if cols == 1 else ((20, 6) if col == 0 else (6, 20))
-            self.cards[k].outer.grid(row=i // cols, column=col, sticky="nsew", padx=padx, pady=6)
+            self.cards[k].outer.grid(row=i // cols, column=col, sticky=self._card_sticky(k), padx=padx, pady=6)
+
+    def _card_sticky(self, k):
+        """В две колонки развёрнутые плитки одной строки — одной высоты; свёрнутая не тянется под соседнюю, а
+        остаётся одной строкой вверху (1.7.1, владелец)."""
+        return "new" if getattr(self.cards[k], "folded", False) else "nsew"
+
+    def sync_card_sticky(self):
+        """После сворачивания/разворачивания: растяжение плиток по высоте — заново (сетку не пересобирать)."""
+        if getattr(self, "_dnd", None):
+            return
+        for k in self.card_order:
+            outer = self.cards[k].outer
+            if outer.winfo_manager() == "grid" and set(outer.grid_info().get("sticky", "")) != set(self._card_sticky(k)):
+                outer.grid_configure(sticky=self._card_sticky(k))
 
     def toggle_two_columns(self):
         """Галочка «Карточки в две колонки»: окно расширяется (или сужается) под новое число колонок."""

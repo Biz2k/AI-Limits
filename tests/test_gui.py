@@ -450,7 +450,8 @@ def main():
     app.status_sticky = 0
     app.set_status_updated()
     yield wait()
-    assert app.footer.winfo_ismapped() and app.status.cget("text").startswith("Обновлено")
+    # сообщение ушло — снова «Обновлено» и «макс.» (в узком окне «макс.» прячется, если не помещается — _fit_header)
+    assert not app._status_msg and app._footer_on and app.status.cget("text").startswith("Обновлено")
     app.s["order"], app.collapsed = ["antigravity", "claude", "a@example.com"], {"antigravity"}  # порядок из 1.5.0
     app._last_sig = None
     app.redraw()
@@ -699,6 +700,36 @@ def main():
     assert app.sessions_btn.winfo_rootx() < app.refresh_btn.winfo_rootx() < app.menu_btn.winfo_rootx()
     assert not app.cards["b@example.com"].sess_marks                     # у другого аккаунта значков нет
     yield wait(0.3)                                                    # значок показан на экране
+    # номера — квадратики на боковой полоске, немного шире её (1.7.1, владелец)
+    mk = card.sess_marks[0]
+    assert str(mk.place_info()["in"]) == str(card.strip) and mk.winfo_width() > card.strip.winfo_width()
+    assert mk.winfo_width() - card.strip.winfo_width() <= 4                  # торчит немного
+    assert mk.winfo_rooty() - card.strip.winfo_rooty() <= 10                 # сверху полоски
+    card.set_sessions([(1, "s1", "idle"), (2, "s2", "working")])
+    yield wait(0.2)
+    m1, m2 = card.sess_marks
+    assert 2 <= m2.winfo_rooty() - (m1.winfo_rooty() + m1.winfo_height()) <= 4, "зазор между квадратиками"
+    assert m2.cget("bg") != m1.cget("bg")                                    # цвет — по состоянию
+    app.toggle("a@example.com")                                              # свёрнутая: 4 сессии не помещаются — число
+    yield wait(0.4)
+    assert set(card.outer.grid_info()["sticky"]) == set("new"), card.outer.grid_info()["sticky"]  # не тянется под соседнюю
+    card.set_sessions([(1, "s1", "idle"), (2, "s2", "working"), (3, "s3", "permission"), (4, "s4", "idle")])
+    yield wait(0.3)
+    assert [m.cget("text") for m in card.sess_marks] == ["4"], ([m.cget("text") for m in card.sess_marks], card.strip.winfo_height())
+    assert card.sess_marks[0].cget("bg") == G.YELLOW                        # одна ждёт разрешения — жёлтый
+    card.set_sessions([(1, "s1", "idle"), (2, "s2", "idle"), (3, "s3", "idle"), (4, "s4", "idle")])
+    yield wait(0.3)
+    cnt = card.sess_marks[0]
+    assert cnt.cget("text") == "4" and int(cnt.cget("highlightthickness")) == 1   # обведён — не спутать с номером
+    app.toggle("a@example.com")
+    yield wait(0.4)
+    assert set(card.outer.grid_info()["sticky"]) == set("nsew")
+    card.set_sessions([(1, "s1", "idle"), (2, "s2", "idle"), (3, "s3", "idle"), (4, "s4", "idle")])
+    yield wait(0.3)
+    assert [m.cget("text") for m in card.sess_marks] == ["1", "2", "3", "4"], card.strip.winfo_height()  # развёрнутая
+    card._sess_items = None
+    app.update_session_badges()
+    yield wait(0.3)
     sess_errors = []
     root.report_callback_exception = lambda *a: sess_errors.append(a[1])
     card.sess_marks[0].event_generate("<Button-1>")                      # щелчок по значку — окно на этой сессии
@@ -889,6 +920,8 @@ def main():
     assert "claude" not in app.collapsed
     assert cl.arrow.winfo_reqheight() <= cl.title.winfo_reqheight()     # стрелка не выше названия: строка прежняя
     assert cl.arrow.winfo_reqwidth() > cl.arrow.winfo_reqheight() * 0.9 and cl.arrow.cget("text") == "▼"
+    app.autofit()                                                       # окно — по содержимому (шапка в одну строку)
+    yield wait(0.3)
     h0 = root.winfo_height()
     cl.arrow.event_generate("<Button-1>")
     yield wait(0.5)
@@ -918,8 +951,32 @@ def main():
 
     status = app.status.cget("text")
     assert status.startswith("Обновлено") and "авто" not in status, status
-    assert app.footer.master is app.status_row and app.footer.winfo_ismapped()
-    assert app.footer.winfo_rootx() > app.status.winfo_rootx()          # «макс.» — справа в строке статуса
+    # шапка в одну строку (1.7.1, владелец): «AI Limits», «Обновлено», «макс.», кнопки; места мало — прячутся
+    # по очереди «AI Limits», «Обновлено», «макс.», кнопки всегда целиком, высота шапки не меняется
+    w_keep, h_keep = root.winfo_width(), root.winfo_height()
+    root.geometry(f"{w_keep + 400}x{h_keep}")
+    yield wait(0.4)
+    hdr_h = app.hdr.winfo_height()
+    assert app._hdr_state == (True, True, True), app._hdr_state
+    assert app.status_row.master is app.hdr and app.footer.master is app.status_row and app.footer.winfo_ismapped()
+    assert (app.hdr_title.winfo_rootx() < app.status.winfo_rootx() < app.footer.winfo_rootx()
+            < app.sessions_btn.winfo_rootx() < app.refresh_btn.winfo_rootx() < app.menu_btn.winfo_rootx())
+    assert app.hdr_title.cget("text") == "AI Limits"
+    seen = []
+    for width in range(w_keep + 400, 300, -40):
+        root.geometry(f"{width}x{h_keep}")
+        yield wait(0.15)
+        seen.append(app._hdr_state)
+        for b in (app.sessions_btn, app.refresh_btn, app.menu_btn):
+            assert b.winfo_width() >= b.winfo_reqwidth(), (width, b.cget("text"))   # кнопка не сжата
+        assert app.menu_btn.winfo_rootx() + app.menu_btn.winfo_width() <= app.hdr.winfo_rootx() + app.hdr.winfo_width() + 1
+        assert abs(app.hdr.winfo_height() - hdr_h) <= 1, (width, app.hdr.winfo_height(), hdr_h)
+        assert (app.hdr_title.cget("text") == "AI Limits") == app._hdr_state[0]
+    order = [s for i, s in enumerate(seen) if i == 0 or s != seen[i - 1]]
+    assert order[0] == (True, True, True) and order[1] == (False, True, True), order   # первой уходит «AI Limits»
+    assert (False, False, True) in order or (False, False, False) in order, order
+    root.geometry(f"{w_keep}x{h_keep}")
+    yield wait(0.4)
     labels = app.footer.winfo_children()
     assert "→" not in [w.cget("text") for w in labels] and len(labels) == 3
     assert labels[0].cget("text") == "макс." and "bold" not in str(labels[1].cget("font"))
