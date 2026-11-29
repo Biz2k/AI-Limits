@@ -541,7 +541,7 @@ def main():
     yield wait()
     items = set(texts(app.tray_menu))
     assert {"Обновить", "Выход"} <= items and "Открыть" not in items, items       # окно открыто — «Открыть» нет
-    assert not any(i.startswith("Сессии") or i == "Закрыть все сессии" for i in items), items  # сессий нет
+    assert not any(i.startswith("Сессии") or i == "Закрыть сессии" for i in items), items  # сессий нет
     app.close_tray_menu()
     assert app.tray_menu is None
     root.iconify()
@@ -866,7 +866,7 @@ def main():
     app.show_tray_menu(400, 400)
     yield wait()
     items = texts(app.tray_menu)
-    assert "Сессии · 1" in items and "Закрыть все сессии" in items, items
+    assert "Сессии · 1" in items and "Закрыть сессии" in items, items
     app.close_tray_menu()
     closed = []
     sess.close = lambda who: closed.append(who)

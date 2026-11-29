@@ -278,7 +278,7 @@ class TrayMixin:
         n = self.open_sessions_count()  # как кнопка «Сессии» в шапке окна (владелец)
         if n:
             item(T("Сессии") + f" · {n}", self.open_sessions)
-            item(T("Закрыть все сессии"), lambda: self.close_all_sessions(near=(x, y)))
+            item(T("Закрыть сессии"), lambda: self.close_all_sessions(near=(x, y)))
         item(T("Обновить"), self.refresh)
         tk.Frame(box, bg=LINE, height=1).pack(fill="x", pady=5, padx=4)
         item(T("Выход"), self.quit_app)

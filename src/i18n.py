@@ -378,6 +378,7 @@ TEXTS = {
     "Сессий агентов: {n}": ("Agent sessions: {n}", "Сесій агентів: {n}"),
     "одна из них ждёт разрешения": ("one of them is waiting for permission", "одна з них чекає дозволу"),
     "Закрыть": ("Close", "Закрити"),
+    "Закрыть сессии": ("Close sessions", "Закрити сесії"),
     "Закрыть все сессии": ("Close all sessions", "Закрити всі сесії"),
     "Закрыть все сессии?": ("Close all sessions?", "Закрити всі сесії?"),
     "Сессий: {n}, из них работают сейчас: {active}. Их текущая работа будет прервана; закрытую сессию можно позже продолжить.": ("Sessions: {n}, working right now: {active}. Their current work will be stopped; a closed session can be continued later.", "Сесій: {n}, з них працюють зараз: {active}. Їхню поточну роботу буде перервано; закриту сесію можна пізніше продовжити."),
