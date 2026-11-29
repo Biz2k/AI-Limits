@@ -98,7 +98,8 @@ def parse_config(res):
         models.append(dict({"model": b, "name": names.get(b) or b, "levels": lv}, **({} if lv else {"note": note})))
     modes = [{"mode": x.get("value"), "description": x.get("description") or x.get("name") or ""}
              for x in (opts.get("mode") or {}).get("options") or [] if isinstance(x, dict)]
-    return current, allowed, {"models": models, "modes": modes}
+    agy = {"model": current.get("model"), "effort": current.get("thought_level")}  # что agy выбрал сам
+    return current, allowed, {"models": models, "modes": modes, "agy_default": agy}
 
 
 def models_path():
@@ -124,15 +125,47 @@ def model_levels(email, model):
     return m["levels"] if m else None
 
 
+def session_options(spec, email):
+    """(модель, уровень, заметка) для set_config_option. Заданные явно — как есть (их проверяет check_model).
+    Наборы моделей у аккаунтов одной подписки разные (владелец 29.11.2026: у части «Про» нет gemini-4-neon):
+    модель по умолчанию, которой у аккаунта нет, не ставится — остаётся модель, выбранная самим agy; уровень по
+    умолчанию, которого у модели нет (или уровень у неё фиксированный), — тоже."""
+    model, effort = model_options(spec, email)
+    data = load_models(email)
+    if not data:
+        return model, effort, None
+    known = [m["model"] for m in data.get("models") or []]
+    agy = data.get("agy_default") or {}
+    note = None
+    if model and not spec.get("model") and model not in known:
+        note = f"модели по умолчанию {model} у аккаунта нет — оставлена модель agy {agy.get('model') or ''}".rstrip()
+        model = None
+    if effort and not spec.get("effort") and not spec.get("model"):
+        levels = model_levels(email, model or agy.get("model"))
+        if levels is not None and effort not in levels:
+            effort = None
+    return model, effort, note
+
+
+def default_for(email):
+    """Модель и уровень, с которыми откроется сессия без model/effort."""
+    model, effort, _ = session_options({}, email)
+    agy = (load_models(email) or {}).get("agy_default") or {}
+    return {"model": model or agy.get("model"), "effort": effort or (None if model else agy.get("effort"))}
+
+
 def check_model(email, model, effort):
     """Проверка модели и уровня по запомненному списку аккаунта (до открытия сессии); списка нет — не проверяем."""
     data = load_models(email)
     if not data or not (model or effort):
         return
-    model, effort = model_options({"model": model, "effort": effort}, email)
     known = [x["model"] for x in data.get("models") or []]
-    if model and model not in known:
-        raise S.SessionError(f"у аккаунта нет модели {model}; есть: {', '.join(known)} (list_models)")
+    if model:
+        model, effort = model_options({"model": model, "effort": effort}, email)
+        if model not in known:
+            raise S.SessionError(f"у аккаунта нет модели {model}; есть: {', '.join(known)} (list_models)")
+    else:
+        model, effort = default_for(email)["model"], EFFORT_ACP.get(effort)
     levels = model_levels(email, model) or []
     if model and effort and levels and effort not in levels:
         raise S.SessionError(f"у модели {model} уровни: {', '.join(levels)} — {effort} нет (list_models)")
@@ -145,7 +178,7 @@ def probe_models(email):
     info, home, _ = S.open_session(_ns(account=email, cwd=S.DATA), "probe")
     sess = AcpSession(Hub(), info, home)
     try:
-        sess.start()
+        sess.start(configure=False)  # модель не выбираем: модели по умолчанию у аккаунта может не быть
     finally:
         try:
             sess.stop()
@@ -434,8 +467,8 @@ class AcpSession:
             self._set_state(st)
 
     # ---------------- действия
-    def start(self, resume=False):
-        """Запуск процесса: initialize → session/new или session/load → модель, уровень, режим."""
+    def start(self, resume=False, configure=True):
+        """Запуск процесса: initialize → session/new или session/load → модель, уровень, режим (configure)."""
         acc = S.find_account(self.info["email"])
         if self.home is None:  # продолжение: дом и вход заново (open_session с --session)
             info, self.home, _ = S.open_session(_ns(account=acc["email"], session=self.id), "acp")
@@ -463,9 +496,11 @@ class AcpSession:
                 res = self._request("session/new", {"cwd": self.spec["cwd"], "mcpServers": mcp}, 120)
                 self.info["acp_session"] = acp_sid = res["sessionId"]
                 self._on_config(res)
-            model, effort = model_options(self.spec, self.info["email"])
+            model, effort, note = session_options(self.spec, self.info["email"])
+            if note and configure and not resume:
+                self._event("note", note)
             for cid, val in (("model", model), ("thought_level", effort), ("mode", self.spec.get("mode"))):
-                if val:
+                if val and configure:
                     self._on_config(self._request("session/set_config_option",
                                                   {"sessionId": acp_sid, "configId": cid, "value": val}, 30))
         except Exception as e:

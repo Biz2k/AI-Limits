@@ -39,7 +39,8 @@ INSTRUCTIONS = (
     "and approve tool permissions; a session survives a restart of your app. Each session gets only what you pass: "
     "skills, MCP servers, plugins, permission rules (allow), model, effort, mode, working folder and instructions. "
     "Call `catalog` first, `list_accounts` for account names; choose an account with limits left — `get_limits` "
-    "(unless the owner named one). `start_session` (optionally with a first prompt) → "
+    "(unless the owner named one); model sets differ between accounts even on the same plan — when you need a "
+    "particular model, pass it to get_limits. `start_session` (optionally with a first prompt) → "
     "`send_message` → `close_session` when done; `run_task` does one prompt and closes. Calls wait up to timeout_s; "
     "if the state is still 'working', call `get_session` with wait_s. State 'permission' means the agent waits for an "
     "approval: decide with `answer_permission` or let the owner decide in the window (whoever answers first). After "
@@ -86,7 +87,9 @@ TOOLS = [
      "(ok; logout = the owner must sign in again; offline; error; loading), open sessions, and `most_left` — the "
      "account with the most weekly limit left. Use it to pick the account for a task. The window refreshes the data "
      "itself (`updated`).",
-     "inputSchema": _obj({"account": {"type": "string", "description": "One account (name); all if omitted."}}),
+     "inputSchema": _obj({"account": {"type": "string", "description": "One account (name); all if omitted."},
+                          "model": {"type": "string", "description": "Only accounts that have this model count for "
+                                    "most_left (has_model: true / false / null = not known yet, see list_models)."}}),
      "annotations": {"readOnlyHint": True}},
     {"name": "list_models", "description": "Models (the sub-agents' 'agents') and thinking levels of an account, as "
      "agy reports them: `model` ids and `levels` for start_session effort (no levels = fixed), modes. From the "
@@ -227,6 +230,12 @@ def tool_get_limits(args):
     out = [dict({"name": a["name"]}, **(data.get("accounts", {}).get(a["email"].lower()) or {"state": "no data"}),
                 open_sessions=len(H.HUB.by_account(a["email"]))) for a in accs]
     ok = [x for x in out if x["state"] == "ok" and "week" in x]
+    if args.get("model"):
+        for a, x in zip(accs, out):
+            known = (H.load_models(a["email"]) or {}).get("models")
+            x["has_model"] = None if known is None else \
+                H.model_options({"model": args["model"]}, a["email"])[0] in {m["model"] for m in known}
+        ok = [x for x in ok if x["has_model"]] or [x for x in ok if x["has_model"] is None]
     best = max(ok, key=lambda x: (x["week"]["left_percent"], (x.get("five_hours") or {}).get("left_percent", 100)),
                default=None)
     return {"updated": data.get("updated"), "accounts": out, "most_left": best["name"] if best else None}
@@ -236,7 +245,7 @@ def tool_list_accounts(args):
     cfg, lim = S.load_config(), (_limits() or {}).get("accounts", {})
     out = []
     for acc in [a for a in S.load_accounts() if a["mcp"]]:  # исключённые владельцем не показываются
-        m = _defaults(acc["email"], cfg)
+        m = H.default_for(acc["email"]) if H.load_models(acc["email"]) else _defaults(acc["email"], cfg)
         e = {"name": acc["name"], "model": m.get("model"), "effort": m.get("effort"),
              "signed_in": bool(acc["refresh_token"]), "open_sessions": len(H.HUB.by_account(acc["email"]))}
         li = lim.get(acc["email"].lower())
@@ -254,7 +263,7 @@ def tool_list_models(args):
         data, source = H.probe_models(acc["email"]), "asked agy now"
     if not data:
         raise S.SessionError("agy не прислал список моделей")
-    m = _defaults(acc["email"])
+    m = H.default_for(acc["email"])
     return {"account": acc["name"], "default": {"model": m.get("model"), "effort": m.get("effort")},
             "models": data.get("models") or [], "modes": data.get("modes") or [], "as_of": data.get("at"),
             "source": source}

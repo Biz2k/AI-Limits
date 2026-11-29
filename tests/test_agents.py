@@ -417,6 +417,29 @@ def test_mcp_tools():
     r, err = tool("run_task", account="b", cwd=WORK, prompt="x", model="gemini-9")
     check(r["isError"] and "gemini-4-neon" in err, "неизвестная модель — ошибка со списком моделей")
     check(len(H.HUB.all()) == n_hub, "после отказов сессий нет")
+    os.environ["FAKE_AGY_SET"] = "work"  # у аккаунта b — другой набор моделей, gemini-4-neon нет
+    try:
+        n_conf = len(acp_reports("session/set_config_option"))
+        _, lm = tool("list_models", account="b", refresh=True)
+        check([m["model"] for m in lm["models"]] == ["gemini-4-hydrogen", "gemini-3.8-flash"]
+              and lm["default"] == {"model": "gemini-4-hydrogen", "effort": "high"}
+              and len(acp_reports("session/set_config_option")) == n_conf,
+              "опрос моделей без выбора модели; по умолчанию — модель agy, если своей у аккаунта нет")
+        _, st = tool("start_session", account="b", cwd=WORK, title="W")
+        check(st["state"] == "idle" and st["config"]["model"] == "gemini-4-hydrogen"
+              and st["config"]["thought_level"] == "high", "сессия без модели по умолчанию — на модели agy")
+        check(any("оставлена модель agy gemini-4-hydrogen" in e["text"] for e in H.HUB.get(st["session"]).events),
+              "в ленте — заметка о модели")
+        tool("close_session", session=st["session"])
+        r, err = tool("start_session", account="b", cwd=WORK, model="gemini-3.8-flash", effort="xhigh")
+        check(r["isError"] and "low, medium, high" in err, "уровня нет у модели этого аккаунта — ошибка")
+        _, lim = tool("get_limits", model="gemini-4-neon")
+        check(lim["most_left"] == "Alpha" and [a["has_model"] for a in lim["accounts"]] == [True, False],
+              "get_limits с моделью: больше всего — среди аккаунтов, где она есть")
+        _, acc = tool("list_accounts")
+        check(acc["accounts"][1]["model"] == "gemini-4-hydrogen", "list_accounts: модель, с которой откроется сессия")
+    finally:
+        os.environ.pop("FAKE_AGY_SET", None)
     check(call("tools/call", {"name": "nope"})["error"]["code"] == -32602, "неизвестный инструмент — ошибка")
     _, acc = tool("list_accounts")
     check([a["name"] for a in acc["accounts"]] == ["Alpha", "b"], "list_accounts: имена без email")

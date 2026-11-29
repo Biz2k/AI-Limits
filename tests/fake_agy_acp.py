@@ -50,6 +50,11 @@ MODEL_OPTS = [("gemini-4-neon", "Gemini 4 Neon"), ("gemini-4-carbon", "Gemini 4 
 AVAILABLE = ["gemini-4-neon-high", "gemini-4-neon-xhigh", "gemini-4-neon-medium", "gemini-4-neon-low",
              "gemini-4-carbon-medium", "gemini-4-carbon-high", "gemini-4-carbon-low", "gemini-pro-orchestrator",
              "gpt-oss-120b-medium"]
+if os.environ.get("FAKE_AGY_SET") == "work":  # другой набор моделей при той же подписке (как у аккаунта Work)
+    CONFIG["model"] = "gemini-4-hydrogen"
+    MODEL_OPTS = [("gemini-4-hydrogen", "Gemini 4 Hydrogen"), ("gemini-3.8-flash", "Gemini 3.8 Flash")]
+    AVAILABLE = ["gemini-4-hydrogen-" + x for x in ("low", "medium", "high", "xhigh")] + \
+                ["gemini-3.8-flash-" + x for x in ("low", "medium", "high")]
 
 
 def config_options():
@@ -151,6 +156,10 @@ def main():
             send({"jsonrpc": "2.0", "id": mid, "result": {}})
         elif method == "session/set_config_option":
             report(method=method, config=params.get("configId"), value=params.get("value"))
+            if params.get("configId") == "model" and params.get("value") not in dict(MODEL_OPTS):
+                send({"jsonrpc": "2.0", "id": mid, "error": {"code": -32602,
+                                                              "message": f"Unknown model ID: {params.get('value')}"}})
+                continue
             CONFIG[params.get("configId")] = params.get("value")
             send({"jsonrpc": "2.0", "id": mid, "result": {"configOptions": config_options()}})
         elif method == "session/prompt":
