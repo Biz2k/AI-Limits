@@ -175,8 +175,17 @@ class TrayMixin:
     def show_window(self):
         if getattr(self, "tray", None) and not self.tray_always():
             self.tray.hide()  # без «в трей при закрытии» иконка есть только пока окно в трее
+        # окно было спрятано — Windows показывает его до первой отрисовки Tk, и плитки на миг светились белым
+        # (владелец 29.11.2026; так было и раньше). Теперь оно появляется прозрачным, Tk успевает нарисовать
+        # содержимое, и окно плавно проявляется — как все всплывающие окна программы
+        hidden = self.root.state() != "normal"
+        if hidden:
+            self.root.attributes("-alpha", 0.0)
         self.root.deiconify()
         self.root.state("normal")
+        if hidden:
+            self.root.update_idletasks()
+            fade_in(self.root, from_hidden=True)
         self.root.lift()
         self.root.focus_force()
         if os.name == "nt":  # окно поверх остальных и в фокусе (щелчок по иконке трея это разрешает)

@@ -553,6 +553,14 @@ def main():
     app.show_window()
     yield wait(0.3)
     step("меню иконки в трее")
+    if app.tray:  # из трея окно появляется прозрачным и проявляется — без белого первого кадра (владелец)
+        app.to_tray()
+        yield wait(0.3)
+        app.show_window()
+        assert float(root.attributes("-alpha")) == 0.0, root.attributes("-alpha")
+        yield wait(0.8)
+        assert float(root.attributes("-alpha")) == 1.0 and root.state() == "normal"
+        step("окно из трея: появляется прозрачным и плавно проявляется")
 
     E = types.SimpleNamespace  # событие мыши: нужны только координаты экрана
     cl, ca, cb = (app.cards[k] for k in ("claude", "b@example.com", "a@example.com"))
@@ -883,6 +891,16 @@ def main():
     yield wait(1, lambda: closed == ["владелец"], "«Закрыть все» без подтверждения не сработало")
     assert app.confirm_win is None
     del sess.close
+    sess.state = "closed"                                                   # закрытая — из списка уходит (владелец)
+    hub._notify(sess)
+    yield wait(0.5)
+    assert sid not in app._sess_rows and app._sess_sel is None, list(app._sess_rows)
+    assert app._sess_title.cget("text") == "Сессия не выбрана" and app._sess_count_lb.cget("text") == "Сессии"
+    assert not app._sess_close_all_btn.winfo_manager() and not app._sess_cancel_btn.winfo_manager()
+    sess.state = "idle"
+    hub._notify(sess)
+    yield wait(0.5)
+    assert sid in app._sess_rows and app._sess_sel == sid
     app.close_sessions()
     assert app.sessions_win is None and not win.winfo_exists()
     # «mcp» слева от Google-аккаунта в «Управлении аккаунтами» — исключить из MCP и вернуть (владелец)

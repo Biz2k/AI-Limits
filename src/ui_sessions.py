@@ -20,7 +20,6 @@ STATE_VIEW = {  # состояние → (надпись, цвет)
     "closed": ("закрыта", FAINT)}
 REFRESH_MS = 150
 PERM_LINES, PERM_CHARS = 5, 360  # длинный запрос (скрипт) в полосе разрешения — обрезается; целиком — в ленте
-SHOW_CLOSED = 10  # сколько последних закрытых сессий показывать в списке
 
 
 def state_text(state):
@@ -60,8 +59,9 @@ class SessionsMixin:
         dirty, self._sess_dirty = self._sess_dirty, set()
         self.update_session_badges()
         if self.sessions_win and self.sessions_win.winfo_exists():
-            self._sess_list_render()
-            if self._sess_sel in dirty or None in dirty:
+            before = self._sess_sel
+            self._sess_list_render()  # закрытая выбранная сессия уходит из списка — выбор переходит на другую
+            if self._sess_sel != before or self._sess_sel in dirty or None in dirty:
                 self._sess_view_render()
 
     def open_sessions_count(self):
@@ -199,15 +199,16 @@ class SessionsMixin:
 
     # ------------------------------------------------ список слева
     def _sess_visible(self):
-        ss = H.HUB.all(include_closed=True)
-        opened = [s for s in ss if s.state != "closed"]
-        closed = [s for s in ss if s.state == "closed"][-SHOW_CLOSED:]
-        return opened + closed[::-1]
+        """Закрытые сессии в списке не остаются (владелец 29.11.2026); продолжить такую может оркестратор."""
+        return H.HUB.all(include_closed=False)
 
     def _sess_list_render(self):
         ss = self._sess_visible()
-        if self._sess_sel is None and ss:
-            self._sess_sel = ss[0].id
+        if (self._sess_sel is None or self._sess_sel not in [s.id for s in ss]) and ss:
+            self._sess_sel = ss[0].id  # выбранную закрыли — выбрать первую оставшуюся
+            self._sess_rendered = None
+        elif not ss and self._sess_sel is not None:
+            self._sess_sel = None
         ids = [s.id for s in ss]
         if list(self._sess_rows) != ids:  # набор изменился — собрать заново (редко)
             for r in self._sess_rows.values():
@@ -363,6 +364,8 @@ class SessionsMixin:
             _set(b, fg=FG if has else FAINT)
         if not has:
             _set(self._sess_title, text=T("Сессия не выбрана"))
+            _vis_btn(self._sess_cancel_btn, False)  # сессий нет — прерывать и закрывать нечего
+            _vis_btn(self._sess_close_btn, False)
             _set(self._sess_meta, text="")
             self._sess_fill_text([])
             self._sess_perm.pack_forget()
@@ -381,8 +384,10 @@ class SessionsMixin:
                   T("MCP: {names}", names=", ".join(snap.get("mcp") or []) or "—"),
                   T("разрешено без вопроса: {rules}", rules=", ".join(snap.get("allow") or []) or "—")]
         _set(self._sess_meta, text="   ·   ".join(m for m in meta if m) + "\n" + "   ·   ".join(extras), fg=MUTED)
+        _vis_btn(self._sess_close_btn, s.state != "closed")  # сначала «Закрыть сессию» — она крайняя справа
+        if not self._sess_close_btn.winfo_manager() and self._sess_cancel_btn.winfo_manager():
+            self._sess_cancel_btn.pack_forget()
         _vis_btn(self._sess_cancel_btn, s.state in ("working", "permission"))
-        _vis_btn(self._sess_close_btn, s.state != "closed")
         if snap.get("pending_permission"):
             p = snap["pending_permission"]
             _set(self._sess_perm_lb, text=T("Агент просит разрешения: {what}", what=short_request(p["title"])))
@@ -554,7 +559,9 @@ def short_request(text):
 
 
 def _vis_btn(btn, show):
-    if show and not btn.winfo_ismapped():
+    # winfo_manager, а не winfo_ismapped: пока окно только создано и ещё не показано, кнопка не «mapped», и
+    # «Прервать» у закрытой сессии не пряталась
+    if show and not btn.winfo_manager():
         btn.pack(side="right", padx=(0, 6))
-    elif not show and btn.winfo_ismapped():
+    elif not show and btn.winfo_manager():
         btn.pack_forget()

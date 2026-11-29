@@ -67,9 +67,10 @@ FADE_IN_MS = 250  # плавное появление всплывающих о�
 TOOLTIP_DELAY_MS = 1000
 
 
-def fade_in(win, ms=FADE_IN_MS, alpha=1.0):
+def fade_in(win, ms=FADE_IN_MS, alpha=1.0, from_hidden=False):
     """Плавное появление окна win. Вызывать сразу после создания Toplevel: окно становится прозрачным
-    до первой отрисовки, а проявляться начинает, когда построено и размещено."""
+    до первой отрисовки, а проявляться начинает, когда построено и размещено. from_hidden — окно уже
+    прозрачное и только что показано (главное окно из трея): проявлять после первой отрисовки."""
     try:
         win.attributes("-alpha", 0.0)
     except tk.TclError:
@@ -85,7 +86,8 @@ def fade_in(win, ms=FADE_IN_MS, alpha=1.0):
             return
         if i < steps:
             win.after(16, tick, i + 1)
-    win.after(0, tick, 1)
+    # from_hidden: сначала дать Tk нарисовать содержимое (иначе первый видимый кадр — белый)
+    win.after(30 if from_hidden else 0, tick, 1)
 
 
 _EDIT_KEYS = {67: "<<Copy>>", 86: "<<Paste>>", 88: "<<Cut>>"}  # коды клавиш C, V, X — одинаковы при любой раскладке
