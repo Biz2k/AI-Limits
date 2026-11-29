@@ -888,7 +888,22 @@ def test_translations():
     i18n.set_lang("en")
     assert i18n.T("сеть: {reason}", reason="x") == "network: x"
     assert i18n.set_lang("ru") == "ru" and i18n.T("Неделя") == "Неделя"
-    step(f"переводы: {len(used)} строк интерфейса, у каждой есть английский и украинский вариант")
+    # немецкий, французский, китайский (1.7.2): перевод каждой строки, те же подстановки; порядок языков (владелец)
+    import i18n_extra
+    assert [c for c, _ in i18n.LANGS] == ["en", "de", "fr", "uk", "zh", "ru"], i18n.LANGS
+    assert [n for _, n in i18n.LANGS] == ["EN", "DE", "FR", "UA", "ZH", "RU"]
+    for text, pair in i18n.TEXTS.items():
+        row = i18n_extra.ROWS.get(pair[0])
+        assert row and len(row) == 3 and all(row), ("нет перевода DE/FR/ZH", pair[0])
+        for tr in row:
+            assert fields(tr) == fields(text), ("подстановки перевода не совпадают", pair[0], tr)
+    for code, week, day0, dur in (("de", "Woche", "Mo", "2 Tage 1 Stunde"), ("fr", "Semaine", "lun", "2 jours 1 heure"),
+                                  ("zh", "每周", "周一", "2天1小时")):
+        assert i18n.set_lang(code) == code and i18n.T("Неделя") == week and i18n.day(0) == day0, code
+        assert i18n.duration(2 * 86400 + 3600) == dur, (code, i18n.duration(2 * 86400 + 3600))
+        assert i18n.T("Добавлен {email}", email="a@b").count("a@b") == 1
+    i18n.set_lang("ru")
+    step(f"переводы: {len(used)} строк интерфейса, у каждой есть перевод на EN, DE, FR, UA, ZH")
 
 
 # ------------------------------------------------------------------ вход Google: страница «Готово» — только после токена

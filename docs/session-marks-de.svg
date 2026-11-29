@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="680" height="266" viewBox="0 0 680 266">
+<rect width="680" height="266" rx="10" fill="#0e1014"/>
+<text x="20" y="28" font-family="Segoe UI, Segoe UI Variable Text, Arial, sans-serif" font-size="15" font-weight="600" fill="#e8eaef">Sitzungsquadrate auf dem Streifen der Kontokarte</text>
+<text x="20" y="47" font-family="Segoe UI, Segoe UI Variable Text, Arial, sans-serif" font-size="12" fill="#8a91a0">die Zahl ist die Sitzungsnummer; ein Klick öffnet sie</text>
+<rect x="20" y="62" width="640" height="24" rx="4" fill="#171a21"/>
+<rect x="20" y="62" width="12" height="24" fill="#6d6af2"/>
+<rect x="20.5" y="66.5" width="17" height="15" fill="#3ecf8e"/>
+<text x="29.0" y="78" text-anchor="middle" font-family="Segoe UI, Segoe UI Variable Text, Arial, sans-serif" font-size="11" font-weight="700" fill="#0e1014">1</text>
+<text x="52" y="78.5" font-family="Segoe UI, Segoe UI Variable Text, Arial, sans-serif" font-size="13" fill="#e8eaef">der Agent arbeitet</text>
+<rect x="20" y="92" width="640" height="24" rx="4" fill="#171a21"/>
+<rect x="20" y="92" width="12" height="24" fill="#6d6af2"/>
+<rect x="20.5" y="96.5" width="17" height="15" fill="#f2c94c"/>
+<text x="29.0" y="108" text-anchor="middle" font-family="Segoe UI, Segoe UI Variable Text, Arial, sans-serif" font-size="11" font-weight="700" fill="#0e1014">2</text>
+<text x="52" y="108.5" font-family="Segoe UI, Segoe UI Variable Text, Arial, sans-serif" font-size="13" fill="#e8eaef">wartet auf Erlaubnis — „Erlauben“ / „Ablehnen“</text>
+<rect x="20" y="122" width="640" height="24" rx="4" fill="#171a21"/>
+<rect x="20" y="122" width="12" height="24" fill="#6d6af2"/>
+<rect x="20.5" y="126.5" width="17" height="15" fill="#8a91a0"/>
+<text x="29.0" y="138" text-anchor="middle" font-family="Segoe UI, Segoe UI Variable Text, Arial, sans-serif" font-size="11" font-weight="700" fill="#0e1014">3</text>
+<text x="52" y="138.5" font-family="Segoe UI, Segoe UI Variable Text, Arial, sans-serif" font-size="13" fill="#e8eaef">wartet — auf eine Nachricht oder pausiert; macht mit der nächsten Nachricht weiter</text>
+<rect x="20" y="152" width="640" height="24" rx="4" fill="#171a21"/>
+<rect x="20" y="152" width="12" height="24" fill="#6d6af2"/>
+<rect x="20.5" y="156.5" width="17" height="15" fill="#ff5c5c"/>
+<text x="29.0" y="168" text-anchor="middle" font-family="Segoe UI, Segoe UI Variable Text, Arial, sans-serif" font-size="11" font-weight="700" fill="#0e1014">4</text>
+<text x="52" y="168.5" font-family="Segoe UI, Segoe UI Variable Text, Arial, sans-serif" font-size="13" fill="#e8eaef">Fehler</text>
+<line x1="20" y1="188" x2="660" y2="188" stroke="#2a2f3a"/>
+<rect x="20" y="198" width="640" height="24" rx="4" fill="#171a21"/>
+<rect x="20" y="198" width="12" height="24" fill="#6d6af2"/>
+<rect x="20.5" y="202.5" width="17" height="15" fill="#8a91a0"/>
+<text x="29.0" y="214" text-anchor="middle" font-family="Segoe UI, Segoe UI Variable Text, Arial, sans-serif" font-size="11" font-weight="700" fill="#0e1014">3</text>
+<text x="52" y="214.5" font-family="Segoe UI, Segoe UI Variable Text, Arial, sans-serif" font-size="13" fill="#e8eaef">zugeklappte Karte: wie viele Sitzungen sie hat</text>
+<rect x="20" y="228" width="640" height="24" rx="4" fill="#171a21"/>
+<rect x="20" y="228" width="12" height="24" fill="#6d6af2"/>
+<rect x="20.5" y="232.5" width="17" height="15" fill="#f2c94c"/>
+<text x="29.0" y="244" text-anchor="middle" font-family="Segoe UI, Segoe UI Variable Text, Arial, sans-serif" font-size="11" font-weight="700" fill="#0e1014">3</text>
+<text x="52" y="244.5" font-family="Segoe UI, Segoe UI Variable Text, Arial, sans-serif" font-size="13" fill="#e8eaef">… und eine davon wartet auf Erlaubnis</text>
+</svg>

@@ -1,6 +1,6 @@
 # AI Limits
 
-🌐 **🇬🇧 English** | [🇷🇺 Русский](README.ru.md) | [🇺🇦 Українська](README.ua.md)
+🌐 **🇬🇧 English** | [🇩🇪 Deutsch](README.de.md) | [🇫🇷 Français](README.fr.md) | [🇺🇦 Українська](README.ua.md) | [🇨🇳 中文](README.zh.md) | [🇷🇺 Русский](README.ru.md)
 
 [![Version](https://img.shields.io/badge/version-v1.7.1-2f7de1.svg)](https://github.com/Biz2k/AI-Limits/releases/tag/v1.7.1)
 [![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-blue.svg)](LICENSE)
@@ -14,8 +14,8 @@ tracking their weekly and 5-hour usage limits side by side. It automatically pic
 are already signed in to and lets you manage and switch accounts across all three tools from a single compact
 window.
 
-> Unofficial project. Not affiliated with Anthropic, OpenAI or Google. The window is available in English, Russian and
-> Ukrainian (⚙ → Language); the console version is in Russian.
+> Unofficial project. Not affiliated with Anthropic, OpenAI or Google. The window is available in English, German,
+> French, Ukrainian, Chinese and Russian (⚙ → Language); the console version is in Russian.
 
 <p>
   <img src="docs/screenshot-main.png" alt="Main window" width="340">

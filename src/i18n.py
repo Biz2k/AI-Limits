@@ -1,4 +1,5 @@
-"""Языки интерфейса AI Limits: английский (по умолчанию), русский, украинский.
+"""Языки интерфейса AI Limits: английский (по умолчанию), немецкий, французский, украинский, китайский, русский
+(1.7.2; порядок — всегда EN, DE, FR, UA, ZH, RU — решение владельца; немецкий, французский и китайский — i18n_extra).
 
 Исходные строки в коде — русские: T("Обновить") возвращает перевод на текущий язык, а для русского — саму строку.
 Подстановки — именованные: T("Добавлен {email}", email=...). Названия окон лимитов («Неделя», «5 часов») и
@@ -6,13 +7,17 @@
 Консольная версия и журналы не переводятся.
 """
 
-LANGS = (("en", "English"), ("ru", "Русский"), ("uk", "Українська"))
+LANGS = (("en", "EN"), ("de", "DE"), ("fr", "FR"), ("uk", "UA"), ("zh", "ZH"), ("ru", "RU"))  # код, кнопка в меню ⚙
+NAMES = {"en": "English", "de": "Deutsch", "fr": "Français", "uk": "Українська", "zh": "中文", "ru": "Русский"}
 DEFAULT = "en"
 _lang = DEFAULT
 
 _DAYS = {"ru": ("пн", "вт", "ср", "чт", "пт", "сб", "вс"),
          "en": ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"),
-         "uk": ("пн", "вт", "ср", "чт", "пт", "сб", "нд")}
+         "uk": ("пн", "вт", "ср", "чт", "пт", "сб", "нд"),
+         "de": ("Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"),
+         "fr": ("lun", "mar", "mer", "jeu", "ven", "sam", "dim"),
+         "zh": ("周一", "周二", "周三", "周四", "周五", "周六", "周日")}
 
 
 def set_lang(code):
@@ -35,11 +40,16 @@ def day(index):
 _UNITS = {"ru": {"d": ("день", "дня", "дней"), "h": ("час", "часа", "часов"), "m": ("минуту", "минуты", "минут")},
           "uk": {"d": ("день", "дні", "днів"), "h": ("годину", "години", "годин"),
                  "m": ("хвилину", "хвилини", "хвилин")},
-          "en": {"d": ("day", "days"), "h": ("hour", "hours"), "m": ("minute", "minutes")}}
+          "en": {"d": ("day", "days"), "h": ("hour", "hours"), "m": ("minute", "minutes")},
+          "de": {"d": ("Tag", "Tage"), "h": ("Stunde", "Stunden"), "m": ("Minute", "Minuten")},
+          "fr": {"d": ("jour", "jours"), "h": ("heure", "heures"), "m": ("minute", "minutes")},
+          "zh": {"d": ("天",), "h": ("小时",), "m": ("分钟",)}}
 
 
 def _count(n, unit):
     forms = _UNITS[_lang][unit]
+    if len(forms) == 1:  # китайский: без числа и без пробела
+        return f"{n}{forms[0]}"
     if len(forms) == 2:
         return f"{n} {forms[0] if n == 1 else forms[1]}"
     if n % 10 == 1 and n % 100 != 11:
@@ -60,7 +70,10 @@ def duration(seconds):
         parts = [_count(h, "h")] + ([_count(m, "m")] if m else [])
     else:
         parts = [_count(m, "m")]
-    return " ".join(parts)
+    return ("" if _lang == "zh" else " ").join(parts)
+
+
+EXTRA_INDEX = {"de": 0, "fr": 1, "zh": 2}
 
 
 def T(text, **kw):
@@ -68,7 +81,12 @@ def T(text, **kw):
     if _lang != "ru":
         pair = TEXTS.get(text)
         if pair:
-            text = pair[0 if _lang == "en" else 1]
+            if _lang in EXTRA_INDEX:  # немецкий, французский, китайский — по английскому тексту; нет перевода — английский
+                import i18n_extra
+                row = i18n_extra.ROWS.get(pair[0])
+                text = row[EXTRA_INDEX[_lang]] if row else pair[0]
+            else:
+                text = pair[0 if _lang == "en" else 1]
     return text.format(**kw) if kw else text
 
 

@@ -1,6 +1,6 @@
 # AI Limits
 
-🌐 [🇬🇧 English](README.md) | **🇷🇺 Русский** | [🇺🇦 Українська](README.ua.md)
+🌐 [🇬🇧 English](README.md) | [🇩🇪 Deutsch](README.de.md) | [🇫🇷 Français](README.fr.md) | [🇺🇦 Українська](README.ua.md) | [🇨🇳 中文](README.zh.md) | **🇷🇺 Русский**
 
 [![Version](https://img.shields.io/badge/version-v1.7.1-2f7de1.svg)](https://github.com/Biz2k/AI-Limits/releases/tag/v1.7.1)
 [![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-blue.svg)](LICENSE)
@@ -13,8 +13,8 @@
 одновременным отслеживанием их недельных и 5-часовых лимитов. Аккаунты, под которыми уже вошли ваши программы,
 она находит сама и позволяет управлять ими и переключать их из одного компактного окна.
 
-> Неофициальный проект. Не связан с Anthropic, OpenAI и Google. Окно доступно на английском, русском и украинском
-> (⚙ → «Язык»; по умолчанию английский); консольная версия — на русском.
+> Неофициальный проект. Не связан с Anthropic, OpenAI и Google. Окно доступно на английском, немецком,
+> французском, украинском, китайском и русском (⚙ → «Язык»; по умолчанию английский); консольная версия — на русском.
 
 <p>
   <img src="docs/screenshot-main.png" alt="Главное окно" width="340">

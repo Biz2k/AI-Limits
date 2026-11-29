@@ -380,7 +380,7 @@ def main():
     yield wait(0.5)
     assert float(app.menu_win.attributes("-alpha")) > 0.99            # проявилось до конца
     items = texts(app.menu_win)
-    for need in ("Добавить аккаунт", "Управление аккаунтами", "Сворачивать в трей при закрытии", "Предупреждения по прогнозу", "Язык", "English", "Українська",
+    for need in ("Добавить аккаунт", "Управление аккаунтами", "Сворачивать в трей при закрытии", "Предупреждения по прогнозу", "Язык", "EN", "DE", "FR", "UA", "ZH", "RU",
                  "Открыть папку данных", f"AI Limits {L.__version__}"):
         assert need in items, (need, items)
     assert not any("OAuth" in t for t in items)  # ключи задаются не в окне
@@ -392,6 +392,9 @@ def main():
         return " | ".join(texts(root)) + " | " + app.status.cget("text")
     cards = len(app.cards)
     for code, words in (("en", ("Refresh", "Week", "5 hours", "max", "Updated", "→ to Antigravity")),
+                        ("de", ("Aktualisieren", "Woche", "5 Stunden", "Aktualisiert", "→ in Antigravity")),
+                        ("fr", ("Actualiser", "Semaine", "5 heures", "Mis à jour", "→ vers Antigravity")),
+                        ("zh", ("刷新", "每周", "5 小时", "更新于", "→ 用于 Antigravity")),
                         ("uk", ("Оновити", "Тиждень", "5 годин", "макс.", "Оновлено", "→ в Antigravity")),
                         ("ru", ("Обновить", "Неделя", "5 часов", "макс.", "Обновлено"))):
         app.set_lang(code)
@@ -404,22 +407,23 @@ def main():
             assert "Неделя" not in text and "Обновлено" not in text, (code, text)
             app.open_menu()
             yield wait()
-            assert ("Language" if code == "en" else "Мова") in texts(app.menu_win)
+            assert {"en": "Language", "uk": "Мова", "de": "Sprache", "fr": "Langue", "zh": "语言"}[code] in texts(app.menu_win)
             app.close_menu()
             app.show_popup()
             yield wait()
-            assert any(("week" if code == "en" else "тиждень") == t for t in texts(app.popup)), texts(app.popup)
+            want = {"en": "week", "uk": "тиждень", "de": "Woche", "fr": "semaine", "zh": "周"}[code]
+            assert any(want == t for t in texts(app.popup)), texts(app.popup)
             app.hide_popup()
     # язык — щелчком в открытом меню: окно меню и плитки те же, надписи переведены на месте (1.5.6)
     before = dict(app.cards)
     app.open_menu()
     yield wait()
     win = app.menu_win
-    next(w for w in walk_all(win) if isinstance(w, tk.Label) and w.cget("text") == "English").event_generate("<Button-1>")
+    next(w for w in walk_all(win) if isinstance(w, tk.Label) and w.cget("text") == "EN").event_generate("<Button-1>")
     yield wait()
     assert app.menu_win is win and "Language" in texts(win) and "Язык" not in texts(win), texts(win)
     assert all(app.cards[k] is c for k, c in before.items()) and "Week" in seen()
-    next(w for w in walk_all(win) if isinstance(w, tk.Label) and w.cget("text") == "Русский").event_generate("<Button-1>")
+    next(w for w in walk_all(win) if isinstance(w, tk.Label) and w.cget("text") == "RU").event_generate("<Button-1>")
     yield wait()
     assert app.menu_win is win and "Язык" in texts(win) and "Неделя" in seen()
     app.close_menu()
