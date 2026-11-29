@@ -32,6 +32,12 @@ KIND = "claude"
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
 DEFAULT_EFFORT = "medium"
 MODES = {"default": "default", "accept-edits": "acceptEdits", "auto": "auto", "plan": "plan"}
+MODE_TEXT = {  # для list_models: что делает режим Claude Code
+    "default": "asks before file edits and commands — the owner or the orchestrator answers; allow rules apply",
+    "accept-edits": "file edits without asking, commands ask; allow rules apply",
+    "auto": "Claude Code's auto mode decides what is safe to run; the rest asks",
+    "plan": "plans only, no changes",
+}
 EDIT_TOOLS = {"Write": "file_path", "Edit": "file_path", "MultiEdit": "file_path", "NotebookEdit": "notebook_path"}
 READ_TOOLS = {"Read": "file_path", "Glob": "path", "Grep": "path"}
 
@@ -197,8 +203,7 @@ def parse_models(res):
         models.append({"model": m["value"], "name": m.get("displayName") or m["value"],
                        "resolved": m.get("resolvedModel"),
                        "levels": list(m.get("supportedEffortLevels") or []) if m.get("supportsEffort", True) else []})
-    return {"models": models, "modes": [{"mode": k, "description": f"Claude Code permission mode {v}"}
-                                         for k, v in MODES.items()],
+    return {"models": models, "modes": [{"mode": k, "description": MODE_TEXT[k]} for k in MODES],
             "agy_default": {"model": "default", "effort": DEFAULT_EFFORT}}
 
 

@@ -733,6 +733,8 @@ def test_codex():
     check(st3["number"] == 2 and H.HUB.number(H.HUB.get(st2["session"])) == 1, "номера сессий — по аккаунту ChatGPT")
 
     _, lm = tool("list_models", account="m")
+    check(len({m["description"] for m in lm["modes"]}) == 4 and "AI Limits" in lm["modes"][2]["description"],
+          "режимы Codex — у каждого своё описание (тестировщик)")
     check(lm["agent"] == "codex" and lm["source"] == "last session" and [m["model"] for m in lm["models"]] == [
         "gpt-6.1-terra", "gpt-6-luna"] and lm["default"] == {"model": "gpt-6.1-terra", "effort": "medium"},
           "list_models Codex: из сессии, скрытые модели не показаны")
@@ -774,6 +776,8 @@ def test_codex():
     check(r["isError"] and "low, medium, high, xhigh, max" in err, "у модели нет уровня — ошибка до открытия")
     r, err = tool("start_session", account="b", cwd=WORK, effort="ultra")
     check(r["isError"] and "Codex" in err, "ultra у agy — ошибка")
+    r, err = tool("start_session", account="p", cwd=WORK, allow=["unsandboxed(git)"])
+    check(r["isError"] and "command(" in err and "agy" not in err, "unsandboxed у Codex — ошибка без упоминания agy")
     r, err = tool("start_session", account="p", cwd=WORK, plugins=["p1"])
     check(r["isError"] and "плагины" in err, "плагины в сессию Codex не передаются")
 
@@ -922,6 +926,7 @@ def test_claude():
         check(st2["last_response"] == "echo: hello" and cc_reports("start")[-1]["token"] == main_tok[-6:]
               and open(storage.CLAUDE_CREDS, "rb").read() == main_before, "аккаунт Claude Code: его вход только читается")
         _, lm = tool("list_models", account="c")
+        check(len({m["description"] for m in lm["modes"]}) == 4, "режимы Claude — у каждого своё описание")
         check(lm["agent"] == "claude" and [m["model"] for m in lm["models"]] == ["default", "opus", "haiku"]
               and lm["default"] == {"model": "default", "effort": "medium"}, "list_models Claude: из сессии")
         n = len(cc_reports("start"))

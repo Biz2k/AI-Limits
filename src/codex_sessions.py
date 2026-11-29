@@ -53,6 +53,12 @@ MODES = {
     "plan": ("untrusted", "read-only"),
 }
 AUTO_APPROVE = {"accept-edits": ("edit",), "auto": ("edit", "execute")}
+MODE_TEXT = {  # для list_models: как режим ведёт себя на деле (замечание тестировщика 29.11.2026)
+    "default": "asks for every command and file edit — the owner or the orchestrator answers; allow rules apply",
+    "accept-edits": "file edits are approved by AI Limits, commands ask; allow rules apply",
+    "auto": "file edits and commands are approved by AI Limits (Codex sessions have no Windows sandbox)",
+    "plan": "read-only sandbox: no changes",
+}
 _PWSH = re.compile(r'^\s*"?[^"]*?(?:pwsh|powershell)(?:\.exe)?"?\s+(?:-NoProfile\s+)?-Command\s+(.*)$', re.I | re.S)
 
 
@@ -257,8 +263,7 @@ def parse_models(res):
                        "levels": [x for x in lv if x], "default_level": m.get("defaultReasoningEffort"),
                        **({"default": True} if m.get("isDefault") else {})})
     default = next((m for m in models if m.get("default")), models[0] if models else {})
-    return {"models": models, "modes": [{"mode": k, "description": f"approval {p}, sandbox {s}"}
-                                         for k, (p, s) in MODES.items()],
+    return {"models": models, "modes": [{"mode": k, "description": MODE_TEXT[k]} for k in MODES],
             "agy_default": {"model": default.get("model"), "effort": default.get("default_level")}}
 
 

@@ -281,9 +281,9 @@ def merge_spec(base, a):
 def check_rules(rules):
     for r in rules:
         if r.lower().startswith("unsandboxed("):
-            raise SessionError(f"«{r}»: agy не принимает разрешающие правила unsandboxed(…) — используйте command(…)")
+            raise SessionError(f"«{r}»: разрешающие правила unsandboxed(…) не принимаются — используйте command(…)")
         if not RULE_RE.match(r):
-            raise SessionError(f"«{r}» — не правило agy; пример: command(git), read_file(D:\\Work), mcp(server/*)")
+            raise SessionError(f"«{r}» — не правило; пример: command(git), read_file(D:\\Work), mcp(server/*)")
     return rules
 
 
