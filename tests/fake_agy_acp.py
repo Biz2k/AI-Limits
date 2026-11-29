@@ -151,7 +151,13 @@ def main():
                 "models": {"currentModelId": "gemini-4-neon-high",
                            "availableModels": [{"modelId": m, "name": m} for m in AVAILABLE]}}})
         elif method == "session/load":
-            report(method=method, session=params.get("sessionId"), mcp=params.get("mcpServers"))
+            tok = os.path.join(home, ".gemini", "antigravity-cli", "antigravity-oauth-token")
+            t = json.load(open(tok, encoding="utf-8")) if os.path.exists(tok) else {}
+            report(method=method, session=params.get("sessionId"), mcp=params.get("mcpServers"),
+                   token_email=t.get("id_token_email"))
+            if not t:
+                send({"jsonrpc": "2.0", "id": mid, "error": {"code": -32000, "message": "Authentication required"}})
+                continue
             chunk(params.get("sessionId"), "agent_message_chunk", "REPLAY")  # история — её писать не надо
             send({"jsonrpc": "2.0", "id": mid, "result": {}})
         elif method == "session/set_config_option":

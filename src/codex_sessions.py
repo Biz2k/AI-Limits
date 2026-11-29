@@ -560,9 +560,8 @@ class CodexSession(H.AcpSession):
                 pass
 
     # ---------------- действия
-    def _prompt(self, text, who):
-        if not (self.events and self.events[-1].get("kind") == "user" and self.events[-1].get("queued")
-                and self.events[-1]["text"] == text):
+    def _prompt(self, text, who, queued=False):
+        if not queued:  # из очереди — в ленте оно уже есть (с пометкой queued), второй раз не писать (тестировщик)
             self._event("user", text, who=who)
         _, model, effort = self._choose()
         with self.lock:

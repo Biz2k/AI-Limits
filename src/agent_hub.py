@@ -469,7 +469,7 @@ class AcpSession:
                 self._event("note", f"ход завершён: {reason}")
             st = "idle"
         if nxt:  # сообщение из очереди — сразу следующий ход, без промежуточного «ждёт»
-            self._prompt(*nxt)
+            self._prompt(*nxt, queued=True)
         else:
             self._set_state(st)
 
@@ -480,6 +480,11 @@ class AcpSession:
         if self.home is None:  # продолжение: дом и вход заново (open_session с --session)
             info, self.home, _ = S.open_session(_ns(account=acc["email"], session=self.id), "acp")
             self.info.update(pid=info["pid"], ended=None)
+        elif not os.path.exists(os.path.join(self.home, S.TOKEN_FILE)):
+            # закрыта (или процесс вышел) в этом запуске окна: файл входа удалён при закрытии — без него session/load
+            # отвечал «Authentication required» (тестировщик 29.11.2026); вход — заново
+            S.write_token(self.home, acc, S.fetch_access_token(acc))
+            self.info.update(pid=os.getpid(), ended=None)
         self._set_state("starting")
         proc = subprocess.Popen(S.agy_command() + ["acp"], cwd=self.spec["cwd"], env=S.agy_env(self.home),
                                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
@@ -556,9 +561,8 @@ class AcpSession:
         else:
             self._prompt(text, who)
 
-    def _prompt(self, text, who):
-        if not (self.events and self.events[-1].get("kind") == "user" and self.events[-1].get("queued")
-                and self.events[-1]["text"] == text):
+    def _prompt(self, text, who, queued=False):
+        if not queued:  # из очереди — в ленте оно уже есть (с пометкой queued), второй раз не писать (тестировщик)
             self._event("user", text, who=who)
         with self.lock:
             self.rid += 1

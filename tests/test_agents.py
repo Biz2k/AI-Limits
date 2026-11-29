@@ -314,6 +314,8 @@ def test_hub():
     check(acp_reports("permission_answer")[-1]["outcome"] == {"outcome": "selected", "optionId": "deny"},
           "отказ владельца дошёл до agy")
     check(sess.last_response == "echo: after", "после хода — сообщение из очереди")
+    check(len([e for e in sess.events if e["kind"] == "user" and e["text"] == "after"]) == 1,
+          "сообщение из очереди — в ленте один раз")
     try:
         sess.answer(True, "Orch")
         check(False, "второй ответ — ошибка")
@@ -351,12 +353,20 @@ def test_hub():
           "переименование владельцем: сохраняется в session.json")
     again.resume("владелец")
     check(again.state == "idle" and acp_reports("session/load")[-1]["session"] == "fake-acp-1"
-          and again.events[-1]["text"] == "сессия возобновлена", "«Возобновить»: закрытая сессия снова работает (session/load)")
+          and acp_reports("session/load")[-1]["token_email"] == "a@example.com"
+          and again.events[-1]["text"] == "сессия возобновлена",
+          "«Возобновить» в том же запуске окна: вход записан заново, session/load без «Authentication required»")
     try:
         again.resume("владелец")
         check(False, "повторное «Возобновить» работающей сессии")
     except S.SessionError:
         check(True, "повторное «Возобновить» работающей сессии — отказ")
+    again.close("Orch")
+    again.send("after close", "Orch")  # как у тестировщика: close_session → send_message
+    snap = again.wait(10)
+    check(snap["state"] == "idle" and snap["last_response"] == "echo: after close"
+          and acp_reports("session/load")[-1]["token_email"] == "a@example.com",
+          "send_message после close_session — продолжает сессию (вход записан заново)")
     again.close("Orch")
     check(H.rule_allows(["command(dotnet *)"], {"kind": "execute", "rawInput": {"CommandLine": "dotnet build"}})
           and not H.rule_allows(["command(git)"], {"kind": "execute", "rawInput": {"CommandLine": "gitx"}})
