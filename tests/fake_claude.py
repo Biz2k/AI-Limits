@@ -133,6 +133,9 @@ def turn(text):
 
 
 def main():
+    if "--mcp-config" in ARGV and not os.path.exists(ARGV[ARGV.index("--mcp-config") + 1]):
+        sys.stderr.write("MCP config file not found\n")  # как настоящий Claude Code: выходит сразу
+        sys.exit(1)
     report(method="start", argv=ARGV, token=(state["token"] or "")[-6:], home=os.environ.get("CLAUDE_CONFIG_DIR"),
            pwsh=os.environ.get("CLAUDE_CODE_USE_POWERSHELL_TOOL"), refresh=os.environ.get("CLAUDE_CODE_SDK_HAS_OAUTH_REFRESH"),
            leaked=sorted(k for k in os.environ if k.upper().startswith("ANTHROPIC") or k.upper() in ("CLAUDECODE",)))

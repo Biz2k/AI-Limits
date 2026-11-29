@@ -328,6 +328,7 @@ class ClaudeSession(H.AcpSession):
         acc = self._account()
         if self.home is None:
             self.home = os.path.join(S.session_dir(self.id), "home")
+        if not os.path.exists(os.path.join(self.home, "mcp.json")):  # без него Claude Code сразу выходит (--mcp-config)
             build_home(self.home, self.spec)
         self.info.update(pid=os.getpid(), ended=None)
         self._set_state("starting")
