@@ -571,6 +571,15 @@ class CodexSession(H.AcpSession):
         self._event("permission", p["title"], decision="allow" if allow else "reject", who=who)
         self._set_state("working" if self.turn else "idle")
 
+    def close(self, who):
+        super().close(who)
+        tmp = os.path.join(self.home or "", ".tmp")  # служебная копия плагинов Codex (с .git) — для продолжения не нужна
+        if self.home and os.path.isdir(tmp):
+            try:
+                S.safe_rmtree(tmp)
+            except OSError:
+                pass
+
     def cancel(self, who):
         if self.turn is None:
             raise S.SessionError("агент сейчас не работает")

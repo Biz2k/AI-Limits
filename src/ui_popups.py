@@ -57,12 +57,13 @@ class PopupsMixin:
                 pass
         return 0, 0, self.root.winfo_screenwidth(), self.root.winfo_screenheight()
 
-    def confirm(self, anchor, title, text, on_yes, at_pointer=False, near=None):
+    def confirm(self, anchor, title, text, on_yes, at_pointer=False, near=None, warn=None):
         """Своё тёмное окно подтверждения (вместо системного) рядом с виджетом anchor, в пределах экрана.
         at_pointer — рядом с указателем мыши (не вплотную) и в пределах главного окна (1.5.2: удаление аккаунта
         из меню — его кнопка исчезает вместе с меню, и окно уезжало в угол экрана).
         near — у точки экрана (x, y), над ней, в пределах её монитора (меню трея: окно программы может быть
-        спрятано). «Да» вызывает on_yes; «Нет», Esc и щелчок мимо окна — закрывают."""
+        спрятано). warn — предупреждение жёлтым над текстом. «Да» вызывает on_yes; «Нет», Esc и щелчок мимо окна —
+        закрывают."""
         self.close_confirm()
         px, py = self.root.winfo_pointerxy()
         ax, ay, aw, ah = (anchor.winfo_rootx(), anchor.winfo_rooty(), anchor.winfo_width(), anchor.winfo_height()) \
@@ -78,6 +79,11 @@ class PopupsMixin:
         box.pack(padx=1, pady=1)
         tk.Label(box, text=title, bg=CARD, fg=FG, font=(FONT, 11, "bold"), anchor="w", justify="left",
                  wraplength=wrap).pack(fill="x")
+        if warn:
+            warn_lb = tk.Label(box, text=warn, bg=CARD, fg=YELLOW, font=(FONT, 9, "bold"), anchor="w", justify="left",
+                               wraplength=wrap)
+            warn_lb.pack(fill="x", pady=(8, 0))
+            p._warn = warn_lb
         tk.Label(box, text=text, bg=CARD, fg=MUTED, font=(FONT, 9), anchor="w", justify="left",
                  wraplength=wrap).pack(fill="x", pady=(8, 14))
         btns = tk.Frame(box, bg=CARD)

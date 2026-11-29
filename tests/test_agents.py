@@ -750,8 +750,11 @@ def test_codex():
           "get_limits model: модели Codex по списку аккаунта")
     M.LIMITS = None
 
+    tmp = os.path.join(S.session_dir(st2["session"]), "home", ".tmp", "plugins", ".git")
+    os.makedirs(tmp)
     for s in (st2["session"], st3["session"]):
         tool("close_session", session=s)
+    check(not os.path.exists(os.path.dirname(os.path.dirname(tmp))), "закрытие: служебная копия плагинов Codex удалена")
     H.HUB.shutdown()  # выход из AI Limits — сессия приостановлена
     check(H.HUB.get(sid).state == "suspended", "выход из окна — сессия Codex приостановлена")
     H.HUB = H.Hub()  # новое окно
@@ -775,11 +778,51 @@ def test_codex():
     os.remove(storage.CODEX_AUTH)
 
 
+def test_purge_delete():
+    """Закрытые сессии старше 7 дней удаляются сами; «Удалить» — закрыть и удалить сразу (владелец 29.11.2026)."""
+    import datetime as dt
+    H.HUB = hub = H.Hub()
+    old = (dt.datetime.now() - dt.timedelta(days=8)).strftime("%Y-%m-%d %H:%M:%S")
+    new = (dt.datetime.now() - dt.timedelta(days=2)).strftime("%Y-%m-%d %H:%M:%S")
+    made = {}
+    for name, kind, state, ended in (("old", "acp", "closed", old), ("fresh", "acp", "closed", new),
+                                     ("paused", "codex", "suspended", old), ("cli", "run", None, old)):
+        sid = f"19990101-00000{len(made)}-{name[:4]}"
+        S._write_json(os.path.join(S.session_dir(sid), "session.json"),
+                      {"id": sid, "email": "a@example.com", "name": "Alpha", "kind": kind, "state": state, "pid": None,
+                       "spec": {"cwd": WORK, "skills": [], "mcp": [], "plugins": [], "allow": []}, "ended": ended,
+                       **({"key": "codex:a@example.com"} if kind == "codex" else {})})
+        made[name] = sid
+    os.makedirs(os.path.join(S.DATA, "probe-dead"))
+    os.utime(os.path.join(S.DATA, "probe-dead"), (time.time() - 7200, time.time() - 7200))
+    ids = {s.id for s in hub.all()}
+    exists = {n: os.path.isdir(S.session_dir(sid)) for n, sid in made.items()}
+    check(exists == {"old": False, "fresh": True, "paused": True, "cli": False}
+          and made["old"] not in ids and made["fresh"] in ids and made["paused"] in ids
+          and not os.path.exists(os.path.join(S.DATA, "probe-dead")),
+          "автоочистка: закрытые старше 7 дней и старые консольные — удалены; свежие и приостановленные — нет")
+    hub.purged = 0
+    hub.all()
+    check(hub.purged > 0, "автоочистка повторяется и при долгой работе окна (раз в час)")
+    sess = hub.start(H._ns(account="alpha", cwd=WORK), owner="Orch", title="del")
+    sess.send("SLOW", "Orch")
+    proc = sess.proc
+    seen = []
+    hub.listeners.append(seen.append)
+    hub.delete(sess.id)
+    check(not os.path.exists(S.session_dir(sess.id)) and sess.id not in {s.id for s in hub.all()}
+          and proc.poll() is not None and sess.id in seen, "«Удалить»: работающая сессия остановлена, папка удалена, окно узнало")
+    time.sleep(0.5)
+    check(not os.path.exists(S.session_dir(sess.id)), "удалённая сессия не создаёт папку заново")
+    r, err = tool("get_session", session=sess.id)
+    check(r["isError"], "удалённой сессии больше нет и для оркестратора")
+
+
 if __name__ == "__main__":
     setup()
     try:
         for t in (test_accounts_and_models, test_catalog, test_run_set, test_profiles_resume_clean, test_token_errors,
-                  test_hub, test_mcp_tools, test_codex, test_mcp_http, test_window_and_sweep):
+                  test_hub, test_mcp_tools, test_codex, test_purge_delete, test_mcp_http, test_window_and_sweep):
             print(t.__name__)
             t()
         print("все проверки агентов прошли")

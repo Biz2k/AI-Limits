@@ -844,9 +844,9 @@ def main():
     pm = app._sess_menu(sid, 200, 200)
     items = {w.cget("text"): w for w in walk_all(pm) if isinstance(w, tk.Label) and w.cget("text")}
     assert list(items) == ["Прервать сессию", "Закрыть сессию", "Возобновить", "Разрешить", "Отклонить",
-                           "Переименовать", "Рабочая папка", "Скопировать ID"], list(items)
+                           "Переименовать", "Рабочая папка", "Скопировать ID", "Удалить"], list(items)
     on = {k for k, w in items.items() if w.bind("<ButtonRelease-1>")}
-    want = {"Прервать сессию", "Закрыть сессию", "Переименовать", "Скопировать ID"}  # сессия работает, разрешения нет
+    want = {"Прервать сессию", "Закрыть сессию", "Переименовать", "Скопировать ID", "Удалить"}  # работает, разрешения нет
     if os.path.isdir("D:\\Work"):
         want.add("Рабочая папка")
     assert on == want, on
@@ -874,6 +874,26 @@ def main():
     ent.insert(0, "лишнее")
     ent._done(False)                                                     # Esc — без изменений
     assert sess.info["title"] == "Отчёт по сборке"
+    # «Удалить» (владелец 29.11.2026): подтверждение; агент работает — с предупреждением
+    deleted, real_delete = [], hub.delete
+    hub.delete = lambda s_id, who="владелец": deleted.append((s_id, who))
+    sess.state = "working"
+    app.delete_session(sid)
+    yield wait(0.3)
+    assert app.confirm_win is not None and "Удалить сессию?" in texts(app.confirm_win), "нет подтверждения удаления"
+    warn = getattr(app.confirm_win, "_warn", None)
+    assert warn and "работает" in warn.cget("text") and warn.cget("fg") == __import__("ui_theme").YELLOW, "нет предупреждения"
+    assert any("Отчёт по сборке" in t for t in texts(app.confirm_win))
+    app.confirm_win.event_generate("<Escape>")
+    yield wait(0.3)
+    assert app.confirm_win is None and not deleted, "Esc удалил сессию"
+    sess.state = "idle"
+    app.delete_session(sid)
+    yield wait(0.3)
+    assert app.confirm_win is not None and getattr(app.confirm_win, "_warn", None) is None, "лишнее предупреждение"
+    app.confirm_win.event_generate("<Return>")
+    yield wait(1, lambda: deleted == [(sid, "владелец")], "«Удалить» не дошло до сессий")
+    hub.delete = real_delete
     assert app._sess_count_lb.cget("text") == "Сессии 1" and app._sess_close_all_btn.winfo_ismapped()
     app.show_tray_menu(400, 400)
     yield wait()

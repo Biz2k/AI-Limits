@@ -17,6 +17,7 @@
     (gemini-4-neon-high, …-xhigh); модель без уровня в имени — уровень не выбирается. Запоминаем по аккаунту в
     models.json папки agents (MCP list_models, 1.7.1).
 """
+import datetime as dt
 import fnmatch
 import json
 import os
@@ -31,6 +32,8 @@ STATES = ("starting", "working", "permission", "idle", "error", "suspended", "cl
 OPEN = ("starting", "working", "permission", "idle", "error")  # процесс есть
 EFFORT_ACP = {"low": "low", "medium": "medium", "high": "high", "xhigh": "xhigh", "max": "xhigh"}
 MAX_EVENTS = 2000
+KEEP_CLOSED_DAYS = 7     # закрытые сессии старше — удаляются сами (владелец 29.11.2026)
+PURGE_EVERY = 3600       # окно может работать неделями — проверять раз в час
 MODELS_FILE = "models.json"  # модели и уровни аккаунтов — из последнего ответа session/new
 _MODELS_LOCK = threading.Lock()
 OUT_LINES, OUT_CHARS = 6, 700  # сколько вывода команды держать в ленте (последние строки)
@@ -285,6 +288,8 @@ class AcpSession:
         with self.lock:
             self.events.append(ev)
             del self.events[:-MAX_EVENTS]
+            if getattr(self, "deleted", False):  # удалённая сессия: папки больше нет — не создавать её заново
+                return ev
             try:
                 with open(self._path("events.jsonl"), "a", encoding="utf-8") as f:
                     f.write(json.dumps(ev, ensure_ascii=False) + "\n")
@@ -294,6 +299,8 @@ class AcpSession:
         return ev
 
     def _save(self):
+        if getattr(self, "deleted", False):
+            return
         with self.lock:
             self.info.update(state=self.state, last_response=self.last_response[-4000:])
             info = {k: v for k, v in self.info.items() if k != "live"}
@@ -670,7 +677,7 @@ class Hub:
 
     def __init__(self):
         self.sessions, self.listeners, self.lock = {}, [], threading.RLock()
-        self.loaded = False
+        self.loaded, self.purged = False, 0.0
 
     def _notify(self, sess):
         for f in list(self.listeners):
@@ -686,6 +693,7 @@ class Hub:
                 return
             self.loaded = True
             S.sweep()  # сессии закрытого окна: файлы входа — удалить
+            self.purge()
             for info in S.all_sessions():
                 if info.get("kind") in ("acp", "codex") and info["id"] not in self.sessions:
                     info.pop("live", None)
@@ -694,6 +702,49 @@ class Hub:
                         self.sessions[info["id"]] = C.CodexSession(self, info)
                     else:
                         self.sessions[info["id"]] = AcpSession(self, info)
+
+    def purge(self, days=KEEP_CLOSED_DAYS):
+        """Удалить закрытые сессии, закрытые больше days дней назад (и сессии консольной версии — run / start), и
+        папки опроса моделей, брошенные упавшим окном. Возвращает число удалённых."""
+        self.purged = time.time()
+        limit, removed = dt.datetime.now() - dt.timedelta(days=days), 0
+        for info in S.all_sessions():
+            closed = info.get("state") == "closed" if info.get("kind") in ("acp", "codex") else bool(info.get("ended"))
+            try:
+                old = dt.datetime.strptime(info.get("ended") or "", "%Y-%m-%d %H:%M:%S") < limit
+            except ValueError:
+                old = False
+            if not (closed and old) or info.get("live"):
+                continue
+            with self.lock:
+                sess = self.sessions.get(info["id"])
+                if sess is not None and sess.state != "closed":
+                    continue
+                self.sessions.pop(info["id"], None)
+            try:
+                S.safe_rmtree(S.session_dir(info["id"]))
+                removed += 1
+            except OSError:
+                pass
+        for d in os.listdir(S.DATA) if os.path.isdir(S.DATA) else []:
+            if d.startswith("probe-"):
+                try:
+                    if time.time() - os.path.getmtime(os.path.join(S.DATA, d)) > 3600:
+                        S.safe_rmtree(os.path.join(S.DATA, d))
+                except OSError:
+                    pass
+        return removed
+
+    def delete(self, sid, who="владелец"):
+        """Закрыть (если открыта) и удалить сессию вместе с лентой и папкой — продолжить её будет нельзя."""
+        sess = self.get(sid)
+        if sess.state != "closed":
+            sess.close(who)
+        sess.deleted = True
+        with self.lock:
+            self.sessions.pop(sid, None)
+        S.safe_rmtree(S.session_dir(sid))
+        self._notify(sess)
 
     def start(self, args, owner=None, title=None):
         """Новая сессия: args — как у agent_sessions (account, skills, mcp, …, cwd)."""
@@ -726,6 +777,8 @@ class Hub:
 
     def all(self, include_closed=True):
         self.load()
+        if time.time() - self.purged > PURGE_EVERY:
+            self.purge()
         with self.lock:
             ss = list(self.sessions.values())
         ss.sort(key=lambda s: s.info.get("started") or "")

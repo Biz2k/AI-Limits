@@ -296,7 +296,10 @@ class SessionsMixin:
                  (T("Рабочая папка"), lambda: self._sess_open_folder(cwd), bool(cwd) and os.path.isdir(cwd),
                   lambda: T("Открыть в Проводнике папку, в которой работает агент")),
                  (T("Скопировать ID"), lambda: self._sess_copy_id(sid), True,
-                  lambda: T("Скопировать ID сессии — по нему оркестратор продолжает работу в ней"))]
+                  lambda: T("Скопировать ID сессии — по нему оркестратор продолжает работу в ней")),
+                 None,
+                 (T("Удалить"), lambda: self.delete_session(sid), True,
+                  lambda: T("Закрыть сессию и удалить её вместе с лентой — продолжить её будет нельзя"))]
         return popup_menu(self._sess_list, x, y, items)
 
     def _sess_rename(self, sid):
@@ -548,6 +551,21 @@ class SessionsMixin:
         self.confirm(anchor, T("Закрыть все сессии?"),
                      T("Сессий: {n}, из них работают сейчас: {active}. Их текущая работа будет прервана; "
                        "закрытую сессию можно позже продолжить.", n=len(ss), active=len(active)), go, near=near)
+
+    def delete_session(self, sid):
+        """Пункт «Удалить» (владелец 29.11.2026): подтверждение; агент работает — в нём предупреждение."""
+        try:
+            s = H.HUB.get(sid)
+        except Exception:
+            return
+        active = s.state in ("starting", "working", "permission")
+
+        def go():
+            threading.Thread(target=lambda: H.HUB.delete(sid, "владелец"), name="sess-delete", daemon=True).start()
+        self.confirm(None, T("Удалить сессию?"),
+                     T("Сессия «{title}» будет закрыта и удалена вместе с лентой — продолжить её будет нельзя.",
+                       title=s.info.get("title") or T("без названия")), go, near=self.root.winfo_pointerxy(),
+                     warn=T("Агент сейчас работает — его текущая работа будет прервана.") if active else None)
 
     def _sess_do_resume(self):
         self._sess_run(lambda s: s.resume("владелец"), T("Сессия возобновлена"))
