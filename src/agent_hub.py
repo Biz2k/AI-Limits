@@ -693,7 +693,8 @@ def remove_dir(path, tries=30, delay=1.0):
 
 
 def account_key(info):
-    """Ключ аккаунта сессии: email Google-аккаунта (agy) или «codex:<email>» (Codex) — почта у них может совпадать."""
+    """Ключ аккаунта сессии: email Google-аккаунта (agy), «codex:<email>» (Codex) или «claude:<email>» (Claude Code) —
+    почта у них может совпадать."""
     return (info.get("key") or info["email"]).lower()
 
 
@@ -720,11 +721,14 @@ class Hub:
             S.sweep()  # сессии закрытого окна: файлы входа — удалить
             self.purge()
             for info in S.all_sessions():
-                if info.get("kind") in ("acp", "codex") and info["id"] not in self.sessions:
+                if info.get("kind") in ("acp", "codex", "claude") and info["id"] not in self.sessions:
                     info.pop("live", None)
                     if info["kind"] == "codex":
                         import codex_sessions as C
                         self.sessions[info["id"]] = C.CodexSession(self, info)
+                    elif info["kind"] == "claude":
+                        import claude_sessions as CL
+                        self.sessions[info["id"]] = CL.ClaudeSession(self, info)
                     else:
                         self.sessions[info["id"]] = AcpSession(self, info)
 
@@ -734,7 +738,8 @@ class Hub:
         self.purged = time.time()
         limit, removed = dt.datetime.now() - dt.timedelta(days=days), 0
         for info in S.all_sessions():
-            closed = info.get("state") == "closed" if info.get("kind") in ("acp", "codex") else bool(info.get("ended"))
+            closed = info.get("state") == "closed" if info.get("kind") in ("acp", "codex", "claude") \
+                else bool(info.get("ended"))
             try:
                 old = dt.datetime.strptime(info.get("ended") or "", "%Y-%m-%d %H:%M:%S") < limit
             except ValueError:
@@ -787,6 +792,17 @@ class Hub:
         info, home = C.open_session(acc, args)
         info.update(owner=owner, title=title or "", title_set=bool(title))
         sess = C.CodexSession(self, info, home)
+        with self.lock:
+            self.sessions[sess.id] = sess
+        sess.start()
+        return sess
+
+    def start_claude(self, acc, args, owner=None, title=None):
+        """Новая сессия Claude Code под аккаунтом Claude (claude_sessions.accounts())."""
+        import claude_sessions as CL
+        info, home = CL.open_session(acc, args)
+        info.update(owner=owner, title=title or "", title_set=bool(title))
+        sess = CL.ClaudeSession(self, info, home)
         with self.lock:
             self.sessions[sess.id] = sess
         sess.start()

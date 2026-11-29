@@ -25,6 +25,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import agent_hub as H  # noqa: E402
 import agent_sessions as S  # noqa: E402
 import cloud  # noqa: E402
+import claude_sessions as CL  # noqa: E402
 import codex_sessions as C  # noqa: E402
 import version  # noqa: E402
 from i18n import T  # noqa: E402
@@ -36,8 +37,8 @@ SERVER = {"name": "ai-limits", "version": version.__version__}
 PROTOCOLS = ("2025-06-18", "2025-03-26", "2024-11-05")
 INSTRUCTIONS = (
     "Runs sub-agents under the owner's saved accounts, several at once: Gemini and other models through the "
-    "Antigravity CLI (agy) on Google accounts, and Codex on ChatGPT accounts — `list_accounts` shows each account's "
-    "`agent` (agy / codex). Sessions live in the AI Limits window: the owner sees each one live in 'Agent sessions', can type into it "
+    "Antigravity CLI (agy) on Google accounts, Codex on ChatGPT accounts and Claude Code on Claude accounts — "
+    "`list_accounts` shows each account's `agent` (agy / codex / claude). Sessions live in the AI Limits window: the owner sees each one live in 'Agent sessions', can type into it "
     "and approve tool permissions; a session survives a restart of your app. Each session gets only what you pass: "
     "skills, MCP servers, plugins, permission rules (allow), model, effort, mode, working folder and instructions. "
     "Call `catalog` first, `list_accounts` for account names; choose an account with limits left — `get_limits` "
@@ -62,7 +63,7 @@ _SET = {  # общая схема набора сессии
                              "for answer_permission or the owner. unsandboxed(...) is refused. Codex: a command is "
                              "matched without its PowerShell wrapper (Write-Output x, not pwsh -Command ...)."},
     "model": {"type": "string", "description": "Model id from list_models: agy, e.g. gemini-4-neon; Codex, e.g. "
-              "gpt-6.1-terra (default — list_accounts)."},
+              "gpt-6.1-terra; Claude Code, e.g. opus or sonnet (default — list_accounts)."},
     "effort": {"type": "string", "enum": list(S.EFFORTS) + ["ultra"],
                "description": "Thinking level; the levels of each model — list_models (agy: max is the same as "
                               "xhigh; ultra — Codex only)."},
@@ -72,7 +73,8 @@ _SET = {  # общая схема набора сессии
                             "approves edits and commands (AI Limits approves them; Codex sessions have no Windows "
                             "sandbox), plan is read-only."},
     "rules": {"type": "string", "description": "Instructions for the session (agy — GEMINI.md, Codex — developer "
-                                             "instructions): text or a file path."},
+                                             "instructions, Claude Code — appended system prompt): text or a file "
+                                             "path."},
 }
 _CWD = {"cwd": {"type": "string", "description": "Absolute working folder; it is trusted automatically."}}
 _WAIT = {"wait": {"type": "boolean", "default": True, "description": "Wait for the agent's answer."},
@@ -88,18 +90,18 @@ TOOLS = [
     {"name": "catalog", "description": "What the owner has: skills with descriptions, MCP server names, plugins, the "
      "owner's own permission rules and settings (for reference only; sessions do not inherit them), efforts, modes.",
      "inputSchema": _obj({}), "annotations": {"readOnlyHint": True}},
-    {"name": "list_accounts", "description": "Saved accounts by name: `agent` agy (Google accounts) or codex "
-     "(ChatGPT accounts), default model and effort, limits in short, open sessions.",
+    {"name": "list_accounts", "description": "Saved accounts by name: `agent` agy (Google accounts), codex "
+     "(ChatGPT accounts) or claude (Claude accounts), default model and effort, limits in short, open sessions.",
      "inputSchema": _obj({}), "annotations": {"readOnlyHint": True}},
     {"name": "get_limits", "description": "Remaining limits of the owner's accounts (Google — Gemini; ChatGPT — "
-     "Codex) as the AI Limits window shows them: week and 5 hours (used / left %, reset time; cached_at = an earlier value), plan, state "
+     "Codex; Claude — Claude Code) as the AI Limits window shows them: week and 5 hours (used / left %, reset time; cached_at = an earlier value), plan, state "
      "(ok; logout = the owner must sign in again; offline; error; loading), open sessions, and `most_left` — the "
      "account with the most weekly limit left. Use it to pick the account for a task. The window refreshes the data "
      "itself (`updated`).",
      "inputSchema": _obj({"account": {"type": "string", "description": "One account (name); all if omitted."},
                           "model": {"type": "string", "description": "Only accounts that have this model count for "
                                     "most_left (has_model: true / false / null = not known yet, see list_models)."},
-                          "agent": {"type": "string", "enum": ["agy", "codex"],
+                          "agent": {"type": "string", "enum": ["agy", "codex", "claude"],
                                     "description": "Only accounts of this agent."}}),
      "annotations": {"readOnlyHint": True}},
     {"name": "list_models", "description": "Models (the sub-agents' 'agents') and thinking levels of an account, as "
@@ -174,11 +176,15 @@ def _accounts():
         out += C.accounts()
     except Exception:
         pass
+    try:
+        out += CL.accounts()
+    except Exception:
+        pass
     return out
 
 
 def _agent(acc):
-    return "codex" if acc["kind"] == C.KIND else "agy"
+    return {C.KIND: "codex", CL.KIND: "claude"}.get(acc["kind"], "agy")
 
 
 def _mcp_account(query):
@@ -216,7 +222,7 @@ def _snap(sess, wait, timeout, events=0):
 
 
 def tool_catalog(args):
-    return dict(S.catalog(), codex=C.catalog())
+    return dict(S.catalog(), codex=C.catalog(), claude=CL.catalog())
 
 
 def _defaults(email, cfg=None):
@@ -267,8 +273,10 @@ def tool_get_limits(args):
     if args.get("model"):
         for a, x in zip(accs, out):
             known = (H.load_models(a["key"]) or {}).get("models")
-            want = args["model"] if a["kind"] == C.KIND else H.model_options({"model": args["model"]}, a["email"])[0]
-            x["has_model"] = None if known is None else want in {m["model"] for m in known}
+            want = args["model"] if a["kind"] in (C.KIND, CL.KIND) else \
+                H.model_options({"model": args["model"]}, a["email"])[0]
+            x["has_model"] = None if known is None else \
+                want in {m["model"] for m in known} | {m.get("resolved") for m in known}
         ok = [x for x in ok if x["has_model"]] or [x for x in ok if x["has_model"] is None]
     best = max(ok, key=lambda x: (x["week"]["left_percent"], (x.get("five_hours") or {}).get("left_percent", 100)),
                default=None)
@@ -279,8 +287,8 @@ def tool_list_accounts(args):
     cfg, lim = S.load_config(), (_limits() or {}).get("accounts", {})
     out = []
     for acc in [a for a in _accounts() if a["mcp"]]:  # исключённые владельцем не показываются
-        if acc["kind"] == C.KIND:
-            m, signed = C.default_for(acc), True
+        if acc["kind"] in (C.KIND, CL.KIND):
+            m, signed = (C if acc["kind"] == C.KIND else CL).default_for(acc), True
         else:
             m = H.default_for(acc["email"]) if H.load_models(acc["email"]) else _defaults(acc["email"], cfg)
             signed = bool(acc["refresh_token"])
@@ -296,14 +304,14 @@ def tool_list_accounts(args):
 
 def tool_list_models(args):
     acc = _mcp_account(args["account"])
-    codex = acc["kind"] == C.KIND
+    mod = {C.KIND: C, CL.KIND: CL}.get(acc["kind"])
     data, source = (None, "") if args.get("refresh") else (H.load_models(acc["key"]), "last session")
     if not data:
-        data = C.probe_models(acc) if codex else H.probe_models(acc["email"])
-        source = "asked Codex now" if codex else "asked agy now"
+        data = mod.probe_models(acc) if mod else H.probe_models(acc["email"])
+        source = f"asked {_agent(acc)} now"
     if not data:
         raise S.SessionError("агент не прислал список моделей")
-    m = C.default_for(acc) if codex else H.default_for(acc["email"])
+    m = mod.default_for(acc) if mod else H.default_for(acc["email"])
     return {"account": acc["name"], "agent": _agent(acc), "default": {"model": m.get("model"), "effort": m.get("effort")},
             "models": data.get("models") or [], "modes": data.get("modes") or [], "as_of": data.get("at"),
             "source": source}
@@ -328,6 +336,9 @@ def _start(args):
         return H.HUB.start_codex(acc, _ns(dict(args, account=acc["key"])), owner=_client(), title=args.get("title"))
     if args.get("effort") == "ultra":
         raise S.SessionError("уровень ultra — только у Codex")
+    if acc["kind"] == CL.KIND:
+        CL.check_model(acc, args.get("model"), args.get("effort"))
+        return H.HUB.start_claude(acc, _ns(dict(args, account=acc["key"])), owner=_client(), title=args.get("title"))
     args = dict(args, account=acc["email"])
     H.check_model(args["account"], args.get("model"), args.get("effort"))
     return H.HUB.start(_ns(args), owner=_client(), title=args.get("title"))

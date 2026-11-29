@@ -75,9 +75,10 @@ class SessionsMixin:
         info = getattr(self, "tile_info", {}) or {}
         for key, card in getattr(self, "cards", {}).items():
             t = info.get(key) or {}
-            if t.get("kind") not in ("google", "chatgpt") or not t.get("email") or not hasattr(card, "set_sessions"):
+            if t.get("kind") not in ("google", "chatgpt", "claude") or not t.get("email") \
+                    or not hasattr(card, "set_sessions"):
                 continue
-            acct = t["email"].lower() if t["kind"] == "google" else t["ident"]  # ChatGPT — сессии Codex
+            acct = t["email"].lower() if t["kind"] == "google" else t["ident"]  # ChatGPT — Codex, Claude — Claude Code
             card.set_sessions([(s.hub.number(s), s.id, s.state) for s in H.HUB.by_account(acct)])
 
     # ------------------------------------------------ окно

@@ -301,19 +301,28 @@ def is_offline(e):
 
 
 # ================================================================ Claude Code
+# Обновление токена Claude — по одному: окно (лимиты) и сессии Claude Code (claude_session_token) — из разных потоков.
+_CLAUDE_LOCK = threading.RLock()
+CLAUDE_SESSION_BEFORE = 1800  # профиль для сессии: обновить заранее, если до истечения меньше 30 минут
+
+
+def _claude_refresh(o, save):
+    d = http_json(CLAUDE_TOKEN_URL, {"grant_type": "refresh_token",
+                                     "refresh_token": o["refreshToken"],
+                                     "client_id": CLAUDE_CLIENT_ID},
+                  headers={"User-Agent": "claude-code/2.0"})
+    o["accessToken"] = d["access_token"]
+    if d.get("refresh_token"):
+        o["refreshToken"] = d["refresh_token"]
+    o["expiresAt"] = int((time.time() + d.get("expires_in", 3600)) * 1000)
+    save(o)
+
+
 def _claude_usage(o, save):
     """Лимиты по входу claudeAiOauth o. Токен истёк (или истечёт в ближайшую минуту) — обновляем и сохраняем
     через save(o), так же, как это делает сам Claude Code."""
     if o.get("expiresAt", 0) < (time.time() + 60) * 1000:
-        d = http_json(CLAUDE_TOKEN_URL, {"grant_type": "refresh_token",
-                                         "refresh_token": o["refreshToken"],
-                                         "client_id": CLAUDE_CLIENT_ID},
-                      headers={"User-Agent": "claude-code/2.0"})
-        o["accessToken"] = d["access_token"]
-        if d.get("refresh_token"):
-            o["refreshToken"] = d["refresh_token"]
-        o["expiresAt"] = int((time.time() + d.get("expires_in", 3600)) * 1000)
-        save(o)
+        _claude_refresh(o, save)
 
     u = http_json(CLAUDE_USAGE_URL, headers={
         "Authorization": "Bearer " + o["accessToken"],
@@ -332,7 +341,47 @@ def _claude_usage(o, save):
             "extra_usage": ex.get("is_enabled", False)}
 
 
+def _claude_login(profile):
+    """(claudeAiOauth, save) — вход профиля AI Limits или вход самого Claude Code."""
+    if profile is not None:
+        data = accounts.read_secret(profile)
+        o = data.get("claudeAiOauth") or {}
+
+        def save_profile(o):
+            data["claudeAiOauth"] = o
+            accounts.write_secret(profile, data)
+        return o, save_profile
+    with open(storage.CLAUDE_CREDS, encoding="utf-8") as f:
+        o = json.load(f).get("claudeAiOauth") or {}
+
+    def save_main(o):
+        with open(storage.CLAUDE_CREDS, encoding="utf-8") as f:
+            fresh = json.load(f)
+        fresh.setdefault("claudeAiOauth", {}).update(o)
+        storage.atomic_write_json(storage.CLAUDE_CREDS, fresh)
+    return o, save_main
+
+
+def claude_session_token(profile=None, stale=None):
+    """Access-токен для сессии Claude Code (CLAUDE_CODE_OAUTH_TOKEN, 1.7.2): refresh-токен сессии не даётся —
+    обновляет только AI Limits. Профиль — заранее (меньше 30 минут) или если сессия получила 401 на `stale`; вход
+    самого Claude Code — только когда истёк или на 401 (как и раньше при опросе лимитов)."""
+    with _CLAUDE_LOCK:
+        o, save = _claude_login(profile)
+        if not o.get("accessToken"):
+            raise RuntimeError("нет входа Claude для сессии")
+        before = CLAUDE_SESSION_BEFORE if profile is not None else 60
+        if o.get("expiresAt", 0) < (time.time() + before) * 1000 or (stale and o["accessToken"] == stale):
+            _claude_refresh(o, save)
+        return o["accessToken"]
+
+
 def claude_fetch(profile=None):
+    with _CLAUDE_LOCK:
+        return _claude_fetch(profile)
+
+
+def _claude_fetch(profile=None):
     """Лимиты Claude: по входу Claude Code (~/.claude/.credentials.json) или по своему профилю AI Limits."""
     if profile is not None:
         data = accounts.read_secret(profile)

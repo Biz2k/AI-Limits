@@ -655,7 +655,7 @@ def main():
             assert _json.loads(resp.read())["result"]["serverInfo"]["name"] == "ai-limits"
         import mcp_server as _M                                            # get_limits: лимиты плиток окна
         lim = _M.LIMITS()
-        assert set(lim["accounts"]) == {"a@example.com", "b@example.com"} and lim["updated"], lim
+        assert set(lim["accounts"]) == {"a@example.com", "b@example.com", "claude:me@example.com"} and lim["updated"], lim
         assert all(v["state"] == "ok" and "week" in v and "five_hours" in v for v in lim["accounts"].values()), lim
         yield wait(0.3)
         copy_btn = app._menu["copy_prompt"]

@@ -36,6 +36,7 @@ import i18n  # noqa: E402
 
 i18n.set_lang("ru")
 storage.CODEX_AUTH = os.path.join(TMP, "codexhome", "auth.json")  # не настоящий вход Codex владельца
+storage.CLAUDE_CREDS = os.path.join(TMP, "claudehome", ".claude", ".credentials.json")  # и не Claude Code
 import agent_sessions as S  # noqa: E402
 import mcp_server as M  # noqa: E402
 import agent_hub as H  # noqa: E402
@@ -738,7 +739,7 @@ def test_codex():
     root, n_login = S.sessions_root(), len(cx_reports("account/login/start"))
     dirs = set(os.listdir(root))
     _, lm = tool("list_models", account="p", refresh=True)
-    check(lm["source"] == "asked Codex now" and len(cx_reports("account/login/start")) == n_login + 1
+    check(lm["source"] == "asked codex now" and len(cx_reports("account/login/start")) == n_login + 1
           and set(os.listdir(root)) == dirs and not [d for d in os.listdir(S.DATA) if d.startswith("probe-")],
           "list_models refresh: спросил Codex без сессии и папки")
     _, sa = tool("start_session", account="p", cwd=WORK, mode="auto", skills=["cs2"], prompt="PERM Remove-Item z")
@@ -817,6 +818,138 @@ def test_codex():
     os.remove(storage.CODEX_AUTH)
 
 
+def cc_reports(method=None):
+    p = os.environ["FAKE_CLAUDE_OUT"]
+    rows = [json.loads(x) for x in open(p, encoding="utf-8").read().splitlines()] if os.path.exists(p) else []
+    return [r for r in rows if method is None or r.get("method") == method]
+
+
+def test_claude():
+    """Сессии Claude Code (claude -p, потоковый JSON): аккаунты Claude, вход только access-токеном в окружении,
+    набор, ход, разрешения, правило, прерывание, новый токен, ошибка хода, аккаунт Claude Code, модели, продолжение."""
+    import accounts as A
+    import cloud
+    import claude_sessions as CL
+    exp_ms = int((time.time() + 8 * 3600) * 1000)
+    main_tok = "sk-ant-oat01-main-token-aaaa"
+    write(storage.CLAUDE_CREDS, json.dumps({"claudeAiOauth": {"accessToken": main_tok, "refreshToken": "sk-ant-ort01-main-rt",
+                                                               "expiresAt": exp_ms}}))
+    main_before = open(storage.CLAUDE_CREDS, "rb").read()
+    prof = {"kind": "claude", "email": "q@example.com", "dir": "claude-test"}
+    A.save_profiles([prof])
+    os.makedirs(os.path.join(A.profiles_dir(), "claude-test"), exist_ok=True)
+    prof_tok = "sk-ant-oat01-prof-token-bbbb"
+    A.write_secret(prof, {"claudeAiOauth": {"accessToken": prof_tok, "refreshToken": "sk-ant-ort01-prof-rt",
+                                            "expiresAt": exp_ms}})
+    real_claude = os.path.dirname(storage.CLAUDE_CREDS)
+    write(os.path.join(os.path.dirname(real_claude), ".claude.json"), json.dumps({"mcpServers": {
+        "ccx": {"command": "ccx.exe", "args": ["-a"], "env": {"K": MCP_SECRET}},
+        "ai-limits": {"type": "http", "url": "http://127.0.0.1:1/mcp"}}}))
+    write(os.path.join(real_claude, "skills", "ccs", "SKILL.md"), "\ufeff---\nname: ccs\ndescription: claude skill\n---\n")
+    os.environ.update(CLAUDE_EXE=os.path.join(HERE, "fake_claude.py"), FAKE_CLAUDE_OUT=os.path.join(TMP, "claude.jsonl"),
+                      ANTHROPIC_API_KEY="must-not-leak", CLAUDECODE="1")
+    real_ide = A.claude_ide_email
+    A.claude_ide_email = lambda: "c@example.com"
+    H.HUB = H.Hub()
+    M.LIMITS = None
+    try:
+        accs = {a["name"]: a for a in CL.accounts()}
+        check(set(accs) == {"q", "c"} and accs["q"]["key"] == "claude:q@example.com" and accs["q"]["profile"]
+              and accs["c"]["profile"] is None, "аккаунты Claude: профиль и аккаунт Claude Code")
+        _, cat = tool("catalog")
+        check([s["name"] for s in cat["claude"]["skills"]] == ["ccs"] and [m["name"] for m in cat["claude"]["mcp"]] == ["ccx"],
+              "catalog: навыки и MCP Claude Code владельца (без ai-limits)")
+        _, acc = tool("list_accounts")
+        check([(a["name"], a["agent"]) for a in acc["accounts"] if a["agent"] == "claude"] == [("q", "claude"), ("c", "claude")],
+              "list_accounts: аккаунты claude")
+        _, st = tool("start_session", account="q", cwd=WORK, title="CC", prompt="hi", skills=["ccs"], mcp=["ccx"],
+                     allow=["command(git *)"], rules="be brief", mode="accept-edits")
+        sid = st["session"]
+        check(st["state"] == "idle" and st["last_response"] == "echo: hi" and st["agent"] == "claude"
+              and st["config"]["model"] == "default" and st["config"]["thought_level"] == "medium",
+              "сессия Claude Code: ответ, модель по умолчанию, уровень medium")
+        sess = H.HUB.get(sid)
+        check([e["kind"] for e in sess.events] == ["user", "thought", "agent"] and sess.events[2]["text"] == "echo: hi",
+              "лента: сообщение, размышление, ответ (полный текст не задвоен)")
+        start = cc_reports("start")[-1]
+        argv = start["argv"]
+        home = os.path.join(S.session_dir(sid), "home")
+        check(start["token"] == prof_tok[-6:] and start["home"] == home and start["pwsh"] == "0" and start["refresh"] == "1"
+              and start["leaked"] == [] and "--permission-prompt-tool" in argv and argv[argv.index("--permission-mode") + 1] == "acceptEdits"
+              and argv[argv.index("--effort") + 1] == "medium" and argv[argv.index("--append-system-prompt") + 1] == "be brief",
+              "запуск: токен профиля в окружении, свой дом, PowerShell выкл., разрешения — хозяину, режим, уровень, правила")
+        conf = json.load(open(os.path.join(home, "mcp.json"), encoding="utf-8"))
+        check(list(conf["mcpServers"]) == ["ccx"] and open(os.path.join(home, "skills", "ccs", "SKILL.md"), "rb").read().startswith(b"---")
+              and not os.path.exists(os.path.join(home, ".credentials.json")), "дом: выбранные MCP и навык без BOM, файла входа нет")
+        dump = "".join(open(os.path.join(r, f), encoding="utf-8", errors="ignore").read()
+                       for r, _, fs in os.walk(S.session_dir(sid)) for f in fs)
+        check(prof_tok not in dump and "sk-ant-ort01" not in dump, "в папке сессии нет токенов")
+        _, st = tool("send_message", session=sid, text="PERM git status")
+        ev = next(e for e in reversed(sess.events) if e["kind"] == "tool")
+        check(st["last_response"] == "allowed" and ev["text"] == "git status" and ev.get("output") == "line A\nline B of git status"
+              and cc_reports("can_use_tool")[-1]["behavior"] == "allow", "правило command(git *) — разрешено само; вывод")
+        _, st = tool("send_message", session=sid, text="PERM rm -rf x")
+        check(st["state"] == "permission" and st["pending_permission"]["title"] == "rm -rf x", "нет правила — ждёт решения")
+        _, st = tool("answer_permission", session=sid, allow=False)
+        check(st["last_response"] == "denied" and cc_reports("can_use_tool")[-1]["behavior"] == "deny", "отказ дошёл")
+        _, st = tool("send_message", session=sid, text="EDIT D:\\\\x.txt")
+        check(st["state"] == "permission" and "x.txt" in st["pending_permission"]["title"], "правка — ждёт решения")
+        _, st = tool("answer_permission", session=sid, allow=True)
+        check(st["last_response"] == "allowed" and cc_reports("can_use_tool")[-1]["updated"]["file_path"].endswith("x.txt"),
+              "разрешение: Claude Code получил вход инструмента обратно")
+        sess.send("SLOW", "Orch")
+        time.sleep(0.5)
+        tool("cancel_turn", session=sid)
+        check(sess.wait(10)["state"] == "idle" and any(e["kind"] == "note" and e["text"] == "ход прерван" for e in sess.events),
+              "прерывание хода (interrupt)")
+        calls = []
+
+        def fake_refresh(o, save):
+            calls.append(1)
+            o["accessToken"] = "sk-ant-oat01-prof-token-NEW1"
+            save(o)
+        real_refresh, cloud._claude_refresh = cloud._claude_refresh, fake_refresh
+        try:
+            _, st = tool("send_message", session=sid, text="REFRESH")
+        finally:
+            cloud._claude_refresh = real_refresh
+        rf = cc_reports("oauth_token_refresh")[-1]
+        check(st["last_response"] == "refreshed" and rf["changed"] and rf["got"] == "n-NEW1"[-6:] and calls == [1],
+              "401 → Claude Code просит токен: AI Limits обновляет вход профиля и отдаёт новый")
+        _, st = tool("send_message", session=sid, text="FAIL")
+        check(st["state"] == "error" and "500" in sess.events[-1]["text"], "ход не удался — ошибка в ленте")
+        _, st2 = tool("start_session", account="c", cwd=WORK, prompt="hello")
+        check(st2["last_response"] == "echo: hello" and cc_reports("start")[-1]["token"] == main_tok[-6:]
+              and open(storage.CLAUDE_CREDS, "rb").read() == main_before, "аккаунт Claude Code: его вход только читается")
+        _, lm = tool("list_models", account="c")
+        check(lm["agent"] == "claude" and [m["model"] for m in lm["models"]] == ["default", "opus", "haiku"]
+              and lm["default"] == {"model": "default", "effort": "medium"}, "list_models Claude: из сессии")
+        n = len(cc_reports("start"))
+        _, lm = tool("list_models", account="q", refresh=True)
+        check(lm["source"] == "asked claude now" and len(cc_reports("start")) == n + 1
+              and not [d for d in os.listdir(S.DATA) if d.startswith("probe-")], "list_models refresh: спросил без сессии")
+        r, err = tool("start_session", account="q", cwd=WORK, model="haiku", effort="max")
+        check(r["isError"] and "low, medium, high" in err, "у модели нет уровня — ошибка до открытия")
+        r, err = tool("start_session", account="q", cwd=WORK, effort="ultra")
+        check(r["isError"] and "Codex" in err, "ultra у Claude — ошибка")
+        _, lim = tool("get_limits", model="opus")
+        tool("close_session", session=st2["session"])
+        tool("close_session", session=sid)
+        _, st = tool("send_message", session=sid, text="after close")
+        check(st["last_response"] == "echo: after close" and cc_reports("start")[-1]["argv"][-2:] == ["--resume", sess.info["claude_session"]],
+              "send_message после close_session — продолжение (--resume той же беседы)")
+        tool("close_session", session=sid)
+        H.HUB.shutdown()
+        H.HUB = H.Hub()
+        check(isinstance(H.HUB.get(sid), CL.ClaudeSession), "после перезапуска окна — та же сессия Claude Code")
+    finally:
+        A.claude_ide_email = real_ide
+        for k in ("ANTHROPIC_API_KEY", "CLAUDECODE"):
+            os.environ.pop(k, None)
+        os.remove(A.profiles_file())
+        os.remove(storage.CLAUDE_CREDS)
+
+
 def test_palette():
     """Цвета состояний в окне сессий — как у квадратиков на плитке (владелец 29.11.2026)."""
     import ui_cards
@@ -874,7 +1007,7 @@ if __name__ == "__main__":
     setup()
     try:
         for t in (test_accounts_and_models, test_catalog, test_run_set, test_profiles_resume_clean, test_token_errors,
-                  test_hub, test_mcp_tools, test_codex, test_palette, test_purge_delete, test_mcp_http, test_window_and_sweep):
+                  test_hub, test_mcp_tools, test_codex, test_claude, test_palette, test_purge_delete, test_mcp_http, test_window_and_sweep):
             print(t.__name__)
             t()
         print("все проверки агентов прошли")
