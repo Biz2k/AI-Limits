@@ -270,10 +270,16 @@ def test_hub():
                                         "thought_levels": ["low", "medium", "high", "xhigh"]},
           "config: что agy выставил в сессии и уровни её модели")
     ms = H.load_models("a@example.com")
-    check([m["model"] for m in ms["models"]] == ["gemini-4-neon", "gemini-4-carbon", "gemini-pro-orchestrator"]
+    check([m["model"] for m in ms["models"]] == ["gemini-4-neon", "gemini-4-carbon", "gemini-pro-orchestrator",
+                                                 "gpt-oss-120b-medium"]
+          and ms["models"][3] == {"model": "gpt-oss-120b-medium", "name": "GPT-OSS 120B", "levels": [],
+                                  "note": "fixed thinking level (medium)"}
+          and H.model_options({"model": "gpt-oss-120b-medium"}, "a@example.com") == ("gpt-oss-120b-medium", None)
+          and H.model_options({"model": "gemini-4-neon-low"}, "a@example.com") == ("gemini-4-neon", "low")
           and ms["models"][1]["levels"] == ["low", "medium", "high"] and ms["models"][2]["levels"] == []
           and ms["modes"][0] == {"mode": "default", "description": "d-default"},
-          "модели аккаунта (уровни — из имён agy, без уровня — фиксированный) — в models.json")
+          "модели аккаунта (уровни — из имён agy, без уровня — фиксированный, модель agy с уровнем в имени — "
+          "одна, не дробится) — в models.json")
     check(skills_of(sess.id) == ["s1"], "навыки — только выбранные")
     sess.send("hello", "Orch")
     snap = sess.wait(10)

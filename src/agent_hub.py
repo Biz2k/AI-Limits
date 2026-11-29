@@ -83,9 +83,9 @@ def parse_config(res):
     names = {x.get("value"): x.get("name") for x in (opts.get("model") or {}).get("options") or []
              if isinstance(x, dict) and x.get("value")}
     bases, levels = list(names), {}
-    for mid in avail:
+    for mid in avail:  # имя, которое agy сам даёт как модель (gpt-oss-120b-medium), — модель, а не модель + уровень
         base, _, lvl = mid.rpartition("-")
-        if base and lvl in S.EFFORTS:
+        if mid not in names and base and lvl in S.EFFORTS:
             levels.setdefault(base, []).append(lvl)
         else:
             levels.setdefault(mid, [])
@@ -93,8 +93,9 @@ def parse_config(res):
     models = []
     for b in bases:
         lv = sorted(set(levels.get(b, [])), key=list(S.EFFORTS).index)
-        models.append(dict({"model": b, "name": names.get(b) or b, "levels": lv},
-                           **({} if lv else {"note": "fixed thinking level"})))
+        own = b.rpartition("-")[2]
+        note = "fixed thinking level" + (f" ({own})" if own in S.EFFORTS else "")
+        models.append(dict({"model": b, "name": names.get(b) or b, "levels": lv}, **({} if lv else {"note": note})))
     modes = [{"mode": x.get("value"), "description": x.get("description") or x.get("name") or ""}
              for x in (opts.get("mode") or {}).get("options") or [] if isinstance(x, dict)]
     return current, allowed, {"models": models, "modes": modes}
@@ -173,7 +174,8 @@ def model_options(spec, email):
     args = S.model_for(email, spec.get("model"), spec.get("effort"))
     model = args[args.index("--model") + 1] if "--model" in args else None
     effort = args[args.index("--effort") + 1] if "--effort" in args else None
-    if model:
+    known = {m.get("model") for m in (load_models(email) or {}).get("models") or []}
+    if model and model not in known:  # gemini-4-neon-low → модель + уровень; gpt-oss-120b-medium — модель agy
         base, _, lvl = model.rpartition("-")
         if base and lvl in S.EFFORTS:
             model, effort = base, effort or lvl

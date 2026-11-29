@@ -46,9 +46,10 @@ pending_answers = {}
 # модели и настройки, как их присылает agy 1.5.19 (уровень — в имени модели; у Orchestrator уровня нет)
 CONFIG = {"model": "gemini-4-neon", "thought_level": "high", "mode": "default"}
 MODEL_OPTS = [("gemini-4-neon", "Gemini 4 Neon"), ("gemini-4-carbon", "Gemini 4 Carbon"),
-              ("gemini-pro-orchestrator", "Orchestrator (Carbon)")]
+              ("gemini-pro-orchestrator", "Orchestrator (Carbon)"), ("gpt-oss-120b-medium", "GPT-OSS 120B")]
 AVAILABLE = ["gemini-4-neon-high", "gemini-4-neon-xhigh", "gemini-4-neon-medium", "gemini-4-neon-low",
-             "gemini-4-carbon-medium", "gemini-4-carbon-high", "gemini-4-carbon-low", "gemini-pro-orchestrator"]
+             "gemini-4-carbon-medium", "gemini-4-carbon-high", "gemini-4-carbon-low", "gemini-pro-orchestrator",
+             "gpt-oss-120b-medium"]
 
 
 def config_options():
