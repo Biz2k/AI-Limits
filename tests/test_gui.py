@@ -700,15 +700,24 @@ def main():
     assert app.sessions_btn.winfo_rootx() < app.refresh_btn.winfo_rootx() < app.menu_btn.winfo_rootx()
     assert not app.cards["b@example.com"].sess_marks                     # у другого аккаунта значков нет
     yield wait(0.3)                                                    # значок показан на экране
-    # номера — квадратики на боковой полоске, немного шире её (1.7.1, владелец)
+    # номера — на боковой полоске, размера прежних значков; белая рамка 1 px слева и справа — внутри (владелец)
     mk = card.sess_marks[0]
-    assert str(mk.place_info()["in"]) == str(card.strip) and mk.winfo_width() > card.strip.winfo_width()
-    assert mk.winfo_width() - card.strip.winfo_width() <= 4                  # торчит немного
-    assert mk.winfo_rooty() - card.strip.winfo_rooty() <= 10                 # сверху полоски
+    box = mk.box
+    probe = tk.Label(root, text="1", font=card.MARK_FONT, padx=card.MARK_PADX, pady=0)
+    assert (box.winfo_width(), box.winfo_height()) == (probe.winfo_reqwidth(), probe.winfo_reqheight()), \
+        (box.winfo_width(), box.winfo_height(), probe.winfo_reqwidth(), probe.winfo_reqheight())
+    probe.destroy()
+    assert str(box.place_info()["in"]) == str(card.strip) and box.cget("bg") == "#ffffff"
+    assert mk.winfo_rootx() - box.winfo_rootx() == 1 and mk.winfo_width() == box.winfo_width() - 2
+    assert mk.winfo_height() == box.winfo_height()                          # сверху и снизу рамки нет
+    left = box.winfo_rootx() - card.strip.winfo_rootx()
+    right = box.winfo_rootx() + box.winfo_width() - card.strip.winfo_rootx() - card.strip.winfo_width()
+    assert abs(left + right) <= 1 and card.frame.winfo_rootx() <= box.winfo_rootx() + 1 + abs(left), (left, right)
+    assert box.winfo_rooty() - card.strip.winfo_rooty() <= 10                # сверху полоски
     card.set_sessions([(1, "s1", "idle"), (2, "s2", "working")])
     yield wait(0.2)
     m1, m2 = card.sess_marks
-    assert 2 <= m2.winfo_rooty() - (m1.winfo_rooty() + m1.winfo_height()) <= 4, "зазор между квадратиками"
+    assert 2 <= m2.box.winfo_rooty() - (m1.box.winfo_rooty() + m1.box.winfo_height()) <= 4, "зазор между квадратиками"
     assert m2.cget("bg") != m1.cget("bg")                                    # цвет — по состоянию
     app.toggle("a@example.com")                                              # свёрнутая: 4 сессии не помещаются — число
     yield wait(0.4)
@@ -720,7 +729,7 @@ def main():
     card.set_sessions([(1, "s1", "idle"), (2, "s2", "idle"), (3, "s3", "idle"), (4, "s4", "idle")])
     yield wait(0.3)
     cnt = card.sess_marks[0]
-    assert cnt.cget("text") == "4" and int(cnt.cget("highlightthickness")) == 1   # обведён — не спутать с номером
+    assert cnt.cget("text") == "4" and cnt.ring and cnt.winfo_height() == cnt.box.winfo_height() - 2  # обведён
     app.toggle("a@example.com")
     yield wait(0.4)
     assert set(card.outer.grid_info()["sticky"]) == set("nsew")
@@ -951,16 +960,18 @@ def main():
 
     status = app.status.cget("text")
     assert status.startswith("Обновлено") and "авто" not in status, status
-    # шапка в одну строку (1.7.1, владелец): «AI Limits», «Обновлено», «макс.», кнопки; места мало — прячутся
-    # по очереди «AI Limits», «Обновлено», «макс.», кнопки всегда целиком, высота шапки не меняется
+    # шапка в одну строку (1.7.1, владелец): «AI Limits», две строки «Обновлено» над «макс.», кнопки; места мало —
+    # прячется «AI Limits», затем то, что не влезает; кнопки всегда целиком, высота шапки не меняется
     w_keep, h_keep = root.winfo_width(), root.winfo_height()
     root.geometry(f"{w_keep + 400}x{h_keep}")
     yield wait(0.4)
     hdr_h = app.hdr.winfo_height()
-    assert app._hdr_state == (True, True, True), app._hdr_state
+    assert app._hdr_state == (True, True, True, 0), app._hdr_state
     assert app.status_row.master is app.hdr and app.footer.master is app.status_row and app.footer.winfo_ismapped()
-    assert (app.hdr_title.winfo_rootx() < app.status.winfo_rootx() < app.footer.winfo_rootx()
-            < app.sessions_btn.winfo_rootx() < app.refresh_btn.winfo_rootx() < app.menu_btn.winfo_rootx())
+    assert (app.hdr_title.winfo_rootx() < app.status.winfo_rootx() < app.sessions_btn.winfo_rootx()
+            < app.refresh_btn.winfo_rootx() < app.menu_btn.winfo_rootx())
+    assert app.footer.winfo_rootx() == app.status.winfo_rootx()               # «макс.» — под «Обновлено»
+    assert app.footer.winfo_rooty() >= app.status.winfo_rooty() + app.status.winfo_height() - 1
     assert app.hdr_title.cget("text") == "AI Limits"
     seen = []
     for width in range(w_keep + 400, 300, -40):
@@ -973,8 +984,26 @@ def main():
         assert abs(app.hdr.winfo_height() - hdr_h) <= 1, (width, app.hdr.winfo_height(), hdr_h)
         assert (app.hdr_title.cget("text") == "AI Limits") == app._hdr_state[0]
     order = [s for i, s in enumerate(seen) if i == 0 or s != seen[i - 1]]
-    assert order[0] == (True, True, True) and order[1] == (False, True, True), order   # первой уходит «AI Limits»
-    assert (False, False, True) in order or (False, False, False) in order, order
+    assert order[0][:3] == (True, True, True) and order[1][:3] == (False, True, True), order  # первой — «AI Limits»
+    assert any(not s[1] or not s[2] for s in order), order
+    # сообщение — в две строки на месте «Обновлено» и «макс.»; длинное — обрезается, целиком в подсказке
+    root.geometry(f"{w_keep + 400}x{h_keep}")
+    yield wait(0.3)
+    app.say("Antigravity теперь работает под очень-длинный-адрес-для-проверки-переноса@example.com — "
+            "можно продолжать работу в программе", G.GREEN)
+    yield wait(0.2)
+    assert not app.footer.winfo_ismapped() and app.status.winfo_ismapped()
+    assert int(app.status.cget("height")) == 2 and int(str(app.status.cget("wraplength"))) > 0
+    assert abs(app.hdr.winfo_height() - hdr_h) <= 1
+    for width in (w_keep + 400, w_keep):
+        root.geometry(f"{width}x{h_keep}")
+        yield wait(0.2)
+        assert app.status.winfo_rootx() + app.status.winfo_width() <= app.sessions_btn.winfo_rootx(), width
+    app.status_sticky = 0
+    app.set_status_updated()
+    yield wait(0.2)
+    assert app.footer.winfo_ismapped() or not app._hdr_state[2]
+    assert int(app.status.cget("height")) == 0
     root.geometry(f"{w_keep}x{h_keep}")
     yield wait(0.4)
     labels = app.footer.winfo_children()

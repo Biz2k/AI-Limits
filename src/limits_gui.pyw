@@ -119,11 +119,20 @@ class App(PopupsMixin, TrayMixin, HistoryMixin, LayoutMixin, AccountsMixin, Sess
         self._update_info = None
         self._update_checking = False
         self._update_downloading = False
-        # «Обновлено ЧЧ:ММ» (и сообщения) и «макс. email 100%» — в той же строке, справа от «AI Limits»
+        # справа от «AI Limits» — две строки друг над другом: «Обновлено ЧЧ:ММ» и «макс. email 100%»; сообщение
+        # (say) — тоже в две строки на их месте, пока показывается (владелец 29.11.2026)
         self.status_row = tk.Frame(hdr, bg=BG)
         self.status_row.pack(side="left", fill="x", expand=True, padx=(0, 8))
-        self.status = tk.Label(self.status_row, text="", bg=BG, fg=FAINT, font=(FONT, 9), anchor="w")
+        self.status = tk.Label(self.status_row, text="", bg=BG, fg=FAINT, font=(FONT, 9), anchor="nw",
+                               justify="left")
         root.iconphoto(True, self.make_icon())
+        # распорка высотой в две строки статуса: шапка не меняет высоту, когда «макс.» или «Обновлено» прячутся
+        two = 0
+        for f in ((FONT, 9), (FONT, 10, "bold")):  # строка «Обновлено» и строка «макс.» (процент — 10 жирный)
+            probe = tk.Label(hdr, text="0", font=f)
+            two += probe.winfo_reqheight()
+            probe.destroy()
+        tk.Frame(hdr, bg=BG, width=1, height=two).pack(side="left", before=self.status_row)
         self.status_tip = Tooltip(self.status, lambda: self.status.cget("text") if self._status_cut else "")
         self._status_cut = False
         hdr.bind("<Configure>", lambda e: self._fit_header(), add="+")
@@ -677,11 +686,27 @@ class App(PopupsMixin, TrayMixin, HistoryMixin, LayoutMixin, AccountsMixin, Sess
         """«макс. email N%» виден, если есть что показать, в строке нет сообщения и хватает места (_fit_header)."""
         self._fit_header()
 
+    @staticmethod
+    def _wrap_lines(text, font, width):
+        """Сколько строк займёт текст при переносе по словам на ширину width (как перенос Label)."""
+        lines, cur = 0, ""
+        for para in text.split("\n"):
+            lines += 1
+            cur = ""
+            for word in para.split(" "):
+                probe = (cur + " " + word) if cur else word
+                if cur and font.measure(probe) > width:
+                    lines += 1
+                    cur = word
+                else:
+                    cur = probe
+        return lines
+
     def _fit_header(self):
-        """Шапка в одну строку (1.7.1, владелец): кнопки справа видны всегда целиком; на остальное место —
-        «AI Limits», «Обновлено ЧЧ:ММ» и «макс. …». Не помещается — прячутся «AI Limits», затем «Обновлено»,
-        затем «макс.». Сообщение (say) важнее: прячется только «AI Limits», длинное сообщение обрезается краем
-        (целиком — в подсказке)."""
+        """Шапка — одна строка (1.7.1, владелец): кнопки справа видны всегда целиком; рядом с «AI Limits» — две
+        строки друг над другом: «Обновлено ЧЧ:ММ» и «макс. …». Не помещается — прячется «AI Limits», затем то из
+        двух, что не влезает. Сообщение (say) — на их месте в две строки (перенос по словам); не влезает в две —
+        обрезается, целиком — в подсказке."""
         hdr = getattr(self, "hdr", None)
         if hdr is None:
             return
@@ -693,22 +718,27 @@ class App(PopupsMixin, TrayMixin, HistoryMixin, LayoutMixin, AccountsMixin, Sess
             return sum(int(str(x)) for x in v) if isinstance(v, (tuple, list)) else int(str(v) or 0)
         buttons = sum(w.winfo_reqwidth() + padx(w) for w in hdr.pack_slaves()
                       if w not in (self.hdr_title, self.status_row))
-        gap = 16  # между «AI Limits» и строкой статуса
+        gap = 16  # между «AI Limits» и строками статуса
         room = width - buttons - 8
         title_w = tkfont.Font(font=self.hdr_title.cget("font")).measure("AI Limits") + 2 + gap
-        has_text = bool(self.status.cget("text"))
-        status_w = self.status.winfo_reqwidth() if has_text else 0
+        text = self.status.cget("text")
+        font = tkfont.Font(font=self.status.cget("font"))
+        status_w = font.measure(text) + 4 if text else 0
         msg = getattr(self, "_status_msg", False)
         want_footer = self.footer is not None and getattr(self, "_footer_on", False) and not msg
-        footer_w = self.footer.winfo_reqwidth() + 14 if want_footer else 0
+        footer_w = self.footer.winfo_reqwidth() if want_footer else 0
+        wrap, cut = 0, False
         if msg:
-            show_footer, show_status = False, has_text
-            show_title = title_w + status_w <= room
+            show_footer, show_status = False, bool(text)
+            show_title = room - title_w >= 60 and self._wrap_lines(text, font, room - title_w) <= 2
+            wrap = max(40, room - (title_w if show_title else 0))
+            cut = self._wrap_lines(text, font, wrap) > 2
         else:
+            show_status = bool(text) and status_w <= room
             show_footer = want_footer and footer_w <= room
-            show_status = has_text and status_w + (footer_w if show_footer else 0) <= room
-            show_title = title_w + (status_w if show_status else 0) + (footer_w if show_footer else 0) <= room
-        state = (show_title, show_status, show_footer)
+            col = max(status_w if show_status else 0, footer_w if show_footer else 0)
+            show_title = title_w + col <= room
+        state = (show_title, show_status, show_footer, wrap)
         if state != getattr(self, "_hdr_state", None):
             self._hdr_state = state
             for w in (self.status, self.footer):
@@ -720,12 +750,12 @@ class App(PopupsMixin, TrayMixin, HistoryMixin, LayoutMixin, AccountsMixin, Sess
             if not self.hdr_title.winfo_manager():
                 self.hdr_title.pack(side="left", before=self.status_row)
             self.status_row.pack_configure(padx=(gap if show_title else 0, 8))
+            self.status.config(wraplength=wrap, height=2 if wrap else 0)
             if show_status:
-                self.status.pack(side="left")
+                self.status.pack(side="top", anchor="w")
             if show_footer:
-                self.footer.pack(side="left", padx=(14 if show_status else 0, 0))
-        self._status_cut = show_status and status_w > room - (title_w if show_title else 0)
-
+                self.footer.pack(side="top", anchor="w")
+        self._status_cut = cut or (show_status and status_w > room)
 
 def main():
     if os.name == "nt":
