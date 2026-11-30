@@ -222,10 +222,11 @@ class IdeSwitchUnverified(RuntimeError):
     """Токен записан и IDE запущена, но её локальный сервер так и не ответил — проверить аккаунт не удалось."""
 
 
-NO_LOGIN_TIMEOUT = 25  # с: если сервер IDE устойчиво отвечает «входа нет», откатываемся не дожидаясь всех 90 с
+NO_LOGIN_TIMEOUT = 20  # с: сервер IDE устойчиво отвечает «входа нет» — откат (не больше общего ожидания)
+SWITCH_TIMEOUT = 20    # с: ожидание входа IDE после смены (было 90; владелец 30.11.2026: «20 с достаточно» — обычно 5–10 с)
 
 
-def ide_switch_account(target_email, on_status=None, timeout=90, bad_token=False):
+def ide_switch_account(target_email, on_status=None, timeout=SWITCH_TIMEOUT, bad_token=False):
     r"""Смена аккаунта IDE Antigravity на target_email без окна Google:
     1. Находит refresh_token выбранного аккаунта в accounts.json и получает свежий access_token
        (OAuth-клиент тот же, что у входа IDE).
