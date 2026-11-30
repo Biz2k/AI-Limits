@@ -608,4 +608,17 @@ TEXTS = {
         ("Auto-update is only available for the packaged AI Limits.exe",
          "Автооновлення доступне лише для зібраного AI Limits.exe"),
     "Ошибка обновления: {error}": ("Update failed: {error}", "Помилка оновлення: {error}"),
+    # ---- подсказки меню ⚙ (30.11.2026)
+    "Окно AI Limits всегда поверх других окон": ("Keep the AI Limits window above other windows", "Вікно AI Limits завжди поверх інших вікон"),
+    "Кнопка «—» прячет окно в трей (значок у часов), а не на панель задач": ("The “—” button hides the window to the tray (the icon by the clock) instead of the taskbar", "Кнопка «—» ховає вікно в трей (значок біля годинника), а не на панель завдань"),
+    "Крестик окна прячет AI Limits в трей — программа продолжает следить за лимитами; выйти — через меню значка в трее": ("The window’s close button hides AI Limits to the tray — it keeps tracking limits; quit from the tray icon menu", "Хрестик вікна ховає AI Limits у трей — програма далі стежить за лімітами; вийти — через меню значка в треї"),
+    "Запускать AI Limits при входе в Windows": ("Start AI Limits when you sign in to Windows", "Запускати AI Limits під час входу в Windows"),
+    "Всплывающее предупреждение, если при нынешнем темпе недельного лимита не хватит до его сброса": ("A pop-up warning when, at the current pace, a weekly limit will run out before it resets", "Спливне попередження, якщо за поточного темпу тижневого ліміту не вистачить до його скидання"),
+    "Плитки аккаунтов — в две колонки, окно становится шире": ("Account tiles in two columns; the window gets wider", "Плитки акаунтів — у дві колонки, вікно стає ширшим"),
+    "Сервер для ИИ-агентов (Claude Code, Codex, Antigravity): лимиты аккаунтов и сессии субагентов под вашими аккаунтами. Работает, пока запущен AI Limits": ("A server for AI agents (Claude Code, Codex, Antigravity): account limits and sub-agent sessions under your accounts. Works while AI Limits is running", "Сервер для ШІ-агентів (Claude Code, Codex, Antigravity): ліміти акаунтів і сесії субагентів під вашими акаунтами. Працює, поки запущено AI Limits"),
+    "Как часто обновлять лимиты": ("How often to refresh the limits", "Як часто оновлювати ліміти"),
+    "Всплывающее предупреждение, когда расход любого лимита дойдёт до выбранного процента; «выкл» — без предупреждений": ("A pop-up warning when any limit’s usage reaches the chosen percentage; “off” — no warnings", "Спливне попередження, коли витрата будь-якого ліміту дійде до вибраного відсотка; «вимк» — без попереджень"),
+    "Язык интерфейса": ("Interface language", "Мова інтерфейсу"),
+    "Открыть в Проводнике папку с настройками, историей лимитов и журналом AI Limits": ("Open the folder with AI Limits settings, limit history and log in Explorer", "Відкрити в Провіднику теку з налаштуваннями, історією лімітів і журналом AI Limits"),
+    "Проверить, есть ли новая версия AI Limits на GitHub": ("Check GitHub for a new version of AI Limits", "Перевірити, чи є нова версія AI Limits на GitHub"),
 }

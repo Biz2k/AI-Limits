@@ -226,14 +226,36 @@ def main():
     assert not any("хватит" in t for t in texts(app.popup)), texts(app.popup)
     box = app.popup.winfo_children()[0]
     labels = [w for w in walk_all(box) if isinstance(w, tk.Label)]
-    xs = {w.winfo_x() for w in labels if w.cget("text") in ("Antigravity", "Claude", "Codex")}
+    xs = {w.winfo_x() for w in labels if w.cget("text") == "●"}
     assert xs and len(xs) == 1, xs                                      # метки IDE — одна под другой
+    # у аккаунта в программе — зелёная точка, как на плитке, без названия программы (владелец 30.11.2026)
+    assert all(w.cget("fg") == G.GREEN for w in labels if w.cget("text") == "●")
+    assert not {"Antigravity", "Claude", "Codex"} & {w.cget("text") for w in labels}, texts(app.popup)
     right = max(w.winfo_x() + w.winfo_width() for w in labels if w.cget("text").endswith("%"))
     strips = [w for w in box.grid_slaves(column=0) if isinstance(w, tk.Frame) and int(w.grid_info()["row"]) > 1]
     left = min(w.winfo_x() for w in strips)
     assert box.winfo_width() - right == left, (box.winfo_width() - right, left)  # поля справа и слева равны
     app.hide_popup()
-    step("график расхода по щелчку на строке, повторный щелчок закрывает; в мини-окне трея прогноза нет")
+    # подсказки у пунктов меню ⚙, кроме «Добавить аккаунт» и «Управление аккаунтами» (владелец 30.11.2026)
+    import ui_popups
+    app.open_menu()
+    yield wait()
+    tips = {}
+    for w in walk_all(app.menu_win):
+        if getattr(w, "tip", None) and isinstance(w, (tk.Frame, tk.Label)):
+            name = w.cget("text") if isinstance(w, tk.Label) else " ".join(texts(w))
+            tips[name.strip()] = w.tip.text()
+    for ru, tip in ui_popups.MENU_TIPS.items():
+        assert any(k.startswith(ru) and v == tip for k, v in tips.items()), (ru, list(tips))
+    assert not any(k.startswith(("Добавить аккаунт", "Управление аккаунтами")) for k in tips), list(tips)
+    row = next(w for w in walk_all(app.menu_win) if isinstance(w, tk.Frame) and " ".join(texts(w)) == "Поверх всех окон")
+    row.tip.enter(None)
+    yield wait(1.3)
+    assert row.tip.tip and texts(row.tip.tip) == [ui_popups.MENU_TIPS["Поверх всех окон"]]
+    row.tip.hide(None)
+    app.close_menu()
+    step("график расхода по щелчку на строке, повторный щелчок закрывает; в мини-окне трея прогноза нет, у аккаунта "
+         "в программе — зелёная точка; подсказки у пунктов меню ⚙")
 
     cards, count = dict(app.cards), widgets(app.body)
     STATE["week_a"] = 61.0

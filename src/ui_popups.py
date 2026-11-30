@@ -40,6 +40,25 @@ STAR_BG, STAR_HOVER, STAR_LINE = "#2a2514", "#3a3319", "#8a7426"  # «Подде
 NOTES_LINES = 6       # окно обновлений: заметки не выше стольких строк, дальше — полоса прокрутки (владелец 29.11.2026)
 NOTES_CHARS = 6000    # заметки целиком (раньше обрезались до 480 знаков «…»)
 POINTER_GAP = 24  # окно подтверждения у указателя мыши — с таким зазором, чтобы не перекрывать то, что под ним
+# подсказки у пунктов меню ⚙ (владелец 30.11.2026; «Добавить аккаунт» и «Управление аккаунтами» — без подсказок)
+MENU_TIPS = {
+    "Поверх всех окон": "Окно AI Limits всегда поверх других окон",
+    "Сворачивать в трей": "Кнопка «—» прячет окно в трей (значок у часов), а не на панель задач",
+    "Сворачивать в трей при закрытии": "Крестик окна прячет AI Limits в трей — программа продолжает следить за "
+                                       "лимитами; выйти — через меню значка в трее",
+    "Автозапуск после старта системы": "Запускать AI Limits при входе в Windows",
+    "Предупреждения по прогнозу": "Всплывающее предупреждение, если при нынешнем темпе недельного лимита не хватит "
+                                  "до его сброса",
+    "Карточки в две колонки": "Плитки аккаунтов — в две колонки, окно становится шире",
+    "MCP-сервер": "Сервер для ИИ-агентов (Claude Code, Codex, Antigravity): лимиты аккаунтов и сессии субагентов под "
+                  "вашими аккаунтами. Работает, пока запущен AI Limits",
+    "Автообновление": "Как часто обновлять лимиты",
+    "Порог предупреждения": "Всплывающее предупреждение, когда расход любого лимита дойдёт до выбранного процента; "
+                            "«выкл» — без предупреждений",
+    "Язык": "Язык интерфейса",
+    "Открыть папку данных": "Открыть в Проводнике папку с настройками, историей лимитов и журналом AI Limits",
+    "Проверить обновления": "Проверить, есть ли новая версия AI Limits на GitHub",
+}
 CONFIRM_GRACE = 0.6  # с, первые после показа: уход фокуса не закрывает подтверждение (фокус после закрытия меню)
 
 
@@ -250,8 +269,9 @@ class PopupsMixin:
         mark_w = tkfont.Font(font=(FONT, 10, "bold")).measure("00") + 4  # ширина колонки отметок
         sz = max(13, round(self.root.winfo_fpixels("1i") / 96 * 14))    # сторона квадрата чекбокса
 
-        def item(parent, text, cmd, enabled=True, mark=None, fg=FG, check=None, translate=True):
-            """Строка меню. mark — функция, отдающая значок ▸/▾; check — функция, отдающая состояние галочки."""
+        def item(parent, text, cmd, enabled=True, mark=None, fg=FG, check=None, translate=True, tip=None):
+            """Строка меню. mark — функция, отдающая значок ▸/▾; check — функция, отдающая состояние галочки;
+            tip — русский текст подсказки (переводится в момент показа)."""
             row = tk.Frame(parent, bg=CARD, cursor="hand2" if enabled else "arrow")
             row.pack(fill="x")
             if check is None:
@@ -290,17 +310,22 @@ class PopupsMixin:
                 row.bind("<Leave>", lambda e: on(e, CARD))
                 for w in (row, *row.winfo_children()):
                     w.bind("<Button-1>", lambda e: cmd())
+            if tip:  # подсказки у пунктов меню ⚙ (владелец 30.11.2026)
+                row.tip = Tooltip(row, lambda: T(tip))
             return row
 
         def sep():
             tk.Frame(box, bg=LINE, height=1).pack(fill="x", pady=5, padx=4)
 
-        def chips(title, options, current, setter):
+        def chips(title, options, current, setter, tip=None):
             """Ряд кнопок выбора; options — (надпись, значение, переводить ли); current — функция."""
-            tr(tk.Label(box, text=T(title), bg=CARD, fg=MUTED, font=(FONT, 9), anchor="w", padx=28),
-               title).pack(fill="x", pady=(4, 2))
+            head = tr(tk.Label(box, text=T(title), bg=CARD, fg=MUTED, font=(FONT, 9), anchor="w", padx=28), title)
+            head.pack(fill="x", pady=(4, 2))
             row = tk.Frame(box, bg=CARD)
             row.pack(fill="x", padx=(28, 8), pady=(0, 4))
+            if tip:  # подсказка — у заголовка и у ряда кнопок
+                head.tip = Tooltip(head, lambda: T(tip))
+                row.tip = Tooltip(row, lambda: T(tip))
             group = []
             for label, val, translate in options:
                 ch = tk.Label(row, text=T(label) if translate else label, padx=9, pady=3, cursor="hand2")
@@ -397,11 +422,13 @@ class PopupsMixin:
                 ("Предупреждения по прогнозу", toggle_forecast_alerts, True, lambda: self.s.get("forecast_alerts")),
                 ("Карточки в две колонки", toggle_two_columns, True, lambda: self.s.get("two_columns")),
                 ("MCP-сервер", toggle_mcp, True, lambda: self.s.get("mcp_server"))):
-            rows[text] = item(box, text, lambda fn=fn: (fn(), self._menu_sync()), enabled=enabled, check=check)
+            rows[text] = item(box, text, lambda fn=fn: (fn(), self._menu_sync()), enabled=enabled, check=check,
+                              tip=MENU_TIPS[text])
         # «Скопировать промт» — в строке «MCP-сервер», справа, только когда сервер включён (1.7.0, владелец)
         copy_btn = tr(tk.Label(rows["MCP-сервер"], text=T("Скопировать промт"), bg=CARD, fg=BLUE, font=(FONT, 9),
                                cursor="hand2", padx=8, pady=2), "Скопировать промт")
         copy_btn.bind("<Button-1>", lambda e: (self.copy_mcp_prompt(), "break")[1])
+        copy_btn.bind("<Enter>", lambda e: rows["MCP-сервер"].tip.hide(None), add="+")  # не две подсказки сразу
         copy_btn.tip = Tooltip(copy_btn, lambda: T(  # без задержки, но плавно (владелец 29.11.2026)
             "Копирует промт для подключения MCP-сервера. Вставьте его в строку сообщения вашего агента "
             "(Claude Code, Codex или Antigravity) и отправьте — агент подключит сервер сам."), delay=0)
@@ -417,15 +444,17 @@ class PopupsMixin:
                     copy_btn.pack_forget()
         m["sync"].append(sync_copy)
         sync_copy()
-        chips("Автообновление", [(n, s, True) for n, s in INTERVALS], lambda: self.interval, self.set_interval)
+        chips("Автообновление", [(n, s, True) for n, s in INTERVALS], lambda: self.interval, self.set_interval,
+              tip=MENU_TIPS["Автообновление"])
         chips("Порог предупреждения", [(f"{v}%", v, False) for v in (70, 80, 90, 95)] + [("выкл", 0, True)],
-              lambda: int(self.warn), self.set_warn)
-        chips("Язык", [(name, code, False) for code, name in i18n.LANGS], i18n.lang, self.set_lang)
+              lambda: int(self.warn), self.set_warn, tip=MENU_TIPS["Порог предупреждения"])
+        chips("Язык", [(name, code, False) for code, name in i18n.LANGS], i18n.lang, self.set_lang, tip=MENU_TIPS["Язык"])
         sep()
-        item(box, "Открыть папку данных", lambda: run(self.open_data_folder))
+        item(box, "Открыть папку данных", lambda: run(self.open_data_folder), tip=MENU_TIPS["Открыть папку данных"])
         upd_row = item(box, "Проверить обновления",
                        lambda: run(lambda: self.open_update_popup(
-                           check_now=not (self._update_info and self._update_info.get("available")))))
+                           check_now=not (self._update_info and self._update_info.get("available")))),
+                       tip=MENU_TIPS["Проверить обновления"])
         upd_lb = upd_row.winfo_children()[-1]
 
         def sync_upd():
