@@ -709,9 +709,12 @@ def main():
         assert not app._menu["copy_prompt"].winfo_ismapped()               # выключили — кнопка исчезла
         app._menu_toggle("manage", True)                                    # подсказки у кнопок аккаунтов (1.7.0)
         yield wait(0.5)
-        pen = next(w for w in walk_all(app.menu_win) if isinstance(w, tk.Label) and w.cget("text") == "✎")
-        pen.event_generate("<Enter>")
-        yield wait(1.3)
+        for _ in range(3):  # список аккаунтов могли пересобрать после обновления данных — тогда ✎ уже другая
+            pen = next(w for w in walk_all(app.menu_win) if isinstance(w, tk.Label) and w.cget("text") == "✎")
+            pen.event_generate("<Enter>")
+            yield wait(1.3)
+            if pen.winfo_exists():
+                break
         tips = [w for w in walk_all(pen) if isinstance(w, tk.Toplevel)]
         assert tips and "Переименовать" in texts(tips[0])[0], "нет подсказки у ✎"
         pen.event_generate("<Leave>")
