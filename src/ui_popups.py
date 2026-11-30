@@ -40,6 +40,7 @@ STAR_BG, STAR_HOVER, STAR_LINE = "#2a2514", "#3a3319", "#8a7426"  # «Подде
 NOTES_LINES = 6       # окно обновлений: заметки не выше стольких строк, дальше — полоса прокрутки (владелец 29.11.2026)
 NOTES_CHARS = 6000    # заметки целиком (раньше обрезались до 480 знаков «…»)
 POINTER_GAP = 24  # окно подтверждения у указателя мыши — с таким зазором, чтобы не перекрывать то, что под ним
+CONFIRM_GRACE = 0.6  # с, первые после показа: уход фокуса не закрывает подтверждение (фокус после закрытия меню)
 
 
 class PopupsMixin:
@@ -141,6 +142,7 @@ class PopupsMixin:
         p.geometry(f"+{x}+{y}")
         p.bind("<Escape>", self.close_confirm)
         p.bind("<Return>", yes)
+        p._born = time.monotonic()
         p.focus_force()
         p.bind("<FocusOut>", lambda e: self.root.after(120, self._confirm_focus_check))
 
@@ -180,6 +182,7 @@ class PopupsMixin:
         p.geometry(f"+{x}+{y}")
         p.bind("<Escape>", self.close_confirm)
         p.bind("<Return>", self.close_confirm)
+        p._born = time.monotonic()
         p.focus_force()
         p.bind("<FocusOut>", lambda e: self.root.after(120, self._confirm_focus_check))
 
@@ -189,6 +192,14 @@ class PopupsMixin:
             return
         f = self.root.focus_get()
         if f is None or not str(f).startswith(str(w)):
+            # только что показано (из меню правой кнопки, меню трея): Windows после закрытия меню отдаёт фокус
+            # прежнему окну — это не щелчок мимо; окно забирает фокус обратно (владелец 30.11.2026: мелькало)
+            if time.monotonic() - getattr(w, "_born", 0) < CONFIRM_GRACE:
+                try:
+                    w.focus_force()
+                except tk.TclError:
+                    pass
+                return
             self.close_confirm()
 
     # ------------------------------------------------ меню настроек

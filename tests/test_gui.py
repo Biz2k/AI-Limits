@@ -910,16 +910,31 @@ def main():
     assert app.confirm_win is not None and getattr(app.confirm_win, "_warn", None) is None, "лишнее предупреждение"
     app.confirm_win.event_generate("<Return>")
     yield wait(1, lambda: deleted == [(sid, "владелец")], "«Удалить» не дошло до сессий")
+    # через само меню правой кнопки (владелец 30.11.2026: подтверждение мелькало и пропадало — фокус после
+    # закрытия меню уходил окну сессий)
+    pm = app._sess_menu(sid, 200, 200)
+    yield wait(0.3)
+    [w for w in walk_all(pm) if isinstance(w, tk.Label) and w.cget("text") == "Удалить"][0].event_generate("<ButtonRelease-1>")
+    yield wait(1.2)
+    assert app.confirm_win is not None and app.confirm_win.winfo_exists(), "подтверждение из меню исчезло само"
+    app.confirm_win.event_generate("<Escape>")
+    yield wait(0.3)
+    assert app.confirm_win is None
     hub.delete = real_delete
     assert app._sess_count_lb.cget("text") == "Сессии 1" and app._sess_close_all_btn.winfo_ismapped()
     app.show_tray_menu(400, 400)
     yield wait()
     items = texts(app.tray_menu)
     assert "Сессии · 1" in items and "Закрыть сессии" in items, items
-    app.close_tray_menu()
     closed = []
     sess.close = lambda who: closed.append(who)
     sess.state = "working"
+    [w for w in walk_all(app.tray_menu) if isinstance(w, tk.Label) and w.cget("text") == "Закрыть сессии"][0]         .event_generate("<Button-1>")                                       # из меню трея — подтверждение не мелькает
+    yield wait(1.2)
+    assert app.tray_menu is None and app.confirm_win is not None and app.confirm_win.winfo_exists(),         "подтверждение из меню трея исчезло само"
+    app.confirm_win.event_generate("<Escape>")
+    yield wait(0.3)
+    assert app.confirm_win is None and not closed
     app._sess_close_all_btn.event_generate("<Button-1>")                    # агент работает — сначала подтверждение
     yield wait(0.3)
     assert app.confirm_win is not None and "Закрыть все сессии?" in texts(app.confirm_win), "нет подтверждения"
@@ -1456,7 +1471,7 @@ def main():
     cx, cy = root.winfo_rootx() + root.winfo_width() // 2, root.winfo_rooty() + 120
     root.winfo_pointerxy = lambda: (cx, cy)                             # указатель — над окном
     app.remove_account("claude:second@example.com", anchor=app.menu_win.winfo_children()[0])  # ✕ в меню
-    yield wait()
+    yield wait(1)                                                       # меню закрылось — подтверждение осталось
     cw = app.confirm_win
     del root.winfo_pointerxy
     wx, wy, ww, wh = cw.winfo_rootx(), cw.winfo_rooty(), cw.winfo_width(), cw.winfo_height()
