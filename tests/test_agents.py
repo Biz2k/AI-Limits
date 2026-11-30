@@ -850,7 +850,7 @@ def test_claude():
         "ccx": {"command": "ccx.exe", "args": ["-a"], "env": {"K": MCP_SECRET}},
         "ai-limits": {"type": "http", "url": "http://127.0.0.1:1/mcp"}}}))
     write(os.path.join(real_claude, "skills", "ccs", "SKILL.md"), "\ufeff---\nname: ccs\ndescription: claude skill\n---\n")
-    os.environ.update(CLAUDE_EXE=os.path.join(HERE, "fake_claude.py"), FAKE_CLAUDE_OUT=os.path.join(TMP, "claude.jsonl"),
+    os.environ.update(CLAUDE_EXE=os.path.join(HERE, "fake_claude.py"), FAKE_CLAUDE_OUT=os.path.join(TMP, "claude.jsonl"), FAKE_CLAUDE_DEAD=os.path.join(TMP, "claude_dead.txt"),
                       ANTHROPIC_API_KEY="must-not-leak", CLAUDECODE="1")
     real_ide = A.claude_ide_email
     A.claude_ide_email = lambda: "c@example.com"
@@ -906,20 +906,38 @@ def test_claude():
         tool("cancel_turn", session=sid)
         check(sess.wait(10)["state"] == "idle" and any(e["kind"] == "note" and e["text"] == "ход прерван" for e in sess.events),
               "прерывание хода (interrupt)")
-        calls = []
+        calls, dead = [], os.environ["FAKE_CLAUDE_DEAD"]
+
+        def kill(*toks):
+            with open(dead, "w", encoding="utf-8") as f:
+                f.write(chr(10).join(toks))
 
         def fake_refresh(o, save):
             calls.append(1)
-            o["accessToken"] = "sk-ant-oat01-prof-token-NEW1"
+            o["accessToken"] = f"sk-ant-oat01-prof-token-NEW{len(calls)}"
+            o["expiresAt"] = int(time.time() + 8 * 3600) * 1000
             save(o)
         real_refresh, cloud._claude_refresh = cloud._claude_refresh, fake_refresh
         try:
-            _, st = tool("send_message", session=sid, text="REFRESH")
+            kill(sess.token)  # токен сессии истёк
+            n = len(cc_reports("start"))
+            _, st = tool("send_message", session=sid, text="again after 401")
+            starts = cc_reports("start")[n:]
+            check(st["state"] == "idle" and st["last_response"] == "echo: again after 401" and calls == [1]
+                  and [s["token"] for s in starts] == ["n-NEW1"[-6:]] and starts[0]["argv"][-2:] == ["--resume", sess.info["claude_session"]]
+                  and [e["text"] for e in sess.events if e["kind"] == "user"].count("again after 401") == 1,
+                  "401 → AI Limits обновил вход профиля, перезапустил Claude Code с --resume и повторил ход")
+            kill(sess.token)
+            _, st = tool("send_message", session=sid, text="TOOLS ls")
+            check(st["state"] == "idle" and st["last_response"] == "echo: " + CL.CONTINUE_TEXT and calls == [1, 1],
+                  "401 после команды — сообщение не повторяется, агент продолжает")
+            kill(sess.token, "sk-ant-oat01-prof-token-NEW3")  # и новый токен не принят
+            _, st = tool("send_message", session=sid, text="still dead")
+            check(st["state"] == "error" and "401" in sess.events[-1]["text"] and calls == [1, 1, 1],
+                  "второй 401 в том же ходе — ошибка, без круга")
+            kill()
         finally:
             cloud._claude_refresh = real_refresh
-        rf = cc_reports("oauth_token_refresh")[-1]
-        check(st["last_response"] == "refreshed" and rf["changed"] and rf["got"] == "n-NEW1"[-6:] and calls == [1],
-              "401 → Claude Code просит токен: AI Limits обновляет вход профиля и отдаёт новый")
         _, st = tool("send_message", session=sid, text="FAIL")
         check(st["state"] == "error" and "500" in sess.events[-1]["text"], "ход не удался — ошибка в ленте")
         _, st2 = tool("start_session", account="c", cwd=WORK, prompt="hello")

@@ -10,12 +10,16 @@
     (tool_result), result (конец хода);
   - разрешения: control_request can_use_tool → control_response allow (updatedInput) / deny — решают владелец или
     оркестратор, правила набора (--allow) — agent_hub.rule_allows;
-  - после 401 (CLAUDE_CODE_SDK_HAS_OAUTH_REFRESH=1) CLI просит control_request oauth_token_refresh → {accessToken};
+  - токен истёк (ход кончился ошибкой 401): Claude Code сам новый не просит — control_request oauth_token_refresh
+    он шлёт только при CLAUDE_CODE_ENTRYPOINT своих приложений (claude-desktop, local-agent, claude-vscode; проверено
+    30.11.2026). Поэтому AI Limits берёт свежий токен, перезапускает Claude Code с --resume и повторяет ход (выбор
+    владельца); если в ходе уже были инструменты — не повторяет сообщение, а просит продолжить (`_relogin`);
   - инструмент PowerShell в такой сессии падает на разборе команды — CLAUDE_CODE_USE_POWERSHELL_TOOL=0 (Bash).
 """
 import datetime as dt
 import json
 import os
+import re
 import secrets
 import shutil
 import subprocess
@@ -122,6 +126,11 @@ def find_account(key):
         if a["key"] == key:
             return a
     raise S.SessionError("аккаунта Claude этой сессии в AI Limits больше нет")
+
+
+AUTH_ERROR = re.compile(r"\b401\b|authenticat|oauth (access )?token", re.I)  # ход упал на входе: токен истёк или отозван
+CONTINUE_TEXT = ("Your previous turn was interrupted by a sign-in error; the sign-in has been renewed. Continue the task "
+                 "from where you stopped and do not repeat actions that already completed.")
 
 
 def token(acc, stale=None):
@@ -329,14 +338,16 @@ class ClaudeSession(H.AcpSession):
     def _account_safe(self):
         return {"key": self.info["key"]}
 
-    def start(self, resume=False, configure=True):
+    def start(self, resume=False, configure=True, keep=False):
+        """keep — перезапуск посреди хода (`_relogin`): состояние «работает» не меняется."""
         acc = self._account()
         if self.home is None:
             self.home = os.path.join(S.session_dir(self.id), "home")
         if not os.path.exists(os.path.join(self.home, "mcp.json")):  # без него Claude Code сразу выходит (--mcp-config)
             build_home(self.home, self.spec)
         self.info.update(pid=os.getpid(), ended=None)
-        self._set_state("starting")
+        if not keep:
+            self._set_state("starting")
         self.token = token(acc)
         model, effort = self._choose()
         mode = MODES[self.spec.get("mode") or "default"]
@@ -375,7 +386,8 @@ class ClaudeSession(H.AcpSession):
             self._event("error", str(e))
             self.stop(suspend=True)
             raise
-        self._set_state("idle")
+        if not keep:
+            self._set_state("idle")
         return self
 
     def config(self):
@@ -430,6 +442,9 @@ class ClaudeSession(H.AcpSession):
                 if c.get("type") == "text" and mid not in self.streamed and c.get("text"):
                     self._on_update({"sessionUpdate": "agent_message_chunk", "content": {"text": c["text"]}})
                 elif c.get("type") == "tool_use":
+                    with self.lock:
+                        if self.turn is not None:
+                            self.turn["tools"] = True
                     title, tool = tool_view(c.get("name") or "", c.get("input"))
                     self._seal()
                     self._event("tool", title, tool_id=c.get("id"), tool_kind=tool["kind"], status="in_progress")
@@ -441,8 +456,18 @@ class ClaudeSession(H.AcpSession):
                                      "status": "failed" if c.get("is_error") else "completed",
                                      "rawOutput": {"output": text, "exit_code": None}})
         elif t == "result":
+            failed = msg.get("is_error") or msg.get("subtype") not in ("success", None)
             with self.lock:
                 mine = self.turn is not None
+                relogin = (mine and failed and not self.cancelled and not self.turn.get("relogin")
+                           and bool(AUTH_ERROR.search(str(msg.get("result") or ""))))
+                if relogin:
+                    self.turn["relogin"] = True
+            if relogin:
+                self.streamed.clear()
+                threading.Thread(target=self._relogin, daemon=True).start()
+                return
+            with self.lock:
                 if mine and not "".join(self.turn["text"]).strip() and msg.get("result"):
                     self.turn["text"] = [str(msg["result"])]
             if not mine:
@@ -496,13 +521,53 @@ class ClaudeSession(H.AcpSession):
             except S.SessionError:
                 pass
 
+    def _relogin(self):
+        """Ход кончился ошибкой входа (401): свежий токен (профиль AI Limits обновляет сам, вход Claude Code — тоже,
+        если сессия получила 401 на нынешнем токене), перезапуск Claude Code с --resume (разговор сохраняется) и тот
+        же ход ещё раз. Были инструменты — не повторять сообщение (действия выполнились бы дважды), а попросить
+        продолжить. Не вышло — ход с ошибкой; второй 401 в том же ходе — тоже ошибка (без круга)."""
+        with self.lock:
+            turn = self.turn
+        if turn is None:
+            return
+        old = self.token
+        try:
+            new = token(self._account(), stale=old)
+            if new == old:
+                raise S.SessionError("AI Limits не получил новый токен")
+        except Exception as e:
+            self._end_turn({"error": {"message": f"ошибка входа Claude, токен не обновлён: {e}"}})
+            return
+        with self.lock:
+            proc, self.proc = self.proc, None  # прежний процесс уходит молча: сессия не «завершилась»
+        if proc and proc.poll() is None:
+            try:
+                proc.stdin.close()
+                proc.wait(3)
+            except Exception:
+                pass
+            if proc.poll() is None:
+                subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], capture_output=True,
+                               creationflags=S.NO_WINDOW)
+        try:
+            self.start(resume=True, keep=True)
+        except Exception:
+            return  # start уже записал ошибку и приостановил сессию
+        again = CONTINUE_TEXT if turn.get("tools") else turn.get("prompt") or CONTINUE_TEXT
+        self._event("note", "токен Claude обновлён — Claude Code перезапущен, ход " +
+                    ("продолжен" if again == CONTINUE_TEXT else "повторён"))
+        with self.lock:
+            turn["text"] = []
+            self.turn = turn
+        self._send({"type": "user", "message": {"role": "user", "content": again}})
+
     # ---------------- действия
     def _prompt(self, text, who, queued=False):
         if not queued:
             self._event("user", text, who=who)
         with self.lock:
             self.rid += 1
-            self.turn = {"rid": f"turn-{self.rid}", "who": who, "text": []}
+            self.turn = {"rid": f"turn-{self.rid}", "who": who, "text": [], "prompt": text}
             self.cancelled = False
         self._set_state("working")
         self._send({"type": "user", "message": {"role": "user", "content": text}})

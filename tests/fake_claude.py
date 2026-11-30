@@ -1,8 +1,9 @@
 """Поддельный `claude -p --input-format stream-json --output-format stream-json` для проверок (Claude Code 2.1.319).
 
 Сообщения: «PERM <команда>» — Bash с запросом разрешения; «EDIT <файл>» — Write с запросом; «SLOW» — долгий ход (до
-interrupt); «REFRESH» — 401: просит новый токен (oauth_token_refresh); «FAIL» — ход с ошибкой; иначе — размышление и
-ответ «echo: <текст>» кусками. В FAKE_CLAUDE_OUT пишется, что пришло (вместо токена — его хвост)."""
+interrupt); «FAIL» — ход с ошибкой; «TOOLS <текст>» — команда без вопроса, затем ответ; иначе — размышление и
+ответ «echo: <текст>» кусками. Токен из файла FAKE_CLAUDE_DEAD (по строке) — ход кончается ошибкой 401, как у
+настоящего Claude Code 2.1.319 (новый токен он у хозяина не просит); у «TOOLS» — после команды. В FAKE_CLAUDE_OUT пишется, что пришло (вместо токена — его хвост)."""
 import json
 import os
 import queue
@@ -87,6 +88,17 @@ def turn(text):
               "permissionMode": ARGV[ARGV.index("--permission-mode") + 1] if "--permission-mode" in ARGV else None})
     state["msg"] += 1
     mid = f"msg_{state['msg']}"
+    dead = os.environ.get("FAKE_CLAUDE_DEAD")
+    dead = set(open(dead, encoding="utf-8").read().split()) if dead and os.path.exists(dead) else set()
+    if text.startswith("TOOLS "):
+        assistant([{"type": "tool_use", "id": "tu_" + mid, "name": "Bash", "input": {"command": "echo hi"}}], mid)
+        send({"type": "user", "message": {"role": "user", "content": [
+            {"type": "tool_result", "tool_use_id": "tu_" + mid, "is_error": False, "content": "hi"}]}})
+        mid += "b"
+    if state["token"] in dead:
+        report(method="401", token=(state["token"] or "")[-6:])
+        result("Failed to authenticate. API Error: 401 OAuth access token is invalid.", "success", True)
+        return
     if text.startswith("PERM ") or text.startswith("EDIT "):
         edit = text.startswith("EDIT ")
         arg = text[5:]
@@ -112,13 +124,6 @@ def turn(text):
         cancelled.wait(20)
         result("", "error_during_execution", True)
         return
-    elif text == "REFRESH":
-        r = ask({"subtype": "oauth_token_refresh"})
-        new = ((r or {}).get("response") or {}).get("accessToken")
-        report(method="oauth_token_refresh", got=(new or "")[-6:], changed=bool(new) and new != state["token"])
-        state["token"] = new or state["token"]
-        assistant([{"type": "text", "text": "refreshed"}], mid)
-        result("refreshed")
     elif text == "FAIL":
         result("API Error: 500", "error_during_execution", True)
     else:
