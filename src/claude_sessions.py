@@ -14,7 +14,9 @@
     он шлёт только при CLAUDE_CODE_ENTRYPOINT своих приложений (claude-desktop, local-agent, claude-vscode; проверено
     30.11.2026). Поэтому AI Limits берёт свежий токен, перезапускает Claude Code с --resume и повторяет ход (выбор
     владельца); если в ходе уже были инструменты — не повторяет сообщение, а просит продолжить (`_relogin`);
-  - инструмент PowerShell в такой сессии падает на разборе команды — CLAUDE_CODE_USE_POWERSHELL_TOOL=0 (Bash).
+  - инструмент PowerShell: 29.11.2026 падал на разборе команды («malformed syntax», pwsh из WindowsApps) и был
+    выключен; 30.11.2026 на том же Claude Code 2.1.319 и pwsh 7.7.0 — 8 разных команд верно (here-строка, блоки,
+    кавычки, $PID) — включён (CLAUDE_CODE_USE_POWERSHELL_TOOL=1), Bash тоже доступен.
 """
 import datetime as dt
 import json
@@ -85,7 +87,7 @@ def catalog():
             "mcp": [{"name": n, "kind": "url" if "url" in v else "command"} for n, v in owner_mcp().items()],
             "efforts": list(EFFORTS), "modes": list(MODES),
             "note": "Claude Code sessions (Claude accounts): skills and MCP servers of the owner's Claude Code; models — "
-                    "list_models; plugins are not passed; commands run in Git Bash (the PowerShell tool is off)"}
+                    "list_models; plugins are not passed; commands run in PowerShell or Git Bash"}
 
 
 # ---------------------------------------------------------------- аккаунты Claude
@@ -269,7 +271,7 @@ def _tool_text(content):
 def tool_view(name, inp):
     """(заголовок для ленты, описание для правил rule_allows) по вызову инструмента Claude Code."""
     inp = inp or {}
-    if name == "Bash":
+    if name in ("Bash", "PowerShell"):
         cmd = str(inp.get("command") or "")
         return cmd, {"kind": "execute", "rawInput": {"command": cmd}}
     if name in EDIT_TOOLS:
@@ -367,7 +369,7 @@ class ClaudeSession(H.AcpSession):
         env = {k: v for k, v in os.environ.items()
                if not (k.upper().startswith("CLAUDE") or k.upper().startswith("ANTHROPIC"))}
         env.update(CLAUDE_CONFIG_DIR=self.home, CLAUDE_CODE_OAUTH_TOKEN=self.token, CLAUDE_CODE_SDK_HAS_OAUTH_REFRESH="1",
-                   CLAUDE_CODE_USE_POWERSHELL_TOOL="0")
+                   CLAUDE_CODE_USE_POWERSHELL_TOOL="1")
         proc = subprocess.Popen(args, cwd=self.spec["cwd"], env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                 stderr=subprocess.DEVNULL, creationflags=S.NO_WINDOW)
         with self.lock:

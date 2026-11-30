@@ -104,7 +104,7 @@ sont déjà connectées et permet de gérer et de changer les comptes des trois 
   de chaque compte (`list_models`, `get_limits`) et choisit.
 - Et des sous-agents Claude Code (`claude -p`), sous les comptes Claude enregistrés et le compte auquel Claude Code est
   connecté — de la même façon : seulement un jeton d’accès de courte durée d’AI Limits, rien n’est écrit dans votre
-  Claude Code. Les commandes s’exécutent dans Git Bash ; vous ou l’orchestrateur les autorisez.
+  Claude Code. Les commandes s’exécutent dans PowerShell ou Git Bash ; vous ou l’orchestrateur les autorisez.
 - Pour chaque session, l’orchestrateur choisit les skills, les serveurs MCP, les plugins, les règles d’autorisation,
   le modèle, le niveau de réflexion, le mode, le dossier de travail (approuvé automatiquement) et les instructions ;
   rien d’autre de vos paramètres n’est transmis. Il voit vos skills et serveurs MCP par leur nom (`catalog`), peut

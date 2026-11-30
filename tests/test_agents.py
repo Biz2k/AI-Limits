@@ -878,10 +878,13 @@ def test_claude():
         start = cc_reports("start")[-1]
         argv = start["argv"]
         home = os.path.join(S.session_dir(sid), "home")
-        check(start["token"] == prof_tok[-6:] and start["home"] == home and start["pwsh"] == "0" and start["refresh"] == "1"
+        check(start["token"] == prof_tok[-6:] and start["home"] == home and start["pwsh"] == "1" and start["refresh"] == "1"
               and start["leaked"] == [] and "--permission-prompt-tool" in argv and argv[argv.index("--permission-mode") + 1] == "acceptEdits"
               and argv[argv.index("--effort") + 1] == "medium" and argv[argv.index("--append-system-prompt") + 1] == "be brief",
-              "запуск: токен профиля в окружении, свой дом, PowerShell выкл., разрешения — хозяину, режим, уровень, правила")
+              "запуск: токен профиля в окружении, свой дом, PowerShell вкл., разрешения — хозяину, режим, уровень, правила")
+        title, ptool = CL.tool_view("PowerShell", {"command": "Write-Output x"})
+        check(title == "Write-Output x" and ptool["kind"] == "execute" and H.rule_allows(["command(Write-Output *)"], ptool),
+              "инструмент PowerShell — команда в ленте и запросе, правила command(…) применяются")
         conf = json.load(open(os.path.join(home, "mcp.json"), encoding="utf-8"))
         check(list(conf["mcpServers"]) == ["ccx"] and open(os.path.join(home, "skills", "ccs", "SKILL.md"), "rb").read().startswith(b"---")
               and not os.path.exists(os.path.join(home, ".credentials.json")), "дом: выбранные MCP и навык без BOM, файла входа нет")

@@ -94,7 +94,7 @@ window.
   `get_limits`) and picks one.
 - And Claude Code sub-agents (`claude -p`), under saved Claude accounts and the account Claude Code is signed in to —
   the same way: only a short-lived access token from AI Limits, nothing written into your Claude Code. Commands run
-  in Git Bash; you or the orchestrator approve them.
+  in PowerShell or Git Bash; you or the orchestrator approve them.
 - For every session the orchestrator chooses the skills, MCP servers, plugins, permission rules, model, reasoning
   effort, mode, working folder (trusted automatically) and instructions; nothing else from your settings is passed
   on. It sees your skills and MCP servers by name (`catalog`), can save reusable sets and continue a session later.

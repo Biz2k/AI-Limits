@@ -103,7 +103,7 @@ angemeldet sind, und verwaltet und wechselt die Konten aller drei Programme in e
   Orchestrator selbst (`list_models`, `get_limits`) und wählt.
 - Und Claude-Code-Subagenten (`claude -p`) unter gespeicherten Claude-Konten und dem Konto, mit dem Claude Code
   angemeldet ist — genauso: nur ein kurzlebiges Zugriffstoken von AI Limits, in Ihr Claude Code wird nichts
-  geschrieben. Befehle laufen in Git Bash; Sie oder der Orchestrator erlauben sie.
+  geschrieben. Befehle laufen in PowerShell oder Git Bash; Sie oder der Orchestrator erlauben sie.
 - Für jede Sitzung wählt der Orchestrator Skills, MCP-Server, Plugins, Berechtigungsregeln, Modell, Denkstufe, Modus,
   Arbeitsordner (automatisch vertrauenswürdig) und Anweisungen; sonst wird nichts aus Ihren Einstellungen
   weitergegeben. Ihre Skills und MCP-Server sieht er nur mit Namen (`catalog`), er kann Sets speichern und eine
