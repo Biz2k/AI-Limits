@@ -371,6 +371,8 @@ TEXTS = {
     "Скопировать промт": ("Copy prompt", "Скопіювати промт"),
     # ---- окно «Сессии агентов» (1.7.0)
     "Исключён из MCP: аккаунт не виден через MCP-сервер, сессии на нём не открываются": ("Excluded from MCP: the account is not visible through the MCP server, no sessions are opened on it", "Виключено з MCP: акаунт не видно через MCP-сервер, сесії на ньому не відкриваються"),
+    "MCP-сервер выключен — настройка начнёт действовать после его включения": ("The MCP server is off — the setting takes effect once it is on",
+        "MCP-сервер вимкнено — налаштування почне діяти після його ввімкнення"),
     "Доступен через MCP-сервер — щёлкните, чтобы исключить": ("Available through the MCP server — click to exclude", "Доступний через MCP-сервер — клацніть, щоб виключити"),
     "Цитировать": ("Quote", "Цитувати"),
     "Вставить выделенный в ленте текст в сообщение как цитату": ("Insert the text selected in the feed into the message as a quote", "Вставити виділений у стрічці текст у повідомлення як цитату"),

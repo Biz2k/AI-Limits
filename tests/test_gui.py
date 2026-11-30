@@ -1004,6 +1004,11 @@ def main():
     pen = next(w for w in mk.master.winfo_children() if isinstance(w, tk.Label) and w.cget("text") == "✎")
     w_on, h_on = mk.winfo_width(), mk.winfo_height()
     box_ = lambda: (mk.itemcget(mk._rect, "fill"), mk.itemcget(mk._tick, "state"))  # noqa: E731
+    tip_ = lambda: mk.tip.text() if callable(mk.tip.text) else mk.tip.text  # noqa: E731
+    assert not app.s.get("mcp_server") and not mk._live and box_()[0] not in (ui_theme_.BLUE, ui_theme_.CARD_HI)         and box_()[1] == "normal" and "MCP-сервер выключен" in tip_()       # сервер выключен — приглушён, подсказка о нём
+    app.s["mcp_server"] = True                                          # галочка «MCP-сервер» (без запуска сервера)
+    app._menu_sync()
+    assert mk._live and "MCP-сервер выключен" not in tip_()               # сервер включён — ярко, сразу
     assert box_() == (ui_theme_.BLUE, "normal")                               # отмечен — синий квадрат с галочкой
     assert mk.winfo_width() < mk.winfo_height(), (mk.winfo_width(), mk.winfo_height())  # узкий: квадрат и «mcp» под ним
     assert abs((mk.winfo_rooty() + h_on / 2) - (pen.winfo_rooty() + pen.winfo_height() / 2)) <= 2, \
@@ -1018,6 +1023,12 @@ def main():
     assert name_box.winfo_rootx() == x_title                             # имя не сдвинулось
     mk.event_generate("<Button-1>")
     assert app.s.get("mcp_off") == [] and box_() == (ui_theme_.BLUE, "normal")
+    app.s["mcp_server"] = False
+    app._menu_sync()
+    mk.event_generate("<Button-1>")                                     # приглушённый щёлкается — выбор запоминается
+    assert app.s.get("mcp_off") == ["a@example.com"] and not mk._live and box_()[1] == "hidden"
+    mk.event_generate("<Button-1>")
+    assert app.s.get("mcp_off") == []
     app._menu_toggle("manage", False)                                   # меню остаётся открытым — дальше его шаги
     yield wait(0.4)
     del hub.sessions[sid]

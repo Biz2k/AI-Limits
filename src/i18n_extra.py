@@ -5,6 +5,10 @@
 """
 
 ROWS = {
+    "The MCP server is off — the setting takes effect once it is on": (
+        "Der MCP-Server ist aus — die Einstellung gilt, sobald er eingeschaltet ist",
+        "Le serveur MCP est désactivé — le réglage s’appliquera dès qu’il sera activé",
+        "MCP 服务器已关闭——开启后此设置生效"),
     "⟳  Refresh": ("⟳  Aktualisieren", "⟳  Actualiser", "⟳  刷新"),
     "Settings": ("Einstellungen", "Paramètres", "设置"),
     "Loading…": ("Wird geladen…", "Chargement…", "加载中…"),

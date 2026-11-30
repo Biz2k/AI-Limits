@@ -18,6 +18,9 @@ import limits as L
 from i18n import T
 from ui_theme import (
     BLUE, CARD, CARD_HI, CLAUDE, CODEX, FAINT, FG, FONT, GOOGLE, GREEN, LINE, MUTED, RED, YELLOW, Tooltip)
+from ui_cards import mix
+
+DIM_MCP = 0.55  # MCP-сервер выключен: доля фона в синем чекбокса «mcp»
 
 ACCENT = {"claude": CLAUDE, "chatgpt": CODEX, "google": GOOGLE}
 GROUP = {"claude": "Claude", "chatgpt": "ChatGPT", "google": "Google"}
@@ -529,11 +532,15 @@ class AccountsMixin:
         b._rect, b._tick, b._label, b._items = rect, tick, label, [rect, tick, label]
 
         def draw():
+            if not b.winfo_exists():  # список аккаунтов пересобран — этот чекбокс уже не на экране
+                return
             on = key not in (self.s.get("mcp_off") or [])
-            b.itemconfig(rect, outline=BLUE if on else MUTED, fill=BLUE if on else CARD_HI)
-            b.itemconfig(tick, state="normal" if on else "hidden")
-            b.itemconfig(label, fill=MUTED if on else FAINT)
-            b._on = on
+            live = bool(self.s.get("mcp_server"))  # сервер выключен — приглушён, но щёлкать можно (владелец 30.11.2026)
+            blue = BLUE if live else mix(BLUE, CARD, DIM_MCP)
+            b.itemconfig(rect, outline=blue if on else (MUTED if live else FAINT), fill=blue if on else CARD_HI)
+            b.itemconfig(tick, state="normal" if on else "hidden", fill="white" if live else MUTED)
+            b.itemconfig(label, fill=(MUTED if on else FAINT) if live else mix(FAINT, CARD, 0.4))
+            b._on, b._live = on, live
 
         def flip(_e=None):
             off = set(self.s.get("mcp_off") or [])
@@ -542,9 +549,18 @@ class AccountsMixin:
             self.persist()
             draw()
         b.bind("<Button-1>", flip)
-        Tooltip(b, lambda: T("Исключён из MCP: аккаунт не виден через MCP-сервер, сессии на нём не открываются")
-                if key in (self.s.get("mcp_off") or []) else T("Доступен через MCP-сервер — щёлкните, чтобы исключить"))
+
+        def tip():
+            text = (T("Исключён из MCP: аккаунт не виден через MCP-сервер, сессии на нём не открываются")
+                    if key in (self.s.get("mcp_off") or []) else T("Доступен через MCP-сервер — щёлкните, чтобы исключить"))
+            if not self.s.get("mcp_server"):
+                text += "\n" + T("MCP-сервер выключен — настройка начнёт действовать после его включения")
+            return text
+        b.tip = Tooltip(b, tip)
         draw()
+        menu = getattr(self, "_menu", None)
+        if menu is not None:  # галочка «MCP-сервер» в меню ⚙ перекрашивает чекбоксы сразу (_menu_sync)
+            menu["sync"].append(draw)
         b._mcp_key = key
         return b
 
