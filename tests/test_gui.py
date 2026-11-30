@@ -998,25 +998,26 @@ def main():
     assert app.s.get("mcp_off") == ["claude:me@example.com"]
     cl_marks[0].event_generate("<Button-1>")
     assert app.s.get("mcp_off") == []
-    assert "mcp" in [marks[0].itemcget(i, "text") for i in marks[0]._items if marks[0].type(i) == "text"]
+    assert marks[0].itemcget(marks[0]._label, "text") == "mcp"                 # чекбокс и под ним «mcp» (30.11.2026)
     ui_theme_ = __import__("ui_theme")
     mk = marks[0]
     pen = next(w for w in mk.master.winfo_children() if isinstance(w, tk.Label) and w.cget("text") == "✎")
     w_on, h_on = mk.winfo_width(), mk.winfo_height()
-    fill = lambda: {mk.itemcget(i, "fill") for i in mk._items}  # noqa: E731
-    assert mk.cget("bg") == ui_theme_.BLUE and fill() == {"white"}           # включена — белое на синем
-    assert mk.winfo_width() < mk.winfo_height(), (mk.winfo_width(), mk.winfo_height())  # узкая (20/24 высоты)
-    assert abs(h_on - pen.winfo_height()) <= 1 and abs((mk.winfo_rooty() + h_on / 2) - (pen.winfo_rooty() + pen.winfo_height() / 2)) <= 2, \
-        (h_on, pen.winfo_height(), mk.winfo_rooty(), pen.winfo_rooty())       # высота и уровень — как у ✎
+    box_ = lambda: (mk.itemcget(mk._rect, "fill"), mk.itemcget(mk._tick, "state"))  # noqa: E731
+    assert box_() == (ui_theme_.BLUE, "normal")                               # отмечен — синий квадрат с галочкой
+    assert mk.winfo_width() < mk.winfo_height(), (mk.winfo_width(), mk.winfo_height())  # узкий: квадрат и «mcp» под ним
+    assert abs((mk.winfo_rooty() + h_on / 2) - (pen.winfo_rooty() + pen.winfo_height() / 2)) <= 2, \
+        (h_on, pen.winfo_height(), mk.winfo_rooty(), pen.winfo_rooty())       # посередине строки, как ✎
+    assert mk.bbox(mk._label)[1] >= mk.bbox(mk._rect)[3] - 1, (mk.bbox(mk._label), mk.bbox(mk._rect))  # «mcp» не налезает
     name_box = next(c for c in mk.master.winfo_children() if isinstance(c, tk.Frame) and c is not mk)
     x_title = name_box.winfo_rootx()                                    # рамка с именем и email
     mk.event_generate("<Button-1>")
     yield wait(0.2)
-    assert app.s.get("mcp_off") == ["a@example.com"] and mk.cget("bg") == ui_theme_.CARD_HI and fill() == {ui_theme_.MUTED}
+    assert app.s.get("mcp_off") == ["a@example.com"] and box_() == (ui_theme_.CARD_HI, "hidden")  # пустой квадрат
     assert mk.winfo_width() == w_on and mk.winfo_height() == h_on               # размер не меняется
     assert name_box.winfo_rootx() == x_title                             # имя не сдвинулось
     mk.event_generate("<Button-1>")
-    assert app.s.get("mcp_off") == [] and mk.cget("bg") == ui_theme_.BLUE
+    assert app.s.get("mcp_off") == [] and box_() == (ui_theme_.BLUE, "normal")
     app._menu_toggle("manage", False)                                   # меню остаётся открытым — дальше его шаги
     yield wait(0.4)
     del hub.sessions[sid]

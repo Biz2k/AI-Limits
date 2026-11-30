@@ -506,34 +506,33 @@ class AccountsMixin:
                     T("Войти в аккаунт заново — обновить вход"))
 
     def _mcp_toggle(self, row, key):
-        """Значок слева от аккаунта (1.7.0, владелец; вариант B): две стрелки обмена линиями и под ними очень мелко
-        «mcp». Включён (белое на синем, как выбранная кнопка меню ⚙) — аккаунт доступен через MCP-сервер; выключен
-        (серое на тёмном) — MCP его не показывает и сессий на нём не открывает (gui.json → mcp_off). Высота — как у
-        ↻ ✎ ✕, размер при переключении не меняется."""
+        """Чекбокс слева от аккаунта и под ним мелко «mcp» (владелец 30.11.2026; до этого — значок со стрелками).
+        Отмечен (синий квадрат с галочкой, как в меню ⚙) — аккаунт доступен через MCP-сервер; пуст — MCP его не
+        показывает и сессий на нём не открывает (gui.json → mcp_off). Квадрат и надпись по высоте — квадрат, зазор и
+        строка шрифта; посередине строки аккаунта (имя и email), размер при переключении не меняется."""
         sample = tk.Label(row, text="↻", font=(FONT, 10), padx=6, pady=2)
         h = sample.winfo_reqheight()
         sample.destroy()
-        w = round(h * 22 / 24)
-        b = tk.Canvas(row, width=w, height=h, highlightthickness=0, bd=0, cursor="hand2")
-        b.pack(side="left", padx=(0, 6))
-        # подобрано по снимку в натуральную величину (29.11.2026): косые линии наконечников в мелком размере выходили
-        # кривыми, тонкая надпись — размытой. Теперь — горизонтальные линии на целых пикселях с треугольными
-        # наконечниками Tk и жирная «mcp»; всё — от высоты кнопки (k = 1 при 96 dpi, высота 25)
+        sz = max(13, round(self.root.winfo_fpixels("1i") / 96 * 14))  # квадрат — как у чекбоксов меню ⚙
         k = h / 25
-        lw, m = max(2, round(2 * k)), max(3, round(3 * k))
-        shape = (max(4, round(4 * k)), max(4, round(4 * k)), max(3, round(3 * k)))
-        y1, y2 = round(h * 0.22), round(h * 0.44)
-        items = [b.create_line(m, y1, w - m, y1, width=lw, arrow="last", arrowshape=shape),
-                 b.create_line(w - m, y2, m, y2, width=lw, arrow="last", arrowshape=shape),
-                 b.create_text(w / 2, h - round(7 * k), text="mcp", font=(FONT, -max(8, round(9 * k)), "bold"))]
-        b._items = items
+        font = (FONT, -max(8, round(8 * k)))
+        f = tkfont.Font(font=font)
+        w = max(sz + 4, f.measure("mcp") + 2)
+        h = 1 + sz + max(1, round(2 * k)) + f.metrics("linespace")
+        b = tk.Canvas(row, width=w, height=h, bg=CARD, highlightthickness=0, bd=0, cursor="hand2")
+        b.pack(side="left", padx=(2, 6))
+        x0 = (w - sz) // 2
+        rect = b.create_rectangle(x0, 1, x0 + sz, 1 + sz)
+        tick = b.create_line(x0 + sz * .22, 1 + sz * .52, x0 + sz * .42, 1 + sz * .72, x0 + sz * .78, 1 + sz * .28,
+                             fill="white", width=max(2, sz // 7), capstyle="round", joinstyle="round")
+        label = b.create_text(w / 2, h, text="mcp", font=font, anchor="s")
+        b._rect, b._tick, b._label, b._items = rect, tick, label, [rect, tick, label]
 
         def draw():
             on = key not in (self.s.get("mcp_off") or [])
-            fg = "white" if on else MUTED
-            b.config(bg=BLUE if on else CARD_HI)
-            for it in items:
-                b.itemconfig(it, fill=fg)
+            b.itemconfig(rect, outline=BLUE if on else MUTED, fill=BLUE if on else CARD_HI)
+            b.itemconfig(tick, state="normal" if on else "hidden")
+            b.itemconfig(label, fill=MUTED if on else FAINT)
             b._on = on
 
         def flip(_e=None):
