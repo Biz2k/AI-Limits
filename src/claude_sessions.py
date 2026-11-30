@@ -388,6 +388,7 @@ class ClaudeSession(H.AcpSession):
             self._event("error", str(e))
             self.stop(suspend=True)
             raise
+        self.cfg_dirty = set()  # модель, уровень и режим — флагами этого запуска
         if not keep:
             self._set_state("idle")
         return self
@@ -540,8 +541,21 @@ class ClaudeSession(H.AcpSession):
         except Exception as e:
             self._end_turn({"error": {"message": f"ошибка входа Claude, токен не обновлён: {e}"}})
             return
+        if not self._restart():
+            return  # start уже записал ошибку и приостановил сессию
+        again = CONTINUE_TEXT if turn.get("tools") else turn.get("prompt") or CONTINUE_TEXT
+        self._event("note", "токен Claude обновлён — Claude Code перезапущен, ход " +
+                    ("продолжен" if again == CONTINUE_TEXT else "повторён"))
         with self.lock:
-            proc, self.proc = self.proc, None  # прежний процесс уходит молча: сессия не «завершилась»
+            turn["text"] = []
+            self.turn = turn
+        self._send({"type": "user", "message": {"role": "user", "content": again}})
+
+    def _restart(self):
+        """Перезапуск Claude Code с --resume (разговор сохраняется): новый токен или новые модель / уровень / режим —
+        они задаются только флагами запуска. Прежний процесс уходит молча; False — не запустился (ошибка в ленте)."""
+        with self.lock:
+            proc, self.proc = self.proc, None
         if proc and proc.poll() is None:
             try:
                 proc.stdin.close()
@@ -554,19 +568,20 @@ class ClaudeSession(H.AcpSession):
         try:
             self.start(resume=True, keep=True)
         except Exception:
-            return  # start уже записал ошибку и приостановил сессию
-        again = CONTINUE_TEXT if turn.get("tools") else turn.get("prompt") or CONTINUE_TEXT
-        self._event("note", "токен Claude обновлён — Claude Code перезапущен, ход " +
-                    ("продолжен" if again == CONTINUE_TEXT else "повторён"))
-        with self.lock:
-            turn["text"] = []
-            self.turn = turn
-        self._send({"type": "user", "message": {"role": "user", "content": again}})
+            return False
+        return True
+
+    def _check_model(self, model, effort):
+        check_model({"key": self.info["key"], "name": self.info.get("name")}, model, effort)
 
     # ---------------- действия
     def _prompt(self, text, who, queued=False):
         if not queued:
             self._event("user", text, who=who)
+        if self.cfg_dirty and self.proc and self.proc.poll() is None:  # сменили модель / уровень / режим
+            if not self._restart():
+                return
+            self._event("note", "Claude Code перезапущен с новыми настройками")
         with self.lock:
             self.rid += 1
             self.turn = {"rid": f"turn-{self.rid}", "who": who, "text": [], "prompt": text}

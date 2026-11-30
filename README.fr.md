@@ -114,7 +114,7 @@ sont déjà connectées et permet de gérer et de changer les comptes des trois 
   qui l’a lancée et son état. Vous pouvez écrire dans une session, citer le texte de l’agent, **autoriser / refuser**
   une action demandée par l’agent (l’orchestrateur peut aussi répondre — le premier qui répond), arrêter le tour en
   cours ou fermer la session. Un clic droit sur une session offre plus : reprendre, renommer, ouvrir le dossier de
-  travail, copier l’ID, supprimer (avec confirmation). **Fermer** à côté de « Sessions N » (ou **Fermer les sessions**
+  travail, copier l’ID, supprimer (avec confirmation). Un clic sur la ligne du modèle sous une session (ou **Modèle et mode…** dans ce menu) change le modèle, le niveau de réflexion ou le mode d’autorisation — à partir du prochain message ; l’orchestrateur peut le faire avec `configure_session`. **Fermer** à côté de « Sessions N » (ou **Fermer les sessions**
   dans le menu de la zone de notification) les ferme toutes, en demandant d’abord si un agent travaille. Les sessions
   fermées quittent la liste et sont supprimées au bout de 7 jours.
 - Les numéros de session figurent sur la bande colorée de chaque carte de compte (1, 2, 3…, couleur selon l’état) ;

@@ -254,6 +254,7 @@ class AcpSession:
         self.queue = []           # сообщения, пришедшие во время хода
         self.pending = None       # {"rid", "tool", "options", "title"}
         self.loading = False      # session/load повторяет историю — не писать её
+        self.cfg_dirty = set()    # модель / уровень / режим сменили — агенту передать перед следующим ходом
         self.events = self._read_events()
         self.state = info.get("state") or "suspended"
         if self.state in OPEN:  # окно закрыли, процесса больше нет
@@ -519,6 +520,7 @@ class AcpSession:
             self._event("error", str(e))
             self.stop(suspend=True)
             raise
+        self.cfg_dirty = set()  # при запуске модель, уровень и режим взяты из набора
         self._set_state("idle")
         return self
 
@@ -564,6 +566,11 @@ class AcpSession:
     def _prompt(self, text, who, queued=False):
         if not queued:  # из очереди — в ленте оно уже есть (с пометкой queued), второй раз не писать (тестировщик)
             self._event("user", text, who=who)
+        if self.cfg_dirty and threading.current_thread().name.startswith("acp-"):
+            # ход из очереди — в потоке чтения ответов agy: ждать в нём ответа на set_config_option нельзя
+            threading.Thread(target=self._prompt, args=(text, who, True), daemon=True).start()
+            return
+        self._apply_config()
         with self.lock:
             self.rid += 1
             self.turn = {"rid": self.rid, "who": who, "text": []}
@@ -571,6 +578,72 @@ class AcpSession:
         self._set_state("working")
         self._send({"jsonrpc": "2.0", "id": rid, "method": "session/prompt", "params": {
             "sessionId": self.info["acp_session"], "prompt": [{"type": "text", "text": text}]}})
+
+    # ---------------- смена модели, уровня, режима и правил открытой сессии (владелец 30.11.2026)
+    def _check_model(self, model, effort):
+        """Есть ли у аккаунта модель и уровень (agy; у Codex и Claude Code — своё)."""
+        check_model(self.info["email"], model, effort)
+
+    def reconfigure(self, who, model=None, effort=None, mode=None, allow=None):
+        """Новые модель / уровень размышлений / режим разрешений / правила allow. Проверка — как при открытии сессии;
+        набор (session.json) меняется сразу, правила действуют сразу, остальное агент получает перед следующим ходом —
+        идущий ход не прерывается. Новая модель без уровня: прежний уровень остаётся, если он у неё есть."""
+        ch = {k: v for k, v in (("model", model), ("effort", effort), ("mode", mode), ("allow", allow)) if v is not None}
+        if not ch:
+            raise S.SessionError("нечего менять: укажите model, effort, mode или allow")
+        if "mode" in ch and ch["mode"] not in S.MODES:
+            raise S.SessionError(f"режим — один из: {', '.join(S.MODES)}")
+        if "allow" in ch:
+            ch["allow"] = S.check_rules([str(r) for r in ch["allow"]])
+        drop_effort = False
+        if "model" in ch or "effort" in ch:
+            cur = self.config() or {}
+            new_model = ch.get("model") or self.spec.get("model") or cur.get("model")
+            if "effort" in ch:
+                self._check_model(new_model, ch["effort"])
+            else:
+                try:
+                    self._check_model(new_model, self.spec.get("effort"))
+                except S.SessionError:  # прежнего уровня у новой модели нет — уровень по умолчанию
+                    self._check_model(new_model, None)
+                    drop_effort = True
+        with self.lock:
+            self.spec.update(ch)
+            if drop_effort:
+                self.spec.pop("effort", None)
+            self.cfg_dirty |= set(ch) - {"allow"}
+            cfg = dict(self.info.get("config") or {})
+            for key, name in (("model", "model"), ("effort", "thought_level"), ("mode", "mode")):
+                if key in ch:
+                    cfg[name] = ch[key]
+            if drop_effort:
+                cfg.pop("thought_level", None)
+            self.info["config"] = cfg
+        self._save()
+        parts = [f"{k} {v}" for k, v in ch.items() if k != "allow"] + (["allow: " + (", ".join(ch["allow"]) or "—")]
+                                                                       if "allow" in ch else [])
+        self._event("note", "настройки: " + "; ".join(parts) + ("" if ch.keys() == {"allow"} else
+                                                                 " — со следующего сообщения"), who=who)
+        return self.snapshot()
+
+    def _apply_config(self):
+        """agy: сменённые модель / уровень / режим — session/set_config_option по одному, с ожиданием ответа (как при
+        открытии): отправленные разом, они у agy перебивали друг друга — смена модели сбрасывала уровень (вживую
+        30.11.2026). Ответы обновляют config."""
+        with self.lock:
+            dirty, self.cfg_dirty = self.cfg_dirty, set()
+        if not dirty or not self.proc or self.proc.poll() is not None:
+            return
+        model, effort, _ = session_options(self.spec, self.info["email"])
+        for cid, val, keys in (("model", model, {"model"}), ("thought_level", effort, {"model", "effort"}),
+                               ("mode", self.spec.get("mode"), {"mode"})):
+            if val and dirty & keys:
+                try:
+                    self._on_config(self._request("session/set_config_option", {
+                        "sessionId": self.info["acp_session"], "configId": cid, "value": val}, 30))
+                except S.SessionError as e:
+                    self._event("error", str(e))
+        self._changed()
 
     def answer(self, allow, who):
         """Решение по ожидающему разрешению (владелец или оркестратор — кто первый)."""

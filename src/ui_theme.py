@@ -103,7 +103,8 @@ def _select_all(w):
 
 def popup_menu(w, x, y, items):
     """Своё тёмное меню у точки (x, y) экрана — как меню иконки трея: рамка цвета линий, отступы, пункты-надписи.
-    items — (надпись, команда, доступен ли[, подсказка]) или None (разделитель). Недоступный пункт — серый, на наведение и
+    items — (надпись, команда, доступен ли[, подсказка]) или None (разделитель); доступен = "head" — заголовок группы
+    (мелко, бледно, без щелчка). Недоступный пункт — серый, на наведение и
     щелчок не отвечает (владелец: в системном меню Windows серым он становился только при наведении).
     Закрывается выбором, Esc, щелчком мимо и уходом фокуса."""
     old = getattr(w, "_popup", None)
@@ -131,6 +132,10 @@ def popup_menu(w, x, y, items):
             tk.Frame(box, bg=LINE, height=1).pack(fill="x", pady=5, padx=4)
             continue
         label, cmd, enabled = it[:3]
+        if enabled == "head":
+            tk.Label(box, text=label, bg=CARD, fg=MUTED, font=(FONT, 8, "bold"), anchor="w", padx=14,
+                     pady=2).pack(fill="x")
+            continue
         lb = tk.Label(box, text=label, bg=CARD, fg=FG if enabled else FAINT, font=(FONT, 10), anchor="w", padx=14,
                       pady=5, cursor="hand2" if enabled else "arrow")
         lb.pack(fill="x")

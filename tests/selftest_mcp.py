@@ -58,7 +58,7 @@ def wait_idle(sid, sec=240):
 r = rpc("initialize", {"protocolVersion": "2025-06-18", "clientInfo": {"name": "ai-limits-selftest", "version": "1"}})
 print("сервер:", r["result"]["serverInfo"])
 tools = [t["name"] for t in rpc("tools/list")["result"]["tools"]]
-check(len(tools) == 14 and "get_limits" in tools and "list_models" in tools, f"tools/list: {len(tools)} инструментов")
+check(len(tools) == 15 and "get_limits" in tools and "list_models" in tools, f"tools/list: {len(tools)} инструментов")
 
 err, acc = tool("list_accounts")
 accs = acc["accounts"]

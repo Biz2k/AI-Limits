@@ -178,7 +178,8 @@ def main():
             state["turn"] += 1
             turn = f"turn-{state['turn']}"
             text = "".join(p.get("text", "") for p in params.get("input") or [])
-            report(method=method, text=text, effort=params.get("effort"), model=params.get("model"))
+            report(method=method, text=text, effort=params.get("effort"), model=params.get("model"),
+                   sandbox=params.get("sandboxPolicy"))
             send({"id": mid, "result": {"turn": {"id": turn, "items": [], "status": "inProgress"}}})
             threading.Thread(target=run_turn, args=(turn, text), daemon=True).start()
         elif method == "turn/interrupt":

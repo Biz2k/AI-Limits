@@ -888,9 +888,9 @@ def main():
     pm = app._sess_menu(sid, 200, 200)
     items = {w.cget("text"): w for w in walk_all(pm) if isinstance(w, tk.Label) and w.cget("text")}
     assert list(items) == ["Прервать сессию", "Закрыть сессию", "Возобновить", "Разрешить", "Отклонить",
-                           "Переименовать", "Рабочая папка", "Скопировать ID", "Удалить"], list(items)
+                           "Модель и режим…", "Переименовать", "Рабочая папка", "Скопировать ID", "Удалить"], list(items)
     on = {k for k, w in items.items() if w.bind("<ButtonRelease-1>")}
-    want = {"Прервать сессию", "Закрыть сессию", "Переименовать", "Скопировать ID", "Удалить"}  # работает, разрешения нет
+    want = {"Прервать сессию", "Закрыть сессию", "Модель и режим…", "Переименовать", "Скопировать ID", "Удалить"}
     if os.path.isdir("D:\\Work"):
         want.add("Рабочая папка")
     assert on == want, on
@@ -906,6 +906,22 @@ def main():
     items["Скопировать ID"].event_generate("<ButtonRelease-1>")
     yield wait(0.2)
     assert not pm.winfo_exists() and root.clipboard_get() == sid, "ID не скопирован"
+    # выбор модели, уровня и режима щелчком по строке «модель · уровень» (владелец 30.11.2026)
+    agent_hub.save_models("a@example.com", {"models": [
+        {"model": "gemini-4-neon", "name": "Gemini 4 Neon", "levels": ["low", "medium", "high"]},
+        {"model": "gemini-4-carbon", "name": "Gemini 4 Carbon", "levels": ["low", "medium"]}], "modes": []})
+    mrow = app._sess_rows[sid]["model"]
+    assert mrow.cget("cursor") == "hand2"
+    mrow.event_generate("<Button-1>")
+    yield wait(0.3)
+    pm = app._sess_list._popup
+    labels = [w.cget("text") for w in walk_all(pm) if isinstance(w, tk.Label) and w.cget("text")]
+    assert labels[0] == "Модель" and "✓  Gemini 4 Neon" in labels and "Уровень размышлений" in labels         and "✓  medium" in labels and "Режим" in labels and "✓  План — без изменений" in labels, labels
+    next(w for w in walk_all(pm) if isinstance(w, tk.Label) and w.cget("text") == "     Gemini 4 Carbon")         .event_generate("<ButtonRelease-1>")
+    yield wait(3, lambda: sess.spec.get("model") == "gemini-4-carbon", "модель из меню не сменилась")
+    yield wait(0.5)
+    assert sess.cfg_dirty == {"model"} and "gemini-4-carbon" in app._sess_rows[sid]["model"].cget("text"),         app._sess_rows[sid]["model"].cget("text")
+    assert "Сохранено" in app._sess_status.cget("text"), app._sess_status.cget("text")
     ent = app._sess_rename(sid)
     assert ent.get() == "Проверка окна"
     ent.delete(0, "end")

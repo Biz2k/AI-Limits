@@ -383,8 +383,8 @@ def test_mcp_tools():
     check(M.handle({"jsonrpc": "2.0", "method": "notifications/initialized"}) is None, "уведомление — без ответа")
     names = [t["name"] for t in call("tools/list")["result"]["tools"]]
     check(names == ["catalog", "list_accounts", "get_limits", "list_models", "list_profiles", "save_profile",
-                    "start_session", "send_message", "get_session", "answer_permission", "cancel_turn",
-                    "close_session", "list_sessions", "run_task"], "tools/list: 14 инструментов")
+                    "start_session", "send_message", "get_session", "configure_session", "answer_permission",
+                    "cancel_turn", "close_session", "list_sessions", "run_task"], "tools/list: 15 инструментов")
     M.LIMITS = None
     r, err = tool("get_limits")
     check(r["isError"] and "окно" in err, "get_limits без окна — ошибка")
@@ -465,6 +465,29 @@ def test_mcp_tools():
     check(st["state"] == "idle" and st["last_response"] == "allowed", "answer_permission: разрешено оркестратором")
     _, st = tool("get_session", session=sid, events=3)
     check(len(st["events"]) == 3 and st["events"][-1]["kind"] == "agent", "get_session: последние события")
+    n_cfg = len(acp_reports("session/set_config_option"))
+    _, st = tool("configure_session", session=sid, model="gemini-4-carbon", mode="plan", allow=["command(git *)"])
+    check(st["config"]["model"] == "gemini-4-carbon" and st["config"]["mode"] == "plan"
+          and H.HUB.get(sid).spec["allow"] == ["command(git *)"] and len(acp_reports("session/set_config_option")) == n_cfg
+          and "со следующего" in H.HUB.get(sid).events[-1]["text"],
+          "configure_session (agy): набор сохранён, агенту — со следующего сообщения")
+    _, st = tool("send_message", session=sid, text="after cfg")
+    time.sleep(0.3)
+    rep = [(x["config"], x["value"]) for x in acp_reports("session/set_config_option")[n_cfg:]]
+    check(rep == [("model", "gemini-4-carbon"), ("mode", "plan")] and st["last_response"] == "echo: after cfg"
+          and H.HUB.get(sid).config()["model"] == "gemini-4-carbon" and H.HUB.get(sid).config()["thought_level"] == "medium",
+          "agy: set_config_option перед ходом — модель и режим; уровень agy оставил свой (medium)")
+    n_cfg = len(acp_reports("session/set_config_option"))
+    tool("configure_session", session=sid, model="gemini-4-neon", effort="low")
+    _, st = tool("send_message", session=sid, text="after cfg 2")
+    rep = [(x["config"], x["value"]) for x in acp_reports("session/set_config_option")[n_cfg:]]
+    check(rep == [("model", "gemini-4-neon"), ("thought_level", "low")] and st["config"]["thought_level"] == "low"
+          and st["config"]["model"] == "gemini-4-neon", "agy: модель и уровень — по очереди, уровень после модели")
+    for bad, words in (({"model": "gemini-4-carbon", "effort": "xhigh"}, "low, medium, high"), ({"model": "gemini-9"}, "gemini-4-neon"),
+                       ({"effort": "ultra"}, "Codex"), ({"allow": ["unsandboxed(x)"]}, "unsandboxed"),
+                       ({"mode": "yolo"}, "plan"), ({}, "нечего")):
+        r, err = tool("configure_session", session=sid, **bad)
+        check(r["isError"] and words in err, f"configure_session: отказ {bad or 'без полей'} — {err}")
     _, ls = tool("list_sessions")
     check([s["session"] for s in ls["sessions"]] == [sid], "list_sessions: открытые")
     _, st = tool("close_session", session=sid)
@@ -725,6 +748,22 @@ def test_codex():
           "401 → Codex просит токен: AI Limits обновляет вход профиля и отдаёт новый access-токен")
     _, st = tool("send_message", session=sid, text="FAIL")
     check(st["state"] == "error" and "500" in sess.events[-1]["text"], "ход не удался — ошибка в ленте")
+    n_ts = len(cx_reports("turn/start"))
+    _, st = tool("configure_session", session=sid, model="gpt-6-luna", effort="high", mode="plan")
+    check(st["config"]["model"] == "gpt-6-luna" and st["config"]["thought_level"] == "high"
+          and len(cx_reports("turn/start")) == n_ts, "configure_session (Codex): сохранено, без хода")
+    _, st = tool("send_message", session=sid, text="cfg")
+    ts = cx_reports("turn/start")[-1]
+    check(ts["model"] == "gpt-6-luna" and ts["effort"] == "high" and ts["sandbox"] == {"type": "readOnly"}
+          and st["last_response"] == "echo: cfg", "Codex: модель, уровень и песочница plan — в следующем ходе")
+    _, st = tool("send_message", session=sid, text="cfg2")
+    ts = cx_reports("turn/start")[-1]
+    check(ts["model"] == "gpt-6-luna" and ts["effort"] == "high" and ts["sandbox"] is None, "и дальше — те же (песочница — один раз)")
+    r, err = tool("configure_session", session=sid, effort="ultra")
+    check(r["isError"] and "ultra" in err, f"у gpt-6-luna нет ultra — отказ ({err})")
+    tool("configure_session", session=sid, mode="default")
+    tool("send_message", session=sid, text="cfg3")
+    check(cx_reports("turn/start")[-1]["sandbox"] == {"type": "workspaceWrite"}, "режим default — песочница снова на запись")
 
     _, st2 = tool("start_session", account="m", cwd=WORK, prompt="hello")
     check(st2["last_response"] == "echo: hello" and cx_reports("account/login/start")[-1]["token"] == main_tok[-6:]
@@ -943,6 +982,23 @@ def test_claude():
             cloud._claude_refresh = real_refresh
         _, st = tool("send_message", session=sid, text="FAIL")
         check(st["state"] == "error" and "500" in sess.events[-1]["text"], "ход не удался — ошибка в ленте")
+        n = len(cc_reports("start"))
+        _, st = tool("configure_session", session=sid, model="opus", effort="high", mode="plan")
+        check(len(cc_reports("start")) == n and st["config"]["model"] == "opus", "configure_session (Claude): без перезапуска до сообщения")
+        _, st = tool("send_message", session=sid, text="cfg")
+        a = cc_reports("start")[-1]["argv"]
+        check(len(cc_reports("start")) == n + 1 and a[a.index("--model") + 1] == "opus" and a[a.index("--effort") + 1] == "high"
+              and a[a.index("--permission-mode") + 1] == "plan" and "--resume" in a and st["last_response"] == "echo: cfg"
+              and any(e["kind"] == "note" and "перезапущен" in e["text"] for e in sess.events),
+              "Claude Code: перезапуск с --resume и новыми флагами перед сообщением")
+        _, st = tool("send_message", session=sid, text="cfg2")
+        check(len(cc_reports("start")) == n + 1, "дальше без перезапуска")
+        r, err = tool("configure_session", session=sid, model="haiku", effort="max")
+        check(r["isError"] and "low, medium, high" in err, f"у haiku нет max — отказ ({err})")
+        tool("configure_session", session=sid, effort="max")
+        _, st = tool("configure_session", session=sid, model="haiku")
+        check(st["config"]["model"] == "haiku" and "effort" not in sess.spec and "thought_level" not in st["config"],
+              "новая модель без прежнего уровня (max) — уровень по умолчанию")
         _, st2 = tool("start_session", account="c", cwd=WORK, prompt="hello")
         check(st2["last_response"] == "echo: hello" and cc_reports("start")[-1]["token"] == main_tok[-6:]
               and open(storage.CLAUDE_CREDS, "rb").read() == main_before, "аккаунт Claude Code: его вход только читается")

@@ -25,6 +25,10 @@ PERM_LINES, PERM_CHARS = 5, 360  # длинный запрос (скрипт) в
 AGENT_NAMES = {"acp": "agy", "codex": "Codex", "claude": "Claude Code"}
 
 
+MODE_NAMES = {"default": "Спрашивать разрешения", "accept-edits": "Правки без вопроса", "auto": "Авто",
+              "plan": "План — без изменений"}
+
+
 def session_model(s):
     """«модель · уровень размышления» сессии: что выставлено на самом деле (config), иначе — из набора."""
     try:
@@ -278,6 +282,12 @@ class SessionsMixin:
         for wdg in parts:
             wdg.bind("<Button-1>", lambda e, i=s.id: self._sess_select(i))
             wdg.bind("<Button-3>", lambda e, i=s.id: self._sess_menu(i, e.x_root, e.y_root))
+        # «модель · уровень» — щелчок открывает выбор модели, уровня и режима (владелец 30.11.2026)
+        model.config(cursor="hand2")
+        model.bind("<Button-1>", lambda e, i=s.id: self._sess_config_menu(i, e.x_root, e.y_root))
+        model.bind("<Enter>", lambda e: model.config(fg=FG))
+        model.bind("<Leave>", lambda e: model.config(fg=FAINT))
+        Tooltip(model, lambda: T("Модель, уровень размышлений и режим — щёлкните, чтобы сменить"))
         return {"row": row, "strip": strip, "parts": parts, "name": name, "agent": agent, "st": st, "title": title,
                 "model": model, "owner": owner}
 
@@ -319,6 +329,8 @@ class SessionsMixin:
                  (T("Отклонить"), lambda: self._sess_do_answer(False), st == "permission",
                   lambda: T("Отклонить действие, о котором просит агент")),
                  None,
+                 (T("Модель и режим…"), lambda: self._sess_config_menu(sid, x, y), True,
+                  lambda: T("Сменить модель, уровень размышлений или режим разрешений — со следующего сообщения")),
                  (T("Переименовать"), lambda: self._sess_rename(sid), True, lambda: T("Изменить название сессии")),
                  (T("Рабочая папка"), lambda: self._sess_open_folder(cwd), bool(cwd) and os.path.isdir(cwd),
                   lambda: T("Открыть в Проводнике папку, в которой работает агент")),
@@ -327,6 +339,42 @@ class SessionsMixin:
                  None,
                  (T("Удалить"), lambda: self.delete_session(sid), True,
                   lambda: T("Закрыть сессию и удалить её вместе с лентой — продолжить её будет нельзя"))]
+        return popup_menu(self._sess_list, x, y, items)
+
+    def _sess_config_menu(self, sid, x, y):
+        """Выбор модели, уровня размышлений и режима сессии (владелец 30.11.2026) — меню у точки щелчка: группы
+        «Модель», «Уровень размышлений» (уровни нынешней модели), «Режим»; нынешнее — с ✓. Выбор действует со
+        следующего сообщения, идущий ход не прерывается (AcpSession.reconfigure)."""
+        self._sess_select(sid)
+        s = self._sess_current()
+        if not s:
+            return None
+        try:
+            cfg = s.config() or {}
+        except Exception:
+            cfg = {}
+        models = (H.load_models(H.account_key(s.info)) or {}).get("models") or []
+        cur_model = cfg.get("model") or s.spec.get("model")
+        cur_level = cfg.get("thought_level") or s.spec.get("effort")
+        cur_mode = cfg.get("mode") or s.spec.get("mode") or "default"
+        m = next((x for x in models if x.get("model") == cur_model), None)
+        levels = (m or {}).get("levels") or cfg.get("thought_levels") or []
+
+        def mark(on):
+            return "✓  " if on else "     "
+
+        def pick(**kw):
+            return lambda: self._sess_run(lambda s_: s_.reconfigure("владелец", **kw), T("Сохранено — со следующего сообщения"))
+        items = [(T("Модель"), None, "head")]
+        items += [(mark(x["model"] == cur_model) + (x.get("name") or x["model"]), pick(model=x["model"]), True,
+                   x.get("note")) for x in models]
+        if not models:
+            items.append((T("список моделей ещё не получен"), None, False))
+        if levels:
+            items += [None, (T("Уровень размышлений"), None, "head")]
+            items += [(mark(lv == cur_level) + lv, pick(effort=lv), True) for lv in levels]
+        items += [None, (T("Режим"), None, "head")]
+        items += [(mark(md == cur_mode) + T(MODE_NAMES[md]), pick(mode=md), True) for md in MODE_NAMES]
         return popup_menu(self._sess_list, x, y, items)
 
     def _sess_rename(self, sid):

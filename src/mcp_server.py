@@ -50,7 +50,8 @@ INSTRUCTIONS = (
     "your app restarts, `list_sessions` shows your open sessions. Never ask a sub-agent to run /logout. "
     "The sub-agents' 'agents' are agy models: `list_models` gives an account's models and their thinking levels "
     "(agy --agent profiles are not used in sessions) — do not ask a sub-agent to run agy commands for that; "
-    "start_session and get_session show the model, level and mode the session really has (`config`).")
+    "start_session and get_session show the model, level and mode the session really has (`config`); "
+    "`configure_session` changes them (and allow rules) in an open session.")
 
 _SET = {  # общая схема набора сессии
     "profile": {"type": "string", "description": "Saved profile (see list_profiles); the fields below add to it."},
@@ -131,6 +132,11 @@ TOOLS = [
      "inputSchema": _obj(dict(_SID, wait_s={"type": "integer", "default": 0},
                               events={"type": "integer", "default": 20, "description": "How many recent events."}),
                          ["session"]), "annotations": {"readOnlyHint": True}},
+    {"name": "configure_session", "description": "Change an open session's model, thinking level, permission mode "
+     "or allow rules (only the fields you pass). Checked like start_session; allow rules apply at once, the rest "
+     "from the next message — a running turn is not interrupted. A new model without effort keeps the level if the "
+     "model has it. Returns the session with its `config`.",
+     "inputSchema": _obj(dict(_SID, **{k: _SET[k] for k in ("model", "effort", "mode", "allow")}), ["session"])},
     {"name": "answer_permission", "description": "Approve or reject the tool call the agent waits for.",
      "inputSchema": _obj(dict(_SID, allow={"type": "boolean"}, **_WAIT), ["session", "allow"])},
     {"name": "cancel_turn", "description": "Stop the agent's current turn (queued messages are dropped).",
@@ -362,6 +368,14 @@ def tool_get_session(args):
     return _snap(sess, bool(args.get("wait_s")), args.get("wait_s") or 0, events=int(args.get("events", 20) or 0))
 
 
+def tool_configure_session(args):
+    sess = _mcp_session(args["session"])
+    if args.get("effort") == "ultra" and sess.snapshot().get("agent") != "codex":
+        raise S.SessionError("уровень ultra — только у Codex")
+    sess.reconfigure(_client(), **{k: args.get(k) for k in ("model", "effort", "mode", "allow")})
+    return _snap(sess, False, 0)
+
+
 def tool_answer_permission(args):
     sess = _mcp_session(args["session"])
     sess.answer(bool(args["allow"]), _client())
@@ -401,6 +415,7 @@ HANDLERS = {"catalog": tool_catalog, "list_accounts": tool_list_accounts, "get_l
             "list_profiles": tool_list_profiles,
             "save_profile": tool_save_profile, "start_session": tool_start_session,
             "send_message": tool_send_message, "get_session": tool_get_session,
+            "configure_session": tool_configure_session,
             "answer_permission": tool_answer_permission, "cancel_turn": tool_cancel_turn,
             "close_session": tool_close_session, "list_sessions": tool_list_sessions, "run_task": tool_run_task}
 

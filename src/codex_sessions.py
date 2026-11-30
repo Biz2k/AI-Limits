@@ -411,6 +411,7 @@ class CodexSession(H.AcpSession):
             self.info["thread"] = (res.get("thread") or {}).get("id")
         with self.lock:
             self.effort = effort
+            self.cfg_dirty = set()  # модель, уровень и режим — из набора
             self.info["config"] = {"model": res.get("model") or model, "thought_level": effort,
                                    "mode": self.spec.get("mode") or "default"}
             self.info["agy_model"] = ["Codex", self.info["config"]["model"] or "", effort or ""]
@@ -573,6 +574,11 @@ class CodexSession(H.AcpSession):
             self.rid += 1
             self.turn = {"rid": self.rid, "who": who, "text": [], "id": None}
             rid = self.rid
+            dirty, self.cfg_dirty = self.cfg_dirty, set()
+            if dirty & {"model", "effort"}:  # сменили в открытой сессии — модель и уровень со следующего хода
+                self.effort = effort
+                self.info["config"] = dict(self.info.get("config") or {}, model=model, thought_level=effort)
+                self.info["agy_model"] = ["Codex", model or "", effort or ""]
             effort = getattr(self, "effort", None) or effort
         self._set_state("working")
         params = {"threadId": self.info["thread"], "input": [{"type": "text", "text": text}]}
@@ -580,7 +586,16 @@ class CodexSession(H.AcpSession):
             params["effort"] = effort
         if self.spec.get("model"):
             params["model"] = self.spec["model"]
+        if "mode" in dirty:  # режим: песочница Codex (plan — только чтение); одобрения решает AI Limits (AUTO_APPROVE)
+            sandbox = MODES[self.spec.get("mode") or "default"][1]
+            params["sandboxPolicy"] = {"type": "readOnly" if sandbox == "read-only" else "workspaceWrite"}
         self._send({"id": rid, "method": "turn/start", "params": params})
+
+    def _check_model(self, model, effort):
+        check_model(self._account_info(), model, effort)
+
+    def _account_info(self):
+        return {"key": self.info["key"], "name": self.info.get("name")}
 
     def answer(self, allow, who):
         with self.lock:
