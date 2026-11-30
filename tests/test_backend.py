@@ -793,11 +793,12 @@ def test_history():
     assert history.forecast("claude", week, 40.2, iso(reset), now=t0 + 1800) is None  # мало данных
     step("история: запись, пропуск повторов и значений из кэша")
 
-    # недельный лимит: 20 % за двухчасовую сессию считаются расходом за сутки, а не темпом на круглые сутки
+    # недельный лимит: 20 % за двухчасовую сессию — не темп на круглые сутки, а средний с начала периода за отрезок
+    # не короче 6 часов (30.11.2026; сутки сами по себе дали бы 20 % в сутки): 20 / 6 % в час, 40 % — на 12 часов
     now = t0 + 2 * H
     fc = history.forecast("claude", week, 60, iso(reset), now=now)
-    assert fc and fc["before_reset"] and abs(fc["rate"] - 20 / 24) < 0.01 and abs(fc["left"] - 48 * H) < 5, fc
-    assert fc["line"].startswith("хватит на 2 дня, до ") and fc["when"] == history.when_text(now + 48 * H, now)
+    assert fc and fc["before_reset"] and abs(fc["rate"] - 20 / 6) < 0.01 and abs(fc["left"] - 12 * H) < 5, fc
+    assert fc["line"].startswith("хватит на 12 часов, до ") and fc["when"] == history.when_text(now + 12 * H, now), fc["line"]
     far = history.forecast("claude", week, 60, iso(now + 10 * H), now=now)
     assert far and not far["before_reset"] and far["line"] is None       # сброс наступит раньше исчерпания
     assert history.forecast("claude", week, 40, iso(reset), now=now) is None    # расход не растёт
@@ -815,9 +816,22 @@ def test_history():
             {"name": "Неделя", "used": used, "resets_at": iso(ts + 100 * H)}]})], now=ts)
     acc(90, t0), acc(95, t0 + H), acc(2, t0 + 2 * H), acc(3, t0 + 3 * H)
     fc = history.forecast("b@example.com", "Неделя", 4, iso(t0 + 104 * H), now=t0 + 4 * H)
-    assert fc and abs(fc["rate"] - 2 / 24) < 0.01, fc                    # после сброса: 2 -> 4, то есть 2 % в сутки
+    assert fc and abs(fc["rate"] - 2 / 6) < 0.01, fc                     # после сброса: 2 -> 4 за 2 ч — за 6 ч
     assert len(history.series("B@example.com", "Неделя", t0)) == 4
     step("прогноз после сброса лимита считается заново")
+    def wk(key, used, ts, rs):
+        return history.record(None, [(key, {"models": [{"name": "Неделя", "used": used, "resets_at": iso(rs)}]})], now=ts)
+    rs = t0 + 150 * H                                                     # период начался за 18 ч до t0
+    for i in range(13):                                                  # постоянная нагрузка: 2 % в час 12 часов
+        wk("c@example.com", 2 * i, t0 + i * H, rs)
+    fc = history.forecast("c@example.com", "Неделя", 24, iso(rs), now=t0 + 12 * H)
+    assert fc and abs(fc["rate"] - 2) < 0.01, fc                          # средний за период, а не 24 % в сутки
+    wk("d@example.com", 0, t0 - 17 * H, rs)                              # 2 % в начале периода, затем простой,
+    wk("d@example.com", 2, t0 - 16 * H, rs)                              # сегодня 10 % за час
+    wk("d@example.com", 2, t0 + 30 * H, rs)
+    fc = history.forecast("d@example.com", "Неделя", 12, iso(rs), now=t0 + 31 * H)
+    assert fc and abs(fc["rate"] - 10 / 24) < 0.01, fc                    # сутки: 10 % в сутки (средний — 12 / 48 ч)
+    step("прогноз недели: не медленнее среднего с начала периода (отрезок не короче 6 ч)")
 
     now = t0 + 5 * H  # хранение 60 дней: старые строки убираются из файла при загрузке
     with open(history.history_file(), "a", encoding="utf-8", newline="") as f:

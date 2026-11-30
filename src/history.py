@@ -19,6 +19,10 @@ DAY = 86400
 # расходом одного дня (даже если данных меньше суток) — темп сессии на круглые сутки не растягивается.
 # 5-часовой лимит: темп текущей сессии за последние полтора часа.
 RULES = {"нед": (WEEK, DAY, 3600, True), "5 ч": (FIVE, 90 * 60, 600, False)}
+# Неделя, дополнительно (30.11.2026, сверка с фактом на постоянной нагрузке Claude Code): темп не ниже среднего с
+# начала периода, а отрезок для него — не короче 6 часов (короткая сессия в начале недели не считается непрерывной
+# работой). Сутки сами по себе в первый день недели занижали расход: исчерпание предсказывалось на ~100 ч позже.
+PERIOD_MIN_SPAN = 6 * 3600
 OLD_NAMES = {("claude", "Неделя (все модели)"): "Неделя"}  # прежние названия окон в файле истории
 
 _series = None  # {(ключ, окно): [(время, %, сброс)]} — вся история в памяти, читается один раз
@@ -192,6 +196,15 @@ def when_text(ts, now=None):
     return f"{t:%H:%M}" if t.date() == today else f"{day(t.weekday())} {t:%H:%M}"
 
 
+def _gain(pts):
+    """(отрезок, прирост) по точкам [(время, %)]; после сброса лимита (падение значения) — только точки после него."""
+    for i in range(len(pts) - 1, 0, -1):
+        if pts[i][1] < pts[i - 1][1] - 1:
+            pts = pts[i:]
+            break
+    return pts[-1][0] - pts[0][0], pts[-1][1] - pts[0][1]
+
+
 def forecast(key, window, used, resets_at, now=None):
     """Прогноз: на сколько хватит лимита при нынешнем расходе. None, если данных мало, расход не растёт
     или лимит уже исчерпан. Иначе {"eta": время исчерпания, "left": секунд до него, "reset": время сброса,
@@ -206,14 +219,15 @@ def forecast(key, window, used, resets_at, now=None):
     start = max(reset - length, now - lookback)
     pts = [(ts, u) for ts, u, _ in load(now).get((key.lower(), window), []) if start <= ts <= now]
     pts.append((now, float(used)))
-    for i in range(len(pts) - 1, 0, -1):  # после сброса лимита считаем заново
-        if pts[i][1] < pts[i - 1][1] - 1:
-            pts = pts[i:]
-            break
-    span, gain = pts[-1][0] - pts[0][0], pts[-1][1] - pts[0][1]
+    span, gain = _gain(pts)
     if span < min_span or gain < 0.5:
         return None
     rate = gain / (DAY if daily else span)  # % в секунду
+    if daily:  # неделя: не медленнее среднего темпа с начала периода, делённого не меньше чем на PERIOD_MIN_SPAN
+        ppts = [(ts, u) for ts, u, _ in load(now).get((key.lower(), window), []) if reset - length <= ts <= now]
+        pspan, pgain = _gain(ppts + [(now, float(used))])
+        if pspan >= min_span and pgain >= 0.5:
+            rate = max(rate, pgain / max(pspan, PERIOD_MIN_SPAN))
     left = (100 - used) / rate
     eta = now + left
     before = eta < reset

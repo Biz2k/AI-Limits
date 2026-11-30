@@ -69,6 +69,8 @@ L.ide_switch_account = lambda email, on_status=None: (SWITCHED.append(email), ST
 L.protect_stored_secrets = lambda: 0
 
 # два часа назад у аккаунта a@ было 15 % недельного лимита, сейчас 55 %: 40 % за день -> остатка хватит на 27 часов
+# (те же 15 % и 30 ч назад: средний с начала периода — 40 % за 30 ч, медленнее суточного; 30.11.2026)
+history.record(None, [("a@example.com", {"models": rows(15.0, 1.0, RESET)})], now=time.time() - 30 * 3600)
 history.record(None, [("a@example.com", {"models": rows(15.0, 1.0, RESET)})], now=time.time() - 7200)
 
 import updater  # noqa: E402
