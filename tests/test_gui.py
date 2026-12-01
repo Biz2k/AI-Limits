@@ -685,6 +685,7 @@ def main():
         lim = _M.LIMITS()
         assert set(lim["accounts"]) == {"a@example.com", "b@example.com", "claude:me@example.com"} and lim["updated"], lim
         assert all(v["state"] == "ok" and "week" in v and "five_hours" in v for v in lim["accounts"].values()), lim
+        assert lim["in_program"].get("claude:me@example.com") == "Claude Code"             and set(lim["in_program"].values()) <= {"Antigravity", "Codex", "Claude Code"}, lim["in_program"]
         real_fc = getattr(app, "fc", None)                                 # прогноз окна — в get_limits (01.12.2026)
         app.fc = {("a@example.com", "Неделя"): {"eta": 1796126400, "rate": 1.234, "before_reset": True}}
         try:

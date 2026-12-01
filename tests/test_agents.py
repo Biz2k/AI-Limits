@@ -422,6 +422,35 @@ def test_mcp_tools():
     check([a["name"] for a in lim["accounts"]] == ["Alpha"], "get_limits одного аккаунта")
     _, acc = tool("list_accounts")
     check(acc["accounts"][0]["limits"] == "week 30% left · five_hours 90% left", "list_accounts: остаток коротко")
+    # аккаунт самого оркестратора (владелец 01.12.2026): аккаунт в его программе — пометка, не в most_left,
+    # сессия на нём открывается с предупреждением
+    base_limits = M.LIMITS
+    M.LIMITS = lambda: dict(base_limits(), in_program={"b@example.com": "Antigravity"})
+
+    def as_client(client, name, **args):
+        r = M.handle({"jsonrpc": "2.0", "id": 999, "method": "tools/call",
+                      "params": {"name": name, "arguments": args}}, client=client)["result"]
+        return json.loads(r["content"][0]["text"])
+    lim = as_client("antigravity-client", "get_limits")
+    b_ = next(a for a in lim["accounts"] if a["name"] == "b")
+    check(b_["in_program"] == "Antigravity" and b_["you_run_on_it"] == "likely" and lim["most_left"] == "Alpha"
+          and "you_run_on_it" not in lim["accounts"][0], "get_limits: свой аккаунт помечен и не предложен")
+    lim = as_client("codex-mcp-client", "get_limits")
+    b_ = next(a for a in lim["accounts"] if a["name"] == "b")
+    check(b_["in_program"] == "Antigravity" and "you_run_on_it" not in b_ and lim["most_left"] == "b",
+          "get_limits: другой программе-клиенту — аккаунт agy не свой")
+    acc = as_client("antigravity-client", "list_accounts")
+    check(next(a for a in acc["accounts"] if a["name"] == "b").get("you_run_on_it") == "likely",
+          "list_accounts: свой аккаунт помечен")
+    st = as_client("antigravity-client", "start_session", account="b", cwd=WORK, title="own")
+    check("shared" in st.get("warning", ""), "start_session на своём аккаунте — открыта с предупреждением")
+    as_client("antigravity-client", "close_session", session=st["session"])
+    st = as_client("antigravity-client", "start_session", account="Alpha", cwd=WORK, title="other")
+    check("warning" not in st, "start_session на другом аккаунте — без предупреждения")
+    as_client("antigravity-client", "close_session", session=st["session"])
+    M.LIMITS = base_limits
+    import orchestration as O_
+    check("you_run_on_it" in O_.GUIDE and "agreement" in O_.GUIDE, "навык: свой аккаунт — только с согласия владельца")
     check(M.limits_entry(None) == {"state": "loading"}
           and M.limits_entry({"plan": "PRO", "verify": True, "models": []})["state"] == "logout"
           and M.limits_entry(RuntimeError("bad x@example.com token")) == {"state": "error", "error": "bad … token"}

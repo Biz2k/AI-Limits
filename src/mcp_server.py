@@ -56,7 +56,8 @@ INSTRUCTIONS = (
     "start_session and get_session show the model, level and mode the session really has (`config`); "
     "`configure_session` changes them (and allow rules) in an open session. Before splitting work across several "
     "sessions read `orchestration_guide` (the same text is the MCP prompt `orchestrate`); wait for several sessions "
-    "at once with `wait_sessions`.")
+    "at once with `wait_sessions`. An account marked `you_run_on_it` is most likely your own: its limits are shared "
+    "with you — use it for sessions only with the owner's agreement.")
 
 _SET = {  # общая схема набора сессии
     "profile": {"type": "string", "description": "Saved profile (see list_profiles); the fields below add to it."},
@@ -168,6 +169,9 @@ TOOLS = [
                                "title": {"type": "string"}},
                               **_SET, **_CWD, timeout_s=_WAIT["timeout_s"]), ["account", "prompt", "cwd"])},
 ]
+PROGRAMS = {"google": "Antigravity", "chatgpt": "Codex", "claude": "Claude Code"}  # вид плитки → программа
+OWN_NOTE = ("This is most likely the account you yourself run on: its five-hour and weekly limits are shared with "
+            "you. Start sessions on it only with the owner's agreement.")
 LIMITS = None  # функция окна AI Limits: {"updated", "accounts": {email: limits_entry(...)}} (App.mcp_limits)
 _EMAIL = re.compile(r"[\w.+-]+@[\w-]+(\.[\w-]+)+")
 WINDOWS = {"Неделя": "week", "5 часов": "five_hours"}
@@ -224,6 +228,29 @@ def _mcp_account(query):
             return hit[0]
     known = ", ".join(a["name"] for a in accs if a["mcp"]) or "нет"
     raise S.SessionError(f"аккаунт «{query}» не найден; есть: {known} (list_accounts)")
+
+
+def _client_program():
+    """Программа-оркестратор по имени клиента MCP из initialize: agy — antigravity-client, Codex — codex-mcp-client,
+    Claude Code — claude-code. Не узнали — None."""
+    name = (_client() or "").lower()
+    for word, prog in (("codex", "Codex"), ("claude", "Claude Code"), ("antigravity", "Antigravity"),
+                       ("agy", "Antigravity"), ("gemini", "Antigravity")):
+        if word in name:
+            return prog
+    return None
+
+
+def _programs(data=None):
+    """{ключ аккаунта: программа} — аккаунты, которые сейчас в Claude Code, Codex, Antigravity (метки окна)."""
+    data = data if data is not None else (_limits() or {})
+    return data.get("in_program") or {}
+
+
+def _own_key(data=None):
+    """Ключ аккаунта, под которым, скорее всего, работает сам оркестратор: аккаунт в его программе."""
+    prog = _client_program()
+    return next((k for k, p in _programs(data).items() if p == prog), None) if prog else None
 
 
 def _mcp_session(sid):
@@ -304,8 +331,9 @@ def tool_get_limits(args):
         accs = [a for a in accs if _agent(a) == args["agent"]]
     out = [dict({"name": a["name"], "agent": _agent(a)},
                 **(data.get("accounts", {}).get(a["key"]) or {"state": "no data"}),
-                open_sessions=len(H.HUB.by_account(a["key"]))) for a in accs]
+                open_sessions=len(H.HUB.by_account(a["key"])), **_marks(a["key"], data)) for a in accs]
     ok = [x for x in out if x["state"] == "ok" and "week" in x]
+    ok = [x for x in ok if not x.get("you_run_on_it")] or ok  # свой аккаунт оркестратору не предлагать
     if args.get("model"):
         for a, x in zip(accs, out):
             known = (H.load_models(a["key"]) or {}).get("models")
@@ -319,8 +347,19 @@ def tool_get_limits(args):
     return {"updated": data.get("updated"), "accounts": out, "most_left": best["name"] if best else None}
 
 
+def _marks(key, data=None):
+    """Пометки аккаунта: в какой программе он сейчас; не под ним ли работает сам оркестратор (по имени клиента)."""
+    out, prog = {}, _programs(data).get(key)
+    if prog:
+        out["in_program"] = prog
+        if key == _own_key(data):
+            out["you_run_on_it"] = "likely"
+    return out
+
+
 def tool_list_accounts(args):
-    cfg, lim = S.load_config(), (_limits() or {}).get("accounts", {})
+    data = _limits() or {}
+    cfg, lim = S.load_config(), data.get("accounts", {})
     out = []
     for acc in [a for a in _accounts() if a["mcp"]]:  # исключённые владельцем не показываются
         if acc["kind"] in (C.KIND, CL.KIND):
@@ -329,7 +368,7 @@ def tool_list_accounts(args):
             m = H.default_for(acc["email"]) if H.load_models(acc["email"]) else _defaults(acc["email"], cfg)
             signed = bool(acc["refresh_token"])
         e = {"name": acc["name"], "agent": _agent(acc), "model": m.get("model"), "effort": m.get("effort"),
-             "signed_in": signed, "open_sessions": len(H.HUB.by_account(acc["key"]))}
+             "signed_in": signed, "open_sessions": len(H.HUB.by_account(acc["key"])), **_marks(acc["key"], data)}
         li = lim.get(acc["key"])
         if li:  # коротко; подробно — get_limits
             e["limits"] = li["state"] if li["state"] != "ok" else " · ".join(
@@ -380,11 +419,19 @@ def _start(args):
     return H.HUB.start(_ns(args), owner=_client(), title=args.get("title"))
 
 
+def _own_warning(sess, snap):
+    """Сессия на аккаунте самого оркестратора — открыть, но предупредить (владелец 01.12.2026: не запрет)."""
+    if H.account_key(sess.info) == (_own_key() or "").lower():
+        snap["warning"] = OWN_NOTE
+    return snap
+
+
 def tool_start_session(args):
     sess = _start(args)
     if args.get("prompt"):
         sess.send(args["prompt"], _client())
-    return _snap(sess, args.get("wait", True) and bool(args.get("prompt")), args.get("timeout_s") or WAIT_S)
+    return _own_warning(sess, _snap(sess, args.get("wait", True) and bool(args.get("prompt")),
+                                    args.get("timeout_s") or WAIT_S))
 
 
 def tool_send_message(args):
@@ -465,7 +512,7 @@ def tool_run_task(args):
     if snap["state"] == "idle":  # ответ получен — задача закончена
         sess.close(_client())
         snap = dict(snap, state="closed", response=snap.get("last_response"))
-    return snap
+    return _own_warning(sess, snap)
 
 
 HANDLERS = {"catalog": tool_catalog, "list_accounts": tool_list_accounts, "get_limits": tool_get_limits,
