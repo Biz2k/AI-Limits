@@ -380,19 +380,28 @@ def test_switch():
         err = expect_error(RuntimeError, lambda: ide_switch.ide_switch_account("new@example.com", timeout=0.05))
         assert "third@example.com" in err and b"old@example.com" in STORE["blob"]
 
-        # нужный аккаунт -> успех
-        ide_local.find_ide_servers = lambda diag=None: [(Srv(), {"email": "new@example.com"})]
-        IDE["run"] = False  # IDE закрыта: проверка «уже под этим аккаунтом» не выполняется
+        # нужный аккаунт -> успех (IDE открыта: закрыть, записать, запустить, проверить)
+        ide_local.find_ide_servers = lambda diag=None: [(Srv(), {"email": "new@example.com" if "start" in LOG
+                                                                  else "old@example.com"})]
+        STORE["blob"], IDE["run"] = cred("old@example.com"), True
+        del LOG[:]
         assert ide_switch.ide_switch_account("new@example.com", timeout=5) == "new@example.com"
-        assert json.loads(STORE["blob"])["id_token_email"] == "new@example.com"
+        assert json.loads(STORE["blob"])["id_token_email"] == "new@example.com" and LOG == ["stop", "write", "start"], LOG
 
-        # IDE закрыта, а в ней и так нужный аккаунт -> только запуск: не закрываем, не пишем, не проверяем
+        # IDE закрыта -> тихая смена: вход записан, IDE не запускается и не проверяется (владелец 01.12.2026)
+        STORE["blob"], IDE["run"] = cred("old@example.com"), False
+        del LOG[:]
+        assert ide_switch.ide_switch_account("new@example.com", timeout=5) == "new@example.com"
+        assert json.loads(STORE["blob"])["id_token_email"] == "new@example.com" and LOG == ["stop", "write"], LOG
+
+        ide_local.find_ide_servers = lambda diag=None: [(Srv(), {"email": "new@example.com"})]
+        # IDE закрыта, а в ней и так нужный аккаунт -> ничего не делаем
         IDE["run"] = False
         del LOG[:]
         assert ide_switch.ide_switch_account("new@example.com") == "new@example.com"
-        assert LOG == ["start"], LOG
+        assert LOG == [], LOG
 
-        # IDE не установлена -> запускается консольная agy.exe (учётные данные те же); сервера IDE нет — без проверки
+        # IDE не установлена -> вход для консольной agy.exe записан (учётные данные те же), agy не запускается
         keep_exe, ide_local.find_ide_executable = ide_local.find_ide_executable, lambda: None
         ide_local.find_cli_executable = lambda: r"C:\fake\agy.exe"
         ide_local.start_cli = lambda path: LOG.append("cli")
@@ -402,9 +411,9 @@ def test_switch():
             STORE["blob"] = cred("old@example.com")
             del LOG[:]
             assert ide_switch.ide_switch_account("new@example.com", timeout=0.05) == "new@example.com"
-            assert LOG == ["stop", "write", "cli"] and b"new@example.com" in STORE["blob"], LOG
+            assert LOG == ["stop", "write"] and b"new@example.com" in STORE["blob"], LOG
             del LOG[:]
-            assert ide_switch.ide_switch_account("new@example.com") == "new@example.com" and LOG == ["cli"], LOG
+            assert ide_switch.ide_switch_account("new@example.com") == "new@example.com" and LOG == [], LOG
         finally:
             ide_local.find_ide_executable = keep_exe
 
@@ -661,6 +670,15 @@ def test_codex_switch():
         assert accounts.codex_ide_email() == "main@example.com"
         procs.clear()
 
+        launch()                                                           # Codex в трее (окна нет) — смена тихая
+        started.clear()
+        winapi._win_window_pids = lambda: set()
+        r = codex_switch.switch(target)
+        assert accounts.codex_ide_email() == "two@example.com" and not r["restarted"] and started == [], (r, started)
+        assert not codex_switch.app_pids()                                 # приложение закрыто (держало вход в памяти)
+        codex_switch.switch(kept)
+        winapi._win_window_pids = lambda: set(procs)
+
         launch()
         started.clear()
         real_write = codex_switch._write_auth
@@ -759,6 +777,7 @@ def test_claude_switch():
         claude_switch.desktop_data_dir = lambda: ddir
         claude_switch._desktop_procs = lambda: []
         claude_switch.desktop_pids = lambda: []
+        real_wp, claude_switch.LAUNCH_WAIT = winapi._win_window_pids, 0.2
         claude_switch.stop_desktop = lambda timeout=10: None
         claude_switch.start_desktop = lambda fam=None: started.append(fam)
         try:
@@ -775,13 +794,28 @@ def test_claude_switch():
             assert open(os.path.join(ddir, "Network", "Cookies"), "rb").read() == b"cookies-two"
             dcfg = json.load(open(os.path.join(ddir, "config.json"), encoding="utf-8"))
             assert dcfg["windowSizeWasSignedIn"] is True and dcfg["oauth:tokenCache"] == "tc-two" and dcfg["other"] == 42
-            assert started == ["Claude_pzs8test"], started
+            assert started == [], started                                 # приложение закрыто — без запуска
             assert claude_switch.desktop_state(ddir) == {"signed_in": True, "account_uuid": "u-two"}
             assert claude_switch.has_desktop_session(target)
+
+            # приложение открыто: после смены запускается снова; окно не появилось — второй запуск и «не открылось»
+            claude_switch.desktop_pids = lambda: [1]
+            winapi._win_window_pids = lambda: {1}
+            r = claude_switch.switch(kept)
+            assert started == ["Claude_pzs8test"] and r["restarted"] and not r["not_started"], (started, r)
+            win = {"n": 0}
+            def wins():  # окно есть до закрытия (проверка «открыто»), после запуска — нет
+                win["n"] += 1
+                return {1} if win["n"] == 1 else set()
+            winapi._win_window_pids = wins
+            started.clear()
+            r = claude_switch.switch(target)
+            assert started == ["Claude_pzs8test", "Claude_pzs8test"] and r["not_started"], (started, r)
         finally:
             claude_switch._desktop_procs, claude_switch.desktop_pids, claude_switch.stop_desktop, claude_switch.start_desktop = (
                 real_procs, real_pids, real_stop, real_start
             )
+            winapi._win_window_pids, claude_switch.LAUNCH_WAIT = real_wp, 15
     finally:
         claude_switch.config_path, storage.CLAUDE_CREDS, claude_switch.desktop_data_dir = real_cfg, real_creds, real_ddir
         for q in accounts.load_profiles():

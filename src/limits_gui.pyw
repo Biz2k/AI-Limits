@@ -504,7 +504,8 @@ class App(PopupsMixin, TrayMixin, HistoryMixin, LayoutMixin, AccountsMixin, Sess
         card = self.cards.get(email)
         self.confirm(card.ide if card else self.menu_btn,
                      T("Переключить Antigravity на {email}?", email=email),
-                     T("Antigravity перезапустится, незавершённые ответы агента прервутся."),
+                     T("Antigravity перезапустится, незавершённые ответы агента прервутся.") if L._ide_open()
+                     else T("Antigravity закрыта — сменится только вход, Antigravity не запустится."),
                      lambda: self._switch_ide_go(email))
 
     def _switch_ide_go(self, email):
@@ -518,11 +519,13 @@ class App(PopupsMixin, TrayMixin, HistoryMixin, LayoutMixin, AccountsMixin, Sess
 
         def work():
             try:
+                quiet = not L._ide_open()  # закрытая IDE не запускается — проверять в ней вход нечего
                 now = L.ide_switch_account(email, on_status=say)
                 ok = (now or "").lower() == email.lower()
-                msg, col = ((T("Antigravity работает под {email}", email=now), GREEN) if ok else
+                msg, col = ((T("Вход Antigravity сменён на {email} — при запуске она войдёт под ним", email=now) if quiet else T("Antigravity работает под {email}", email=now), GREEN)
+                            if ok else
                             (T("В Antigravity вошёл {now}, а не {email}", now=now or T("никто"), email=email), YELLOW))
-                expect = email if ok else None
+                expect = email if ok and not quiet else None
             except L.IdeSwitchUnverified as e:
                 msg, col, expect = str(e), YELLOW, email
             except Exception as e:

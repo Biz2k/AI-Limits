@@ -20,6 +20,7 @@ import accounts  # noqa: E402
 import autostart  # noqa: E402
 import claude_switch  # noqa: E402
 claude_switch.desktop_data_dir = lambda: None
+L._ide_open = lambda: True  # окно Antigravity «открыто» — смена с перезапуском (настоящую IDE не смотрим)
 import history  # noqa: E402
 import i18n  # noqa: E402
 import storage  # noqa: E402
@@ -1019,6 +1020,7 @@ def main():
     pm = app._sess_list._popup
     labels = [w.cget("text") for w in walk_all(pm) if isinstance(w, tk.Label) and w.cget("text")]
     assert labels[0] == "Модель" and "✓  Gemini 4 Neon" in labels and "Уровень размышлений" in labels         and "✓  medium" in labels and "Режим" in labels and "✓  План — без изменений" in labels, labels
+    assert not pm.grab_current(), pm.grab_current()  # меню не держит захват — крестик окна сессий работает
     next(w for w in walk_all(pm) if isinstance(w, tk.Label) and w.cget("text") == "     Gemini 4 Carbon")         .event_generate("<ButtonRelease-1>")
     yield wait(3, lambda: sess.spec.get("model") == "gemini-4-carbon", "модель из меню не сменилась")
     yield wait(0.5)
@@ -1575,13 +1577,20 @@ def main():
         "email": p["email"], "kept": {"kind": "claude", "email": "me@example.com", "dir": "claude-me"}, "created": True}
     real_ddir = ui_accounts.CL.desktop_data_dir                         # установлено приложение Claude for Windows
     ui_accounts.CL.desktop_data_dir = lambda: storage.APPDIR
-    c3.ide.event_generate("<Button-1>")
-    yield wait()
-    ws = texts(app.confirm_win)
-    assert any("закроется вместе со всеми окнами и сессиями Claude Code" in x for x in ws), ws
-    assert any("ещё не входил" in x for x in ws), ws                    # у second нет сохранённого входа приложения
-    app.confirm_win.event_generate("<Escape>")
-    yield wait()
+    real_dw, real_dp = ui_accounts.CL.desktop_window, ui_accounts.CL.desktop_pids
+    for win, pids, want, no in ((True, [1], "закроется вместе со всеми окнами и сессиями Claude Code", None),
+                                (False, [1], "работает в фоне", "закрыто"),
+                                (False, [], "закрыто — сменится только вход", "закроется")):
+        ui_accounts.CL.desktop_window, ui_accounts.CL.desktop_pids = (lambda w=win: w), (lambda p=pids: p)
+        c3.ide.event_generate("<Button-1>")
+        yield wait()
+        ws = texts(app.confirm_win)
+        assert any(want in x for x in ws), (want, ws)                  # окно / в трее / закрыто — свой текст
+        assert not no or not any(no in x for x in ws), (no, ws)
+        assert any("ещё не входил" in x for x in ws), ws                # у second нет сохранённого входа приложения
+        app.confirm_win.event_generate("<Escape>")
+        yield wait()
+    ui_accounts.CL.desktop_window, ui_accounts.CL.desktop_pids = real_dw, real_dp
     ui_accounts.CL.desktop_data_dir = real_ddir
     c3.ide.event_generate("<Button-1>")
     yield wait()

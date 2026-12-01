@@ -264,12 +264,10 @@ def ide_switch_account(target_email, on_status=None, timeout=SWITCH_TIMEOUT, bad
     cli_path = None if exe_path else ide_local.find_cli_executable()
     if not exe_path and not cli_path:
         raise RuntimeError(T("Не найден Antigravity.exe — убедитесь, что Antigravity установлена"))
-    if not was_running and not bad_token:  # IDE закрыта, а в ней и так нужный аккаунт — только запустить
+    if not was_running and not bad_token:  # IDE закрыта, а в ней и так нужный аккаунт — ничего не делать
         stored = stored_ide_account()
         if stored and stored.lower() == acc["email"].lower():
-            ide_local._ide_log("IDE закрыта, в ней уже", stored, "— запуск без смены аккаунта")
-            say(T("Запуск Antigravity…"))
-            _launch(exe_path, cli_path)
+            ide_local._ide_log("IDE закрыта, в ней уже", stored, "— ничего не меняется")
             return stored
 
     say(T("Проверка токена Google…"))
@@ -314,6 +312,9 @@ def ide_switch_account(target_email, on_status=None, timeout=SWITCH_TIMEOUT, bad
     try:
         say(T("Подстановка токена в Credential Manager и настройки…"))
         scope_file, saved_user_scope = _ide_write_account(acc, token_resp, writer_id)
+        if not was_running and not bad_token:  # закрытую IDE не запускаем — смена тихая (владелец 01.12.2026)
+            ide_local._ide_log("IDE закрыта — вход записан без запуска:", acc["email"])
+            return acc["email"]
 
         say(T("Перезапуск Antigravity…"))
         _launch(exe_path, cli_path)

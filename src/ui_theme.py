@@ -159,9 +159,8 @@ def popup_menu(w, x, y, items):
             close()
     p.bind("<ButtonPress>", outside, add="+")
     p.bind("<Escape>", close)
-    try:
-        p.focus_force()
-        p.grab_set()
+    try:  # без grab_set: захват мыши не давал закрыть окно крестиком, пока меню открыто (владелец 01.12.2026);
+        p.focus_force()  # щелчок мимо меню забирает у него фокус — FocusOut его и закрывает
     except tk.TclError:
         pass
     p.after(200, lambda: p.winfo_exists() and p.bind("<FocusOut>", close))

@@ -75,6 +75,7 @@ sont déjà connectées et permet de gérer et de changer les comptes des trois 
   connexion, basculez alors de nouveau. L’ancienne connexion est sauvegardée et gardée dans AI Limits comme compte vers
   lequel revenir.
 - **Application Claude (Claude for Windows)** : si elle est installée, « → vers Claude » bascule aussi l’application. AI Limits la ferme avec toutes ses fenêtres et sessions Claude Code (le travail en cours s’arrête — la confirmation le dit), y place la connexion enregistrée du compte choisi et la rouvre. La connexion de l’application pour chaque compte est enregistrée (chiffrée, `desktop.dat` dans le profil) la première fois que l’application est fermée en étant connectée à ce compte ; un compte jamais connecté à l’application ouvre une fois l’écran de connexion. Se déconnecter dans l’application met fin à cette connexion sur le serveur — basculez plutôt avec le bouton.
+- **Changement discret** : si Antigravity, Codex ou l’application Claude est fermé (ou seulement dans la zone de notification), les boutons « → » ne changent que la connexion et ne lancent pas le programme ; un programme dont la fenêtre est ouverte est redémarré sous le nouveau compte.
 
 **Fenêtre**
 - Les cartes peuvent être repliées (une carte repliée montre ce qu’il reste de la limite hebdomadaire), réordonnées en

@@ -125,6 +125,27 @@ def start_desktop(family=None):
         subprocess.Popen(["explorer.exe", f"shell:AppsFolder\\{fam}!Claude"], creationflags=0x08000000)
 
 
+def desktop_window():
+    """Открыто ли окно приложения Claude for Windows (не только значок в трее)."""
+    return bool(set(desktop_pids()) & set(winapi._win_window_pids()))
+
+
+LAUNCH_WAIT = 15  # с: ждать окна приложения после запуска
+
+
+def ensure_desktop_started(family=None, tries=2):
+    """Запустить приложение и дождаться его окна; не появилось — запустить ещё раз (01.12.2026, владелец: первый
+    запуск после закрытия иногда пропадал — новый экземпляр уходил к ещё не закрывшемуся). True — окно есть."""
+    for _ in range(tries):
+        start_desktop(family)
+        end = time.time() + LAUNCH_WAIT
+        while time.time() < end:
+            time.sleep(0.5)
+            if desktop_window():
+                return True
+    return False
+
+
 def capture_desktop_session(data_dir=None):
     """Снимок сессии Claude for Windows (Network/Cookies + ключи config.json) или None при недоступности."""
     d = data_dir or desktop_data_dir()
@@ -355,11 +376,12 @@ def switch(profile, on_status=lambda s: None):
     if cli_same and desktop_same:
         return {"email": t_email, "kept": None, "created": False}
 
-    was_running = False
+    was_running = had_window = started = False
     cur_desktop = None
     if d_dir:
         was_running = bool(desktop_pids())
-        if was_running:
+        had_window = was_running and desktop_window()  # открыто окно — после смены запустить снова; в трее или
+        if was_running:                                  # закрыто — смена тихая, без запуска (владелец 01.12.2026)
             on_status(T("Claude: закрываю приложение…"))
             stop_desktop()
         cur_desktop = capture_desktop_session(d_dir)
@@ -385,9 +407,9 @@ def switch(profile, on_status=lambda s: None):
         if d_dir:
             target_desktop = load_desktop_session(profile)
             _write_desktop_session(d_dir, target_desktop)
-            if was_running or not (cur_desktop and cur_desktop.get("signed_in")):
+            if had_window:
                 on_status(T("Claude: запускаю приложение…"))
-                start_desktop(desktop_family(d_dir))
+                started = ensure_desktop_started(desktop_family(d_dir))
     except Exception:
         if cur_oauth is not None or cur_account is not None:
             _write(cur_oauth, cur_account)
@@ -397,4 +419,5 @@ def switch(profile, on_status=lambda s: None):
             except Exception:
                 pass
         raise
-    return {"email": t_email, "kept": kept, "created": created}
+    return {"email": t_email, "kept": kept, "created": created, "restarted": had_window,
+            "not_started": bool(d_dir and had_window and not started)}

@@ -42,6 +42,11 @@ def app_pids():
     return [pid for pid, _, path in _procs() if APP_PKG.lower() in path.lower()]
 
 
+def app_window():
+    """Открыто ли окно приложения Codex (не только значок в трее)."""
+    return bool(set(app_pids()) & set(winapi._win_window_pids()))
+
+
 def cli_running():
     """Запущена ли консольная Codex (codex.exe не из пакета приложения)."""
     return any(name == "codex.exe" and APP_PKG.lower() not in path.lower() for _, name, path in _procs())
@@ -177,6 +182,7 @@ def switch(profile, on_status=lambda s: None):
     if before:
         backup(before)
     family = app_family()
+    had_window = bool(family) and app_window()  # окно открыто — после смены запустить снова; в трее — тихо
     if family:
         on_status(T("Codex: закрываю приложение…"))
         stop_app()
@@ -190,10 +196,10 @@ def switch(profile, on_status=lambda s: None):
     except Exception:
         if now:
             _write_auth(now)
-        if family:
+        if had_window:
             start_app(family)
         raise
-    if family:
+    if had_window:
         on_status(T("Codex: запускаю приложение…"))
         start_app(family)
-    return {"email": t_email, "kept": kept, "created": created, "restarted": bool(family)}
+    return {"email": t_email, "kept": kept, "created": created, "restarted": had_window}

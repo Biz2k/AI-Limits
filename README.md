@@ -71,6 +71,7 @@ window.
   — an open session may even bring the previous sign-in back, then switch again. The previous sign-in is backed up and
   kept in AI Limits as an account you can switch back to.
 - **Claude app (Claude for Windows)**: if it is installed, "→ to Claude" also switches the app. AI Limits closes it with all its windows and Claude Code sessions (work in progress stops — the confirmation says so), puts in the saved sign-in of the chosen account and opens it again. The app's sign-in of each account is saved (encrypted, `desktop.dat` in the profile) the first time the app is closed while signed in to it; an account the app has not signed in to yet opens on the sign-in screen once. Signing out inside the app ends that sign-in on the server — switch with the button instead.
+- **Quiet switch**: if Antigravity, Codex or the Claude app is closed (or only in the tray), the "→" buttons change only the sign-in and do not start the program; a program with an open window is restarted under the new account.
 
 **Window**
 - Cards can be collapsed (a collapsed card shows how much of its weekly limit is left), reordered by dragging the

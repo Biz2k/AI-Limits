@@ -75,6 +75,7 @@ angemeldet sind, und verwaltet und wechselt die Konten aller drei Programme in e
   wechseln. Die bisherige Anmeldung wird gesichert und in AI Limits als Konto behalten, zu dem Sie zurückwechseln
   können.
 - **Claude-App (Claude for Windows)**: Ist sie installiert, wechselt „→ in Claude“ auch die App. AI Limits schließt sie mit allen Fenstern und Claude-Code-Sitzungen (laufende Arbeit bricht ab — die Bestätigung sagt es), setzt die gespeicherte Anmeldung des gewählten Kontos ein und öffnet sie wieder. Die App-Anmeldung jedes Kontos wird gespeichert (verschlüsselt, `desktop.dat` im Profil), wenn die App zum ersten Mal mit diesem Konto geschlossen wird; ein Konto, mit dem die App noch nicht angemeldet war, öffnet einmal die Anmeldung. Abmelden in der App beendet diese Anmeldung auf dem Server — wechseln Sie stattdessen mit der Schaltfläche.
+- **Stiller Wechsel**: Sind Antigravity, Codex oder die Claude-App geschlossen (oder nur im Infobereich), ändern die „→“-Schaltflächen nur die Anmeldung und starten das Programm nicht; ein Programm mit offenem Fenster wird unter dem neuen Konto neu gestartet.
 
 **Fenster**
 - Karten lassen sich zuklappen (eine zugeklappte Karte zeigt, wie viel vom Wochenlimit übrig ist), durch Ziehen am

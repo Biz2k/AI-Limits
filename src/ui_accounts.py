@@ -389,16 +389,27 @@ class AccountsMixin:
             return
         if t["kind"] == "chatgpt":
             title = T("Переключить Codex на {email}?", email=t["email"])
-            text = T("Приложение Codex перезапустится, незавершённые ответы прервутся. Прежний вход "
-                     "сохранится в AI Limits — на него можно вернуться.")
-        elif CL.desktop_data_dir():  # приложение Claude for Windows: его закрывают, чтобы подменить вход
+            if CX.app_window():
+                text = T("Приложение Codex перезапустится, незавершённые ответы прервутся. Прежний вход "
+                         "сохранится в AI Limits — на него можно вернуться.")
+            elif CX.app_pids():
+                text = T("Приложение Codex работает в фоне: оно закроется, незавершённые ответы прервутся; снова запускаться не будет. Прежний вход сохранится в AI Limits — на него можно вернуться.")
+            else:
+                text = T("Приложение Codex закрыто — сменится только вход, приложение не запустится. Прежний вход сохранится в AI Limits — на него можно вернуться.")
+        elif CL.desktop_data_dir():  # приложение Claude for Windows: работает — его закрывают, чтобы подменить вход
             title = T("Переключить Claude Code на {email}?", email=t["email"])
             text = T("Консольный Claude Code тоже перейдёт на этот аккаунт. Прежний вход сохранится в AI Limits — на него можно вернуться.")
             if not CL.has_desktop_session(t["profile"]):
                 text += "\n\n" + T("В приложении Claude этот аккаунт ещё не входил — оно откроется на экране входа: войдите один раз, дальше смена пройдёт без входа.")
+            warn = None
+            if CL.desktop_window():
+                warn = T("Приложение Claude закроется вместе со всеми окнами и сессиями Claude Code в нём — идущая работа прервётся. Затем оно откроется под этим аккаунтом.")
+            elif CL.desktop_pids():
+                warn = T("Приложение Claude работает в фоне: оно закроется вместе с сессиями Claude Code в нём — идущая работа прервётся. Снова запускаться оно не будет.")
+            else:
+                text = T("Приложение Claude закрыто — сменится только вход, приложение не запустится.") + " " + text
             self.confirm(card.ide if card else self.menu_btn, title, text,
-                         lambda: self._switch_program_go(t["kind"], t["profile"]),
-                         warn=T("Приложение Claude закроется вместе со всеми окнами и сессиями Claude Code в нём — идущая работа прервётся. Затем оно откроется под этим аккаунтом."))
+                         lambda: self._switch_program_go(t["kind"], t["profile"]), warn=warn)
             return
         else:
             title = T("Переключить Claude Code на {email}?", email=t["email"])
@@ -432,8 +443,11 @@ class AccountsMixin:
                     if ident not in self.names():
                         self.names()[ident] = A.suggest_name(kind, kept["email"], self.taken_names(ident))
                         self.persist()
-                self.notify(T("Codex работает под {email}", email=r["email"]) if kind == "chatgpt"
-                            else T("Claude Code работает под {email}", email=r["email"]), GREEN)
+                if r.get("not_started"):
+                    self.notify(T("Вход сменён, но приложение Claude не открылось — запустите его сами"), YELLOW, hold=20)
+                else:
+                    self.notify(T("Codex работает под {email}", email=r["email"]) if kind == "chatgpt"
+                                else T("Claude Code работает под {email}", email=r["email"]), GREEN)
                 self.refresh()
             self.root.after(0, done)
         threading.Thread(target=work, daemon=True).start()
