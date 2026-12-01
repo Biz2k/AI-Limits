@@ -107,7 +107,7 @@ class PopupsMixin:
         спрятано). warn — предупреждение жёлтым над текстом; note — заметная строка под текстом (жёлтая, крупнее);
         extra(box, wrap) — своё содержимое под текстом (список сессий Claude); yes_text / no_text — надписи кнопок
         (русский исходник); on_no — вызывается кнопкой «Нет» (Esc и щелчок мимо просто закрывают); left — (надпись,
-        команда, доступна ли) — отдельная кнопка слева в ряду кнопок (недоступная — серая и не нажимается).
+        команда, доступна ли) — отдельная кнопка под заголовком (недоступная — серая и не нажимается).
         p._yes_state(text, enabled) — сменить надпись и доступность «Да» (недоступная — серая, Enter не срабатывает). «Да» вызывает on_yes; «Нет», Esc и щелчок мимо окна —
         закрывают."""
         self.close_confirm()
@@ -125,6 +125,15 @@ class PopupsMixin:
         box.pack(padx=1, pady=1)
         tk.Label(box, text=title, bg=CARD, fg=FG, font=(FONT, 11, "bold"), anchor="w", justify="left",
                  wraplength=wrap).pack(fill="x")
+        if left:  # отдельная кнопка под заголовком (владелец 02.12.2026: в ряду кнопок окно становилось шире)
+            l_text, l_cmd, l_on = left
+            lb = FlatButton(box, T(l_text), lambda: l_on and (self.close_confirm(), l_cmd()))
+            lb.config(font=(FONT, 9), padx=10, pady=3)
+            if not l_on:  # нечего делать — серая и не нажимается
+                lb._hover = lb._bg
+                lb.config(fg=FAINT, cursor="arrow")
+            lb.pack(anchor="w", pady=(8, 0))
+            p._left = lb
         if warn:
             warn_lb = tk.Label(box, text=warn, bg=CARD, fg=YELLOW, font=(FONT, 9, "bold"), anchor="w", justify="left",
                                wraplength=wrap)
@@ -164,14 +173,6 @@ class PopupsMixin:
             yes_btn._bg, yes_btn._hover = (BLUE, "#7aa2f5") if enabled else (CARD_HI, CARD_HI)
             yes_btn.config(bg=yes_btn._bg, fg="white" if enabled else FAINT, cursor="hand2" if enabled else "arrow")
         p._yes, p._yes_state = yes_btn, yes_state
-        if left:
-            l_text, l_cmd, l_on = left
-            lb = FlatButton(btns, T(l_text), lambda: l_on and (self.close_confirm(), l_cmd()))
-            if not l_on:  # нечего делать — кнопка серая и не нажимается (владелец 01.12.2026)
-                lb._hover = lb._bg
-                lb.config(fg=FAINT, cursor="arrow")
-            lb.pack(side="left", padx=(0, 16))
-            p._left = lb
         if getattr(p, "_extra", None) is not None and hasattr(p._extra, "on_change"):
             p._extra.on_change()
 
@@ -347,7 +348,8 @@ class PopupsMixin:
             if enabled:
                 def on(_e, c=CARD_HI):
                     for w in (row, *row.winfo_children()):
-                        w.config(bg=c)
+                        if not getattr(w, "_keep_bg", False):  # кнопка в строке («Перенести сейчас») — свой фон
+                            w.config(bg=c)
                 row.bind("<Enter>", on)
                 row.bind("<Leave>", lambda e: on(e, CARD))
                 for w in (row, *row.winfo_children()):
@@ -485,19 +487,23 @@ class PopupsMixin:
         m["copy_prompt"] = copy_btn
         if claude_app:  # «Перенести сейчас» — справа в строке, а если меню от этого расширится — под строкой
             mrow = rows["Переносить сессии Claude"]
-            now_btn = tr(tk.Label(mrow, text=T("Перенести сейчас"), bg=CARD, fg=BLUE, font=(FONT, 9), cursor="hand2",
-                                  padx=8, pady=2), "Перенести сейчас")
-            now_btn.pack(side="right", padx=(0, 6), before=mrow.winfo_children()[1])
+            def mk_btn(parent):  # обычная кнопка (как «Да» / «Нет»), но высотой со строку меню (владелец 02.12.2026)
+                b = tr(FlatButton(parent, T("Перенести сейчас"), lambda: None), "Перенести сейчас")
+                b.config(font=(FONT, 9), padx=10, pady=1)
+                b._keep_bg = True
+                return b
+            now_btn = mk_btn(mrow)
+            now_btn.pack(side="right", padx=(0, 6), pady=2, before=mrow.winfo_children()[1])
             box.update_idletasks()
             others = max(w.winfo_reqwidth() for w in box.winfo_children() if w is not mrow)
             if mrow.winfo_reqwidth() > others:
                 below = tk.Frame(box, bg=CARD)
                 below.pack(fill="x", after=mrow)
-                now_btn.pack_forget()
-                now_btn = tr(tk.Label(below, text=T("Перенести сейчас"), bg=CARD, fg=BLUE, font=(FONT, 9),
-                                      cursor="hand2", padx=8, pady=0), "Перенести сейчас")
+                now_btn.destroy()
+                now_btn = mk_btn(below)
                 now_btn.pack(side="left", padx=(mark_w + 4, 0), pady=(0, 4))
-            now_btn.bind("<Button-1>", lambda e: (run(self.open_claude_transfer), "break")[1])
+            now_btn.cmd = lambda: run(self.open_claude_transfer)
+            now_btn.bind("<Button-1>", lambda e: "break", add="+")
             now_btn.bind("<Enter>", lambda e: mrow.tip.hide(None), add="+")
             now_btn.tip = Tooltip(now_btn, lambda: T(
                 "Перенести сессии других аккаунтов Claude на аккаунт, под которым сейчас приложение Claude"))
