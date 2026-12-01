@@ -7,7 +7,8 @@ http://127.0.0.1:<порт>/mcp?key=<ключ> — только с этого П
 «Скопировать промт» в строке «MCP-сервер»). Сессии — долгоживущие процессы `agy acp` окна AI Limits (agent_hub.py):
 их видно и можно вести в окне «Сессии агентов»; перезапуск программы-оркестратора их не прерывает. Инструменты:
 catalog, list_accounts, list_profiles, save_profile, start_session, send_message, get_session, answer_permission,
-cancel_turn, close_session, list_sessions, run_task. Токены, ключи и адреса MCP-серверов не выдаются.
+cancel_turn, close_session, list_sessions, run_task, wait_sessions, orchestration_guide (и промт orchestrate —
+навык оркестратора, orchestration.py). Токены, ключи и адреса MCP-серверов не выдаются.
 """
 import hmac
 import http.server
@@ -18,6 +19,7 @@ import secrets
 import socket
 import sys
 import threading
+import time
 import types
 import urllib.parse
 
@@ -27,6 +29,7 @@ import agent_sessions as S  # noqa: E402
 import cloud  # noqa: E402
 import claude_sessions as CL  # noqa: E402
 import codex_sessions as C  # noqa: E402
+import orchestration  # noqa: E402
 import version  # noqa: E402
 from i18n import T  # noqa: E402
 
@@ -51,7 +54,9 @@ INSTRUCTIONS = (
     "The sub-agents' 'agents' are agy models: `list_models` gives an account's models and their thinking levels "
     "(agy --agent profiles are not used in sessions) — do not ask a sub-agent to run agy commands for that; "
     "start_session and get_session show the model, level and mode the session really has (`config`); "
-    "`configure_session` changes them (and allow rules) in an open session.")
+    "`configure_session` changes them (and allow rules) in an open session. Before splitting work across several "
+    "sessions read `orchestration_guide` (the same text is the MCP prompt `orchestrate`); wait for several sessions "
+    "at once with `wait_sessions`.")
 
 _SET = {  # общая схема набора сессии
     "profile": {"type": "string", "description": "Saved profile (see list_profiles); the fields below add to it."},
@@ -146,6 +151,16 @@ TOOLS = [
     {"name": "list_sessions", "description": "Sessions in AI Limits with their state and who started them; "
      "`mine` marks yours. Closed ones only with all=true.",
      "inputSchema": _obj({"all": {"type": "boolean", "default": False}}), "annotations": {"readOnlyHint": True}},
+    {"name": "wait_sessions", "description": "Wait until any of the listed sessions stops working (answered, waits "
+     "for a permission, error or closed) and return those sessions with their answers; the others are listed as "
+     "still working. Use it after starting several sessions with wait=false instead of polling each one.",
+     "inputSchema": _obj({"sessions": {"type": "array", "items": {"type": "string"},
+                                       "description": "Session ids to wait for (default: your open sessions)."},
+                          "timeout_s": {"type": "integer", "default": WAIT_S, "description": "How long to wait, seconds."}}),
+     "annotations": {"readOnlyHint": True}},
+    {"name": "orchestration_guide", "description": "How to coordinate several sub-agent sessions on one task: split "
+     "it, choose accounts by limits, brief each session, run them in parallel, review and report. Read it before "
+     "starting more than one session.", "inputSchema": _obj({}), "annotations": {"readOnlyHint": True}},
     {"name": "run_task", "description": "One prompt in a new session, then the session is closed. If the agent "
      "waits for a permission or the time runs out, the session stays open — continue with get_session.",
      "inputSchema": _obj(dict({"account": {"type": "string"}, "prompt": {"type": "string"},
@@ -400,6 +415,34 @@ def tool_list_sessions(args):
                          for s in H.HUB.all(include_closed=bool(args.get("all")))]}
 
 
+def tool_wait_sessions(args):
+    """Ждать первую освободившуюся из сессий (аналог swarm_wait у роя Antigravity): как только хоть одна не
+    «работает» — вернуть такие со снимками, остальные — списком."""
+    ids = args.get("sessions")
+    if ids:
+        ss = [_mcp_session(i) for i in ids]
+    else:
+        me = _client()
+        ss = [s for s in H.HUB.all(include_closed=False) if s.info.get("owner") == me]
+        if not ss:
+            raise S.SessionError("открытых сессий нет — укажите sessions")
+    end = time.time() + max(0, args.get("timeout_s") or WAIT_S)
+    while True:
+        ready = [s for s in ss if s.state not in ("starting", "working")]
+        if ready or time.time() >= end:
+            break
+        time.sleep(0.3)
+    out = {"ready": [dict(s.snapshot(), mine=s.info.get("owner") == _client()) for s in ready],
+           "working": [s.id for s in ss if s not in ready]}
+    if not ready:
+        out["note"] = "none finished yet — call wait_sessions again"
+    return out
+
+
+def tool_orchestration_guide(args):
+    return orchestration.GUIDE
+
+
 def tool_run_task(args):
     sess = _start(args)
     sess.send(args["prompt"], _client())
@@ -417,7 +460,8 @@ HANDLERS = {"catalog": tool_catalog, "list_accounts": tool_list_accounts, "get_l
             "send_message": tool_send_message, "get_session": tool_get_session,
             "configure_session": tool_configure_session,
             "answer_permission": tool_answer_permission, "cancel_turn": tool_cancel_turn,
-            "close_session": tool_close_session, "list_sessions": tool_list_sessions, "run_task": tool_run_task}
+            "close_session": tool_close_session, "list_sessions": tool_list_sessions, "run_task": tool_run_task,
+            "wait_sessions": tool_wait_sessions, "orchestration_guide": tool_orchestration_guide}
 
 
 def _result(obj, error=False):
@@ -438,11 +482,20 @@ def handle(msg, client=None):
         if method == "initialize":
             v = params.get("protocolVersion")
             result = {"protocolVersion": v if v in PROTOCOLS else PROTOCOLS[0], "serverInfo": SERVER,
-                      "capabilities": {"tools": {"listChanged": False}}, "instructions": INSTRUCTIONS}
+                      "capabilities": {"tools": {"listChanged": False}, "prompts": {"listChanged": False}},
+                      "instructions": INSTRUCTIONS}
         elif method == "ping":
             result = {}
         elif method == "tools/list":
             result = {"tools": TOOLS}
+        elif method == "prompts/list":  # навык оркестратора (01.12.2026): в Claude Code — /mcp__ai-limits__orchestrate
+            result = {"prompts": [orchestration.PROMPT]}
+        elif method == "prompts/get":
+            if params.get("name") != orchestration.PROMPT["name"]:
+                return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32602,
+                                                               "message": f"unknown prompt {params.get('name')}"}}
+            result = {"description": orchestration.PROMPT["description"],
+                      "messages": orchestration.prompt_messages((params.get("arguments") or {}).get("task"))}
         elif method == "tools/call":
             name = params.get("name")
             if name not in HANDLERS:

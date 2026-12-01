@@ -98,6 +98,7 @@ window.
 - For every session the orchestrator chooses the skills, MCP servers, plugins, permission rules, model, reasoning
   effort, mode, working folder (trusted automatically) and instructions; nothing else from your settings is passed
   on. It sees your skills and MCP servers by name (`catalog`), can save reusable sets and continue a session later.
+- **Orchestrator skill**: the server gives the orchestrator its own rules for coordinating several sessions — split the task so sessions don't touch the same files, choose and spread accounts by limits left, brief each session completely, run them in parallel, review, report. In Claude Code it is the `/mcp__ai-limits__orchestrate` prompt; any client can read it with the `orchestration_guide` tool. `wait_sessions` waits for whichever of several sessions finishes first.
 - **Agent sessions window** (the **Sessions** button in the header, or the tray menu): every open sub-agent session
   — its live feed (messages, thinking, commands with ✓ / ✕ and the exit code), who started it and its state. You can
   type into a session, quote the agent's text, **Allow / Reject** a tool call the agent asks for (the orchestrator can

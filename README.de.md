@@ -108,6 +108,7 @@ angemeldet sind, und verwaltet und wechselt die Konten aller drei Programme in e
   Arbeitsordner (automatisch vertrauenswürdig) und Anweisungen; sonst wird nichts aus Ihren Einstellungen
   weitergegeben. Ihre Skills und MCP-Server sieht er nur mit Namen (`catalog`), er kann Sets speichern und eine
   Sitzung später fortsetzen.
+- **Orchestrator-Skill**: Der Server gibt dem Orchestrator eigene Regeln für die Koordination mehrerer Sitzungen — Aufgabe so teilen, dass Sitzungen nicht dieselben Dateien bearbeiten, Konten nach verbleibenden Limits wählen und verteilen, jede Sitzung vollständig instruieren, parallel arbeiten lassen, prüfen, berichten. In Claude Code ist das der Prompt `/mcp__ai-limits__orchestrate`; jeder Client kann ihn mit dem Werkzeug `orchestration_guide` lesen. `wait_sessions` wartet auf die erste fertige von mehreren Sitzungen.
 - **Fenster „Agenten-Sitzungen“** (Schaltfläche **Sitzungen** in der Kopfzeile oder Menü im Infobereich): jede offene
   Subagenten-Sitzung — ihr Live-Verlauf (Nachrichten, Überlegungen, Befehle mit ✓ / ✕ und Exit-Code), wer sie
   gestartet hat und ihr Zustand. Sie können in eine Sitzung schreiben, Text des Agenten zitieren, eine vom Agenten

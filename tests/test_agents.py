@@ -384,7 +384,22 @@ def test_mcp_tools():
     names = [t["name"] for t in call("tools/list")["result"]["tools"]]
     check(names == ["catalog", "list_accounts", "get_limits", "list_models", "list_profiles", "save_profile",
                     "start_session", "send_message", "get_session", "configure_session", "answer_permission",
-                    "cancel_turn", "close_session", "list_sessions", "run_task"], "tools/list: 15 инструментов")
+                    "cancel_turn", "close_session", "list_sessions", "wait_sessions", "orchestration_guide", "run_task"],
+          "tools/list: 17 инструментов")
+    # навык оркестратора (01.12.2026): промт orchestrate и инструмент orchestration_guide
+    check("prompts" in r["capabilities"], "initialize: сервер объявляет промты")
+    pr = call("prompts/list")["result"]["prompts"]
+    check([x["name"] for x in pr] == ["orchestrate"] and pr[0]["arguments"][0]["name"] == "task", "prompts/list: orchestrate")
+    msg = call("prompts/get", {"name": "orchestrate", "arguments": {"task": "Сверить README"}})["result"]["messages"]
+    text = msg[0]["content"]["text"]
+    check(msg[0]["role"] == "user" and "wait_sessions" in text and "get_limits" in text and text.endswith("Сверить README"),
+          "prompts/get: правила координатора и задача")
+    check("Ask the owner" in call("prompts/get", {"name": "orchestrate"})["result"]["messages"][0]["content"]["text"],
+          "prompts/get без задачи")
+    check(call("prompts/get", {"name": "nope"})["error"]["code"] == -32602, "неизвестный промт — ошибка")
+    r_, guide = call("tools/call", {"name": "orchestration_guide", "arguments": {}})["result"], None
+    check(not r_["isError"] and r_["content"][0]["text"].startswith("# Coordinating sub-agents"), "orchestration_guide")
+    check("orchestration_guide" in r["instructions"] and "wait_sessions" in r["instructions"], "инструкции сервера — о навыке")
     M.LIMITS = None
     r, err = tool("get_limits")
     check(r["isError"] and "окно" in err, "get_limits без окна — ошибка")
@@ -465,6 +480,24 @@ def test_mcp_tools():
     check(st["state"] == "idle" and st["last_response"] == "allowed", "answer_permission: разрешено оркестратором")
     _, st = tool("get_session", session=sid, events=3)
     check(len(st["events"]) == 3 and st["events"][-1]["kind"] == "agent", "get_session: последние события")
+    # wait_sessions: ждать первую освободившуюся из нескольких (01.12.2026)
+    _, slow = tool("start_session", account="Alpha", cwd=WORK, title="slow", prompt="SLOW", wait=False)
+    _, fast = tool("start_session", account="b", cwd=WORK, title="fast", prompt="hi", wait=False)
+    t0 = time.time()
+    _, ws = tool("wait_sessions", sessions=[slow["session"], fast["session"]], timeout_s=20)
+    check([x["session"] for x in ws["ready"]] == [fast["session"]] and ws["working"] == [slow["session"]]
+          and ws["ready"][0]["last_response"] == "echo: hi" and time.time() - t0 < 10,
+          "wait_sessions: вернулась ответившая, долгая — в working")
+    t0 = time.time()
+    _, ws = tool("wait_sessions", sessions=[slow["session"]], timeout_s=1)
+    check(not ws["ready"] and "again" in ws["note"] and 0.9 < time.time() - t0 < 5, "wait_sessions: срок вышел — пусто")
+    tool("cancel_turn", session=slow["session"])
+    _, ws = tool("wait_sessions", sessions=[slow["session"]], timeout_s=10)
+    check(ws["ready"] and ws["ready"][0]["state"] != "working", "wait_sessions: после прерывания — готова")
+    r, err = tool("wait_sessions", sessions=["nope"])
+    check(r["isError"], "wait_sessions: неизвестная сессия — ошибка")
+    for x in (slow, fast):
+        tool("close_session", session=x["session"])
     n_cfg = len(acp_reports("session/set_config_option"))
     _, st = tool("configure_session", session=sid, model="gemini-4-carbon", mode="plan", allow=["command(git *)"])
     check(st["config"]["model"] == "gemini-4-carbon" and st["config"]["mode"] == "plan"
