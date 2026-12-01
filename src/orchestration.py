@@ -125,6 +125,11 @@ does not stall on permissions; a `mode` (plan for read-only work); `rules` for s
   cheaper model with `configure_session`. Only if neither works, close it and brief a fresh one with what is done.
 - Move a session before its account runs out, not after: when `get_limits` shows the account low and more work for
   that session is ahead, move it between turns.
+- A moved session loses its prompt cache: the first turn under the new account re-reads the whole conversation
+  uncached, which costs tokens and limits of the new account in proportion to the conversation's length. Before
+  moving a long session, have it shorten its context first if the agent supports that (for Claude Code send
+  `/compact` as a message), or weigh briefing a fresh session with a short summary instead. Short sessions can be
+  moved as they are.
 - A session that loops or drifts: `cancel_turn`, then a clearer brief; if it does not recover, close it and start a
   new one.
 
