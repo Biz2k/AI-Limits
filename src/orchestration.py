@@ -33,16 +33,43 @@ requests too.
 - For code changes add a reviewer for every two to four authors: it reads the diff, runs the tests, tries the thing
   as a user would, and reports problems to you. The author fixes them, not the reviewer.
 
-## 3. Choose accounts and models
+## 3. Choose models and accounts, check the limits
 
-- Call `get_limits` (with `model` if the work needs a particular model) and use accounts with the most left
-  (`most_left`); the owner's choice of account always wins.
+Pick a model and a thinking level for each piece of work:
+
+- Mechanical work (renames, edits by a pattern, searching code, collecting facts) — a fast model on a low level.
+  Design, debugging, tricky reviews — a strong model on a high level. A stronger model and a higher level cost more
+  of the limits; do not spend them where a cheaper choice does the job.
+- Keep one model within a chain whose results must match in style (several authors of one module).
+- The owner's choice of model or account always wins.
+- Models differ between accounts even on the same plan: check `list_models` before you pin one;
+  `list_accounts` shows each account's agent (agy / codex / claude) and default model.
+- Google accounts have two separate limits: Gemini models, and the Claude/GPT models agy also offers. `get_limits`
+  shows only the Gemini one — Claude or GPT models run on a Google account spend a limit you cannot see; prefer
+  Gemini there, or the Claude and ChatGPT accounts for those models.
+
+Check the limits before you start, and plan the load:
+
+- Call `get_limits` before starting sessions (with `model` if the work needs a particular one). Each account shows
+  what is left of its five-hour and weekly windows, when they reset, and a `forecast`: the current pace in percent
+  per hour and when the limit runs out at that pace (`runs_out_at`, `before_reset`).
+- Estimate what the task needs and whether the accounts can carry it: how many pieces, how many turns each, on which
+  model and level. Keep a margin — do not start a heavy piece on an account with little of its five-hour window
+  left, or with a weekly forecast that already runs out before the reset.
 - Spread the sessions across accounts: the five-hour window is per account, so several heavy sessions on one account
-  run it out quickly. Prefer accounts with weekly limit left.
-- Models differ between accounts even on the same plan: check `list_models` before you pin one. Run sessions on the
-  model the owner asked for or the account default; do not mix models on your own initiative. Pick the thinking level
-  for the job (low for mechanical work, higher for design and debugging).
-- `list_accounts` shows each account's agent (agy / codex / claude). Use the agent the owner asked for; otherwise any.
+  use it up quickly. A window that resets soon can take more load; a weekly limit that is low and resets in days
+  cannot.
+- Limit values are refreshed by AI Limits every few minutes (`updated`); right after a burst of work they lag.
+
+Measure the cost yourself while you work. How much a model spends differs between plans and changes whenever the
+providers change their models or limits, so there is no fixed table — learn it in this job:
+
+- Note the account's limits (`get_limits`) before a piece of work and after it; the difference is what that piece
+  cost on that model and level. It is clean only when your session was the only one working on that account.
+- Use what you learned for the next pieces: if one piece cost 4% of a five-hour window, ten such pieces will not fit
+  on one account — spread them or pick a cheaper model or level.
+- Tell the owner when the remaining limits will not be enough for the whole task, before you run out, with your
+  estimate and the options (cheaper model, more accounts, wait for the reset).
 
 ## 4. Brief each session completely
 
@@ -69,8 +96,8 @@ does not stall on permissions; a `mode` (plan for read-only work); `rules` for s
 - Hand an idle session its next piece by `send_message` instead of opening a new one: it keeps its context.
 - State `permission`: the session waits for an approval. Approve with `answer_permission` if the action is inside its
   brief; anything destructive or outside the plan — leave it to the owner and tell them. Whoever answers first wins.
-- State `error` or a reply about quota or rate limits: switch the model with `configure_session`, or close the
-  session and brief a fresh one on another account with what is already done.
+- State `error` or a reply about quota or rate limits: check `get_limits`, then switch the model with
+  `configure_session`, or close the session and brief a fresh one on another account with what is already done.
 - A session that loops or drifts: `cancel_turn`, then a clearer brief; if it does not recover, close it and start a
   new one.
 
@@ -78,7 +105,8 @@ does not stall on permissions; a `mode` (plan for read-only work); `rules` for s
 
 - Close every session you no longer need (`close_session`); a closed session can still be continued later with
   `send_message` and remembers its conversation.
-- Report to the owner: what each session did, what was verified and how, what is still open. Do not leave sessions
+- Report to the owner: what each session did, what was verified and how, what is still open, and roughly how much
+  of the limits the job used (from your before/after notes). Do not leave sessions
   working when you report the job as finished.
 
 ## Things to know
@@ -91,8 +119,8 @@ does not stall on permissions; a `mode` (plan for read-only work); `rules` for s
 """
 
 PROMPT = {"name": "orchestrate", "title": "Orchestrate sub-agents",
-          "description": "Coordinate several AI Limits sub-agent sessions on one task: split it, choose accounts by "
-                         "limits, brief, run in parallel, review, report.",
+          "description": "Coordinate several AI Limits sub-agent sessions on one task: split it, choose a model "
+                         "per piece and accounts by limits, brief, run in parallel, review, report.",
           "arguments": [{"name": "task", "description": "What should be done (optional).", "required": False}]}
 
 

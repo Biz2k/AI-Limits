@@ -685,6 +685,15 @@ def main():
         lim = _M.LIMITS()
         assert set(lim["accounts"]) == {"a@example.com", "b@example.com", "claude:me@example.com"} and lim["updated"], lim
         assert all(v["state"] == "ok" and "week" in v and "five_hours" in v for v in lim["accounts"].values()), lim
+        real_fc = getattr(app, "fc", None)                                 # прогноз окна — в get_limits (01.12.2026)
+        app.fc = {("a@example.com", "Неделя"): {"eta": 1796126400, "rate": 1.234, "before_reset": True}}
+        try:
+            wk = _M.LIMITS()["accounts"]["a@example.com"]["week"]
+            assert wk["forecast"] == {"rate_percent_per_hour": 1.23, "runs_out_at": "2026-12-01T12:00:00Z",
+                                      "before_reset": True}, wk
+            assert "forecast" not in _M.LIMITS()["accounts"]["b@example.com"]["week"]
+        finally:
+            app.fc = real_fc
         yield wait(0.3)
         copy_btn = app._menu["copy_prompt"]
         assert copy_btn.winfo_ismapped() and copy_btn.master is mcp_item("MCP-сервер")   # в строке чекбокса

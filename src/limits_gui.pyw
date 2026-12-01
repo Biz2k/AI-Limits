@@ -183,11 +183,12 @@ class App(PopupsMixin, TrayMixin, HistoryMixin, LayoutMixin, AccountsMixin, Sess
         """Лимиты Google-аккаунтов для MCP-сервера (get_limits, list_accounts) — из плиток окна; зовётся из потока
         сервера (tile_info окно заменяет целиком, здесь только чтение)."""
         import mcp_server
-        out = {}
+        out, fcs = {}, dict(getattr(self, "fc", None) or {})
         for t in list((getattr(self, "tile_info", None) or {}).values()):
             if t.get("kind") in ("google", "chatgpt", "claude") and t.get("email"):  # ключ — как у сессий (agent_hub)
                 key = t["email"].lower() if t["kind"] == "google" else t["ident"]
-                out[key] = mcp_server.limits_entry(t.get("res"))
+                fc = {w: f for (k, w), f in fcs.items() if k == key.lower()}  # прогнозы окна — по ключу истории
+                out[key] = mcp_server.limits_entry(t.get("res"), fc)
         upd = getattr(self, "_updated_at", None)
         return {"updated": upd.strftime("%Y-%m-%d %H:%M") if upd else None, "accounts": out}
 

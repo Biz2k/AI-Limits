@@ -100,7 +100,8 @@ TOOLS = [
      "(ChatGPT accounts) or claude (Claude accounts), default model and effort, limits in short, open sessions.",
      "inputSchema": _obj({}), "annotations": {"readOnlyHint": True}},
     {"name": "get_limits", "description": "Remaining limits of the owner's accounts (Google — Gemini; ChatGPT — "
-     "Codex; Claude — Claude Code) as the AI Limits window shows them: week and 5 hours (used / left %, reset time; cached_at = an earlier value), plan, state "
+     "Codex; Claude — Claude Code) as the AI Limits window shows them: week and 5 hours (used / left %, reset time; cached_at = an earlier value; forecast = the current "
+     "pace in % per hour and when the limit runs out at that pace, when there is enough history), plan, state "
      "(ok; logout = the owner must sign in again; offline; error; loading), open sessions, and `most_left` — the "
      "account with the most weekly limit left. Use it to pick the account for a task. The window refreshes the data "
      "itself (`updated`).",
@@ -251,8 +252,19 @@ def _defaults(email, cfg=None):
     return dict(S.DEFAULTS, **cfg.get("default", {}), **cfg.get("accounts", {}).get(email.lower(), {}))
 
 
-def limits_entry(res):
-    """Данные плитки Google-аккаунта окна → лимиты для оркестратора (без email)."""
+def forecast_entry(fc):
+    """Прогноз окна AI Limits (history.forecast) → для оркестратора: темп и когда кончится при нём."""
+    if not fc:
+        return None
+    eta = fc.get("eta")
+    return {"rate_percent_per_hour": round(fc.get("rate") or 0, 2),
+            "runs_out_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(eta)) if eta else None,
+            "before_reset": bool(fc.get("before_reset"))}
+
+
+def limits_entry(res, fc=None):
+    """Данные плитки аккаунта окна → лимиты для оркестратора (без email). fc — прогнозы окна по названию окна
+    лимита («Неделя», «5 часов»): темп и время исчерпания (владелец 01.12.2026 — для расчёта нагрузки)."""
     if res is None:
         return {"state": "loading"}
     if isinstance(res, Exception):
@@ -268,6 +280,9 @@ def limits_entry(res):
                  "resets_at": m.get("resets_at")}
             if m.get("seen"):
                 w["cached_at"] = m["seen"]
+            f = forecast_entry((fc or {}).get(m.get("name")))
+            if f:
+                w["forecast"] = f
             out[key] = w
     return out
 

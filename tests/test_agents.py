@@ -426,6 +426,12 @@ def test_mcp_tools():
           and M.limits_entry({"plan": "PRO", "verify": True, "models": []})["state"] == "logout"
           and M.limits_entry(RuntimeError("bad x@example.com token")) == {"state": "error", "error": "bad … token"}
           and M.limits_entry(S.cloud.Offline("net"))["state"] == "offline", "состояния: загрузка, LOGOUT, ошибка без email, офлайн")
+    fe = M.limits_entry({"plan": "PRO", "models": [week(40.0)]}, {"Неделя": {"eta": 1796126400, "rate": 2.5, "before_reset": False}})
+    check(fe["week"]["forecast"] == {"rate_percent_per_hour": 2.5, "runs_out_at": "2026-12-01T12:00:00Z", "before_reset": False}
+          and "forecast" not in M.limits_entry({"plan": "PRO", "models": [week(40.0)]})["week"], "get_limits: прогноз окна")
+    import orchestration as O
+    check("list_models" in O.GUIDE and "forecast" in O.GUIDE and "before a piece of work and after" in O.GUIDE
+          and "do not mix models" not in O.GUIDE, "навык: модель под задачу, прогноз, свои замеры расхода")
     _, cat = tool("catalog")
     check("max" not in cat["efforts"] and "list_models" in cat["models"], "catalog: уровни без max, модели — list_models")
     root = S.sessions_root()
