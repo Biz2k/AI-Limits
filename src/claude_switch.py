@@ -130,12 +130,12 @@ def desktop_window():
     return bool(set(desktop_pids()) & set(winapi._win_window_pids()))
 
 
-LAUNCH_WAIT = 15  # с: ждать окна приложения после запуска
+LAUNCH_WAIT = 10  # с: ждать окна приложения после запуска (владелец 01.12.2026: одна попытка, 10 с)
 
 
-def ensure_desktop_started(family=None, tries=2):
-    """Запустить приложение и дождаться его окна; не появилось — запустить ещё раз (01.12.2026, владелец: первый
-    запуск после закрытия иногда пропадал — новый экземпляр уходил к ещё не закрывшемуся). True — окно есть."""
+def ensure_desktop_started(family=None, tries=1):
+    """Запустить приложение и дождаться его окна LAUNCH_WAIT секунд (01.12.2026: первый запуск после закрытия
+    однажды пропал). True — окно есть; нет — окно AI Limits просит запустить приложение самому."""
     for _ in range(tries):
         start_desktop(family)
         end = time.time() + LAUNCH_WAIT

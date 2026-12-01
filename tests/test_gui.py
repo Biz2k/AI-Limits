@@ -1587,7 +1587,9 @@ def main():
         ws = texts(app.confirm_win)
         assert any(want in x for x in ws), (want, ws)                  # окно / в трее / закрыто — свой текст
         assert not no or not any(no in x for x in ws), (no, ws)
-        assert any("ещё не входил" in x for x in ws), ws                # у second нет сохранённого входа приложения
+        note = getattr(app.confirm_win, "_note", None)                  # о первом входе — заметной строкой
+        assert note and "ещё не входил" in note.cget("text") and note.cget("fg") == G.YELLOW, ws
+        assert "11" in str(note.cget("font")), note.cget("font")          # крупнее текста (9)
         app.confirm_win.event_generate("<Escape>")
         yield wait()
     ui_accounts.CL.desktop_window, ui_accounts.CL.desktop_pids = real_dw, real_dp
@@ -1676,6 +1678,7 @@ def main():
     c2.ide.event_generate("<Button-1>")
     yield wait()
     assert app.confirm_win is not None and "Переключить Codex на cx2@example.com?" in texts(app.confirm_win)
+    assert any("закроется" in x or "закрыто" in x for x in texts(app.confirm_win))  # Codex: предупреждение по состоянию
     app.confirm_win.event_generate("<Return>")
     yield wait(5, lambda: switched == ["cx2@example.com"] and not app.prog_switching, "Codex не переключился")
     assert app.status.cget("text") == "Codex работает под cx2@example.com", app.status.cget("text")

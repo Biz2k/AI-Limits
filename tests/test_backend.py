@@ -810,7 +810,7 @@ def test_claude_switch():
             winapi._win_window_pids = wins
             started.clear()
             r = claude_switch.switch(target)
-            assert started == ["Claude_pzs8test", "Claude_pzs8test"] and r["not_started"], (started, r)
+            assert started == ["Claude_pzs8test"] and r["not_started"], (started, r)  # одна попытка
         finally:
             claude_switch._desktop_procs, claude_switch.desktop_pids, claude_switch.stop_desktop, claude_switch.start_desktop = (
                 real_procs, real_pids, real_stop, real_start
