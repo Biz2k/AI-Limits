@@ -647,4 +647,13 @@ TEXTS = {
     "Язык интерфейса": ("Interface language", "Мова інтерфейсу"),
     "Открыть в Проводнике папку с настройками, историей лимитов и журналом AI Limits": ("Open the folder with AI Limits settings, limit history and log in Explorer", "Відкрити в Провіднику теку з налаштуваннями, історією лімітів і журналом AI Limits"),
     "Проверить, есть ли новая версия AI Limits на GitHub": ("Check GitHub for a new version of AI Limits", "Перевірити, чи є нова версія AI Limits на GitHub"),
+    "Закрыть все": ("Close all", "Закрити всі"),
+    "Закрытые сессии: их можно возобновить (или просто написать в них) или удалить; через 7 дней они удаляются сами": ("Closed sessions: resume them (or just write in them) or delete them; they are deleted on their own after 7 days", "Закриті сесії: їх можна відновити (або просто написати в них) чи видалити; через 7 днів вони видаляються самі"),
+    "Открыть в Проводнике: {path}": ("Open in Explorer: {path}", "Відкрити в Провіднику: {path}"),
+    "Добавить файлы — агенту уйдут пути к ним (файлы можно и перетащить в окно)": ("Add files — the agent gets their paths (you can also drag files into the window)", "Додати файли — агенту підуть шляхи до них (файли можна й перетягнути у вікно)"),
+    "Отправить сообщение (Enter); Shift+Enter — новая строка": ("Send the message (Enter); Shift+Enter — new line", "Надіслати повідомлення (Enter); Shift+Enter — новий рядок"),
+    "Закрытые ({n})": ("Closed ({n})", "Закриті ({n})"),
+    "Код скопирован": ("Code copied", "Код скопійовано"),
+    "Файлы для агента": ("Files for the agent", "Файли для агента"),
+    "Добавлено файлов: {n}": ("Files added: {n}", "Додано файлів: {n}"),
 }

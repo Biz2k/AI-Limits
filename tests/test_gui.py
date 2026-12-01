@@ -328,7 +328,7 @@ def main():
     widths = {k: c.outer.winfo_width() for k, c in app.cards.items()}
     root.geometry(f"{root.winfo_width()}x260")
     yield wait(0.4)
-    assert sb.shown and sb.winfo_ismapped() and sb.winfo_width() <= 8, (sb.shown, sb.winfo_width())
+    assert sb.shown and sb.winfo_ismapped() and sb.winfo_width() <= 8, (sb.shown, sb.winfo_width(), root.geometry(), root.minsize(), app.cv.yview(), root.state(), root.winfo_screenheight())
     right = max(c.outer.winfo_rootx() + c.outer.winfo_width() for c in app.cards.values())
     assert sb.winfo_rootx() >= right, (sb.winfo_rootx(), right)                # в поле справа от карточек
     assert {k: c.outer.winfo_width() for k, c in app.cards.items()} == widths   # карточки не сузились
@@ -825,6 +825,20 @@ def main():
     short = ui_sessions.short_request(long_cmd)
     assert short.count("\n") == ui_sessions.PERM_LINES and short.endswith("…"), short
     assert "Alpha · 1" in app._sess_rows[sid]["name"].cget("text") and "ждёт разрешения" in app._sess_rows[sid]["st"].cget("text")
+    # шапка (владелец 01.12.2026): название; «агент · модель · уровень · режим ▾» синим, папка, аккаунт; строка 3 —
+    # только непустое (навыки 1, правила 1, MCP нет)
+    assert app._sess_title.cget("text") == "Проверка окна", app._sess_title.cget("text")
+    assert app._sess_cfg_lb.cget("text") == "agy  ·  gemini-4-neon · medium  ·  План — без изменений  ▾", app._sess_cfg_lb.cget("text")
+    assert app._sess_cfg_lb.cget("fg") == G.BLUE and app._sess_cfg_lb.cget("cursor") == "hand2"
+    assert app._sess_dir_lb.cget("text") == "📁 Work" and app._sess_acct_lb.cget("text") == "Alpha · 1"
+    assert app._sess_dir_lb.winfo_rootx() > app._sess_cfg_lb.winfo_rootx() and app._sess_acct_lb.winfo_rootx() > app._sess_dir_lb.winfo_rootx()
+    ex = app._sess_extra.cget("text")
+    assert app._sess_extra.winfo_ismapped() and "навыки: 1" in ex and "MCP" not in ex and "разрешено без вопроса: 1" in ex, ex
+    assert "command(git)" in app._sess_extra_tip() and "s1" in app._sess_extra_tip()
+    assert "состояние" not in ex and "запустил" not in ex
+    assert [b.cget("text") for b in (app._sess_close_btn,) if b.winfo_manager()] == ["Закрыть"]  # было «Закрыть сессию»
+    assert app._sess_cancel_btn.winfo_manager() and app._sess_cancel_btn.winfo_rootx() < app._sess_close_btn.winfo_rootx()
+    assert not app._sess_resume_btn.winfo_manager() and not app._sess_delete_btn.winfo_manager()
     # копирование из ленты и вставка в поле — по коду клавиши (любая раскладка), контекстное меню (владелец)
     app._sess_text.tag_add("sel", "1.0", "end-1c")
     root.clipboard_clear()
@@ -860,6 +874,64 @@ def main():
     app._sess_input.delete("1.0", "end")
     app._sess_text.tag_remove("sel", "1.0", "end")
     app._sess_quote_sync()
+    # Markdown в ответе агента (владелец 01.12.2026): заголовок, жирный, код в строке, список, блок кода с «Копировать»
+    sess.events.append({"t": "12:00:03", "kind": "agent", "text": "## Итог\nСделано **всё** и `ok`.\n- пункт [док](https://example.com)\n```python\nprint(1)\n```"})
+    hub._notify(sess)
+    yield wait(0.4)
+    tx = app._sess_text
+    def tagged(tag):
+        r = tx.tag_ranges(tag)
+        return "".join(tx.get(r[k], r[k + 1]) for k in range(0, len(r), 2))
+    lent = tx.get("1.0", "end")
+    assert "## " not in lent and "**" not in lent and "```" not in lent, lent
+    assert "Итог" in tagged("md_h2") and tagged("md_b") == "всё" and "ok" in tagged("md_code"), (tagged("md_b"), tagged("md_code"))
+    assert "• пункт" in lent and tagged("md_link") == "док" and tagged("md_pre").strip() == "print(1)"
+    cp = [t_ for t_ in tx.tag_names() if t_.startswith("md_cp")]
+    assert cp and "Копировать" in tagged(cp[0]), cp
+    root.clipboard_clear()
+    ui_feed_ = __import__("ui_feed")
+    ui_feed_._copy_block(tx, cp[0])
+    assert root.clipboard_get() == "print(1)" and app._sess_status.cget("text") == "Код скопирован"
+    assert tx.tk.call(tx._w, "tag", "bind", cp[0], "<Button-1>"), "у «Копировать» нет щелчка"
+    # вывод удачной команды свёрнут, щелчок по строке команды — развернуть
+    sess.events.append({"t": "12:00:03", "kind": "tool", "text": "git status", "status": "completed", "exit": 0,
+                        "output": "On branch main"})
+    hub._notify(sess)
+    yield wait(0.4)
+    n_ev = len(sess.events) - 1
+    assert str(tx.tag_cget(f"fo{n_ev}", "elide")) in ("1", "true"), "вывод удачной команды не свёрнут"
+    assert tx.get(*tx.tag_ranges(f"fa{n_ev}")) == "▸"
+    app._sess_feed.toggle(n_ev)
+    assert str(tx.tag_cget(f"fo{n_ev}", "elide")) in ("0", "false") and tx.get(*tx.tag_ranges(f"fa{n_ev}")) == "▾"
+    app._sess_feed.toggle(n_ev)
+    assert str(tx.tag_cget(f"fo{n_ev}", "elide")) in ("1", "true")
+    # файлы: 📎 и перетаскивание из Проводника — пути в поле ввода (владелец 01.12.2026)
+    import tkinter.filedialog as fd_
+    real_ask = fd_.askopenfilenames
+    fd_.askopenfilenames = lambda **kw: ("C:\\x\\a.txt", "C:\\x\\b c.png")
+    try:
+        app._sess_attach_btn.event_generate("<Button-1>")
+    finally:
+        fd_.askopenfilenames = real_ask
+    assert app._sess_input.get("1.0", "end-1c") == "C:\\x\\a.txt\nC:\\x\\b c.png\n", repr(app._sess_input.get("1.0", "end-1c"))
+    assert "Добавлено файлов: 2" in app._sess_status.cget("text")
+    app._sess_input.delete("1.0", "end")
+    if os.name == "nt":                                                   # настоящий WM_DROPFILES в поле ввода
+        from ctypes import wintypes
+        k32, u32 = ctypes.windll.kernel32, ctypes.windll.user32
+        k32.GlobalAlloc.restype = ctypes.c_void_p
+        k32.GlobalLock.restype = ctypes.c_void_p
+        k32.GlobalLock.argtypes = k32.GlobalUnlock.argtypes = [ctypes.c_void_p]
+        u32.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+        names = "D:\\drop\\one.txt\0D:\\drop\\two.log\0\0".encode("utf-16-le")
+        head_ = (20).to_bytes(4, "little") + bytes(12) + (1).to_bytes(4, "little")  # pFiles, pt, fNC, fWide
+        h = k32.GlobalAlloc(0x42, len(head_) + len(names))
+        ctypes.memmove(k32.GlobalLock(h), head_ + names, len(head_) + len(names))
+        k32.GlobalUnlock(h)
+        u32.PostMessageW(app._sess_input.winfo_id(), 0x0233, h, 0)
+        yield wait(1, lambda: "two.log" in app._sess_input.get("1.0", "end"), "перетащенные файлы не попали в поле")
+        assert app._sess_input.get("1.0", "end-1c") == "D:\\drop\\one.txt\nD:\\drop\\two.log\n"
+        app._sess_input.delete("1.0", "end")
     # итог команды в ленте: ✕ код N и вывод красным
     sess.events.append({"t": "12:00:04", "kind": "tool", "text": "Get-Item nope", "status": "completed", "exit": 1,
                         "output": "Get-Item : Cannot find path"})
@@ -869,20 +941,31 @@ def main():
     assert "✕ код 1" in lent and "Cannot find path" in lent, lent
     bad = app._sess_text.tag_ranges("out_bad")
     assert bad and "Cannot find path" in app._sess_text.get(bad[0], bad[1])
+    assert str(app._sess_text.tag_cget(f"fo{len(sess.events) - 1}", "elide")) in ("0", "false")  # неудачная — развёрнута
     allow_btn = next(w for w in walk_all(app._sess_perm) if isinstance(w, tk.Label) and w.cget("text") == "Разрешить")
     allow_btn.event_generate("<Button-1>")
     yield wait(2, lambda: ("answer", True, "владелец") in calls and not app._sess_perm.winfo_ismapped(),
                "«Разрешить» не дошло до сессии")
     app._sess_input.insert("1.0", "Поправь вывод")
-    assert "<Control-Key-Return>" in app._sess_input.bind()            # Ctrl+Enter — отправить
-    app._sess_send_btn.event_generate("<Button-1>")
+    binds = app._sess_input.bind()                                      # Enter — отправить, Shift+Enter — строка
+    assert "<Key-Return>" in binds and "<Shift-Key-Return>" in binds, binds
+    assert app._sess_send_btn.cget("text") == "➤" and app._sess_send_btn.cget("bg") == G.BLUE
+    assert app._sess_attach_btn.winfo_rootx() < app._sess_send_btn.winfo_rootx()
+    assert app._sess_send_btn.winfo_width() < 80, app._sess_send_btn.winfo_width()  # компактный значок
+    app._sess_input.focus_force()
+    app._sess_input.mark_set("insert", "end")
+    app._sess_input.event_generate("<Shift-Return>")
+    assert app._sess_input.get("1.0", "end-1c") == "Поправь вывод\n", repr(app._sess_input.get("1.0", "end-1c"))
+    app._sess_input.delete("end-2c", "end")
+    app._sess_input.event_generate("<Return>")
     yield wait(2, lambda: ("send", "Поправь вывод", "владелец") in calls and "Поправь вывод" in app._sess_text.get("1.0", "end"),
                "сообщение владельца не отправилось")
     assert app._sess_input.get("1.0", "end").strip() == ""
     # меню правой кнопки у сессии в списке (владелец 29.11.2026)
     assert "<Button-3>" in app._sess_rows[sid]["title"].bind()
     row_ = app._sess_rows[sid]                                            # агент и модель с уровнем (владелец, 1.7.2)
-    assert row_["agent"].cget("text") == "agy" and row_["model"].cget("text") == "·  gemini-4-neon · medium",         (row_["agent"].cget("text"), row_["model"].cget("text"))
+    assert row_["agent"].cget("text") == "agy" and row_["model"].cget("text") == "·  gemini-4-neon · medium  ▾" \
+        and row_["model"].cget("fg") == G.BLUE,         (row_["agent"].cget("text"), row_["model"].cget("text"))
     assert row_["agent"].winfo_rooty() == row_["model"].winfo_rooty() > row_["title"].winfo_rooty()  # своей строкой
     assert row_["agent"].winfo_rootx() < row_["model"].winfo_rootx()
     pm = app._sess_menu(sid, 200, 200)
@@ -922,6 +1005,16 @@ def main():
     yield wait(0.5)
     assert sess.cfg_dirty == {"model"} and "gemini-4-carbon" in app._sess_rows[sid]["model"].cget("text"),         app._sess_rows[sid]["model"].cget("text")
     assert "Сохранено" in app._sess_status.cget("text"), app._sess_status.cget("text")
+    assert "gemini-4-carbon" in app._sess_cfg_lb.cget("text"), app._sess_cfg_lb.cget("text")  # шапка — нынешняя модель
+    ent = app._sess_rename(sid, head=True)                                 # переименование в шапке
+    assert ent and ent.winfo_manager() and not app._sess_title.winfo_manager()
+    ent.delete(0, "end")
+    ent.insert(0, "Из шапки")
+    ent._done(True)
+    yield wait(0.4)
+    assert sess.info["title"] == "Из шапки" and app._sess_title.cget("text") == "Из шапки" and app._sess_title.winfo_manager()
+    assert "<Double-Button-1>" in app._sess_title.bind()
+    sess.info["title"] = "Проверка окна"
     ent = app._sess_rename(sid)
     assert ent.get() == "Проверка окна"
     ent.delete(0, "end")
@@ -990,12 +1083,27 @@ def main():
     yield wait(1, lambda: closed == ["владелец"], "«Закрыть все» без подтверждения не сработало")
     assert app.confirm_win is None
     del sess.close
-    sess.state = "closed"                                                   # закрытая — из списка уходит (владелец)
+    sess.state = "closed"                                                   # закрытая — в свёрнутую группу (01.12.2026)
+    app.s["sessions_closed_open"] = False
     hub._notify(sess)
     yield wait(0.5)
     assert sid not in app._sess_rows and app._sess_sel is None, list(app._sess_rows)
     assert app._sess_title.cget("text") == "Сессия не выбрана" and app._sess_count_lb.cget("text") == "Сессии"
     assert not app._sess_close_all_btn.winfo_manager() and not app._sess_cancel_btn.winfo_manager()
+    assert app._sess_closed_hdr.winfo_ismapped() and app._sess_closed_hdr.cget("text") == "▸  Закрытые (1)"
+    app._sess_closed_hdr.event_generate("<Button-1>")                       # раскрыть группу
+    yield wait(0.3)
+    assert sid in app._sess_rows and app._sess_closed_hdr.cget("text") == "▾  Закрытые (1)"
+    assert app._sess_rows[sid]["row"].winfo_rooty() > app._sess_closed_hdr.winfo_rooty()
+    app._sess_select(sid)
+    yield wait(0.3)
+    shown = [b.cget("text") for b in (app._sess_resume_btn, app._sess_delete_btn, app._sess_close_btn,
+                                      app._sess_cancel_btn) if b.winfo_manager()]
+    assert shown == ["Возобновить", "Удалить"], shown
+    assert app._sess_rows[sid]["name"].cget("fg") == G.FAINT
+    app._sess_closed_hdr.event_generate("<Button-1>")                       # свернуть — выбор снимается
+    yield wait(0.3)
+    assert sid not in app._sess_rows and app._sess_sel is None
     sess.state = "idle"
     hub._notify(sess)
     yield wait(0.5)

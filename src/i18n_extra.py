@@ -627,4 +627,13 @@ ROWS = {
     "Interface language": ("Sprache der Oberfläche", "Langue de l’interface", "界面语言"),
     "Open the folder with AI Limits settings, limit history and log in Explorer": ("Den Ordner mit Einstellungen, Limit-Verlauf und Protokoll von AI Limits im Explorer öffnen", "Ouvrir dans l’Explorateur le dossier des paramètres, de l’historique des limites et du journal d’AI Limits", "在资源管理器中打开 AI Limits 的设置、限额历史和日志文件夹"),
     "Check GitHub for a new version of AI Limits": ("Auf GitHub nach einer neuen Version von AI Limits suchen", "Vérifier sur GitHub si une nouvelle version d’AI Limits existe", "在 GitHub 上检查 AI Limits 是否有新版本"),
+    "Close all": ("Alle schließen", "Tout fermer", "全部关闭"),
+    "Closed sessions: resume them (or just write in them) or delete them; they are deleted on their own after 7 days": ("Geschlossene Sitzungen: fortsetzen (oder einfach hineinschreiben) oder löschen; nach 7 Tagen werden sie automatisch gelöscht", "Sessions fermées : reprenez-les (ou écrivez-y simplement) ou supprimez-les ; elles sont supprimées automatiquement après 7 jours", "已关闭的会话：可以恢复（或直接在其中发送消息）或删除；7 天后自动删除"),
+    "Open in Explorer: {path}": ("Im Explorer öffnen: {path}", "Ouvrir dans l’Explorateur : {path}", "在资源管理器中打开：{path}"),
+    "Add files — the agent gets their paths (you can also drag files into the window)": ("Dateien hinzufügen — der Agent erhält ihre Pfade (Dateien lassen sich auch ins Fenster ziehen)", "Ajouter des fichiers — l’agent reçoit leurs chemins (vous pouvez aussi glisser des fichiers dans la fenêtre)", "添加文件——智能体会收到文件路径（也可以把文件拖到窗口中）"),
+    "Send the message (Enter); Shift+Enter — new line": ("Nachricht senden (Enter); Umschalt+Enter — neue Zeile", "Envoyer le message (Entrée) ; Maj+Entrée — nouvelle ligne", "发送消息（Enter）；Shift+Enter——换行"),
+    "Closed ({n})": ("Geschlossen ({n})", "Fermées ({n})", "已关闭（{n}）"),
+    "Code copied": ("Code kopiert", "Code copié", "代码已复制"),
+    "Files for the agent": ("Dateien für den Agenten", "Fichiers pour l’agent", "给智能体的文件"),
+    "Files added: {n}": ("Dateien hinzugefügt: {n}", "Fichiers ajoutés : {n}", "已添加文件：{n}"),
 }
