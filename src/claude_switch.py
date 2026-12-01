@@ -39,14 +39,21 @@ def desktop_data_dir():
     return None
 
 
+def _signed_in(cfg):
+    """Вошло ли приложение: есть кэш токена входа (после выхода приложение его удаляет вместе с UUID аккаунта).
+    windowSizeWasSignedIn — флаг размера окна, по нему вход не определяется."""
+    return bool(cfg.get("oauth:tokenCacheV2") or cfg.get("oauth:tokenCache"))
+
+
 def desktop_state(data_dir=None):
     """Состояние входа Claude for Windows: {"signed_in", "account_uuid"} или None, если не установлен."""
     d = data_dir or desktop_data_dir()
     if not d:
         return None
     cfg = _load(os.path.join(d, "config.json")) or {}
-    return {"signed_in": bool(cfg.get("windowSizeWasSignedIn")),
-            "account_uuid": (cfg.get("lastKnownAccountUuid") or "").strip()}
+    signed = _signed_in(cfg)
+    return {"signed_in": signed,
+            "account_uuid": (cfg.get("lastKnownAccountUuid") or "").strip() if signed else ""}
 
 
 def _desktop_procs():
@@ -134,7 +141,7 @@ def capture_desktop_session(data_dir=None):
         except OSError:
             return None  # файл заблокирован запущенным Electron — снимем при закрытии
     return {
-        "signed_in": bool(cfg.get("windowSizeWasSignedIn")),
+        "signed_in": _signed_in(cfg),
         "account_uuid": (cfg.get("lastKnownAccountUuid") or "").strip(),
         "cfg": snap_cfg,
         "cookies": cookies_b64,
@@ -215,6 +222,11 @@ def _find_profile_by_uuid(account_uuid):
         if (oa.get("accountUuid") or "").strip() == account_uuid:
             return p
     return None
+
+
+def has_desktop_session(profile):
+    """Есть ли сохранённый вход приложения Claude for Windows у профиля."""
+    return os.path.isfile(accounts.profile_path(profile, "desktop.dat"))
 
 
 def adopt_desktop_session():
@@ -359,8 +371,9 @@ def switch(profile, on_status=lambda s: None):
 
     backup(creds, cur_account)
     kept, created = _keep_current(cur_oauth, cur_account)
-    if cur_desktop and cur_desktop.get("signed_in") and kept and not load_desktop_session(kept):
-        save_desktop_session(kept, cur_desktop)
+    if (cur_desktop and cur_desktop.get("signed_in") and kept and not load_desktop_session(kept)
+            and _profile_account(kept, accounts.read_secret(kept)).get("accountUuid") == cur_desktop.get("account_uuid")):
+        save_desktop_session(kept, cur_desktop)  # только если приложение было под тем же аккаунтом
     on_status(T("Claude: записываю вход…"))
     try:
         _write(t_oauth, t_account)

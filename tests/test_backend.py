@@ -742,15 +742,15 @@ def test_claude_switch():
         creds = json.load(open(storage.CLAUDE_CREDS, encoding="utf-8"))
         assert cloud.claude_installed() and creds["claudeAiOauth"]["accessToken"] == "sk-ant-oat-main@example.com"
 
-        # Claude for Windows (Desktop): logout (windowSizeWasSignedIn=False) -> claude_ide_email=None;
+        # Claude for Windows (Desktop): после выхода нет кэша токена и UUID -> claude_ide_email=None
+        # (флаг размера окна windowSizeWasSignedIn=True не считается входом);
         # переключение сохраняет Desktop-сессию прежнего аккаунта и восстанавливает целевую
         ddir = os.path.join(TMP, "claude_pzs8test")
         os.makedirs(os.path.join(ddir, "Network"), exist_ok=True)
         with open(os.path.join(ddir, "Network", "Cookies"), "wb") as f:
             f.write(b"cookies-main")
         storage.atomic_write_json(os.path.join(ddir, "config.json"), {
-            "windowSizeWasSignedIn": False, "lastKnownAccountUuid": "u-main",
-            "oauth:tokenCache": "tc-main", "other": 42,
+            "windowSizeWasSignedIn": True, "other": 42,
         })
         real_procs, real_pids, real_stop, real_start = (
             claude_switch._desktop_procs, claude_switch.desktop_pids, claude_switch.stop_desktop, claude_switch.start_desktop
@@ -763,6 +763,8 @@ def test_claude_switch():
         claude_switch.start_desktop = lambda fam=None: started.append(fam)
         try:
             assert not cloud.claude_installed() and accounts.claude_ide_email() is None  # Desktop разлогинен -> нет плитки и метки
+            assert claude_switch.desktop_state(ddir) == {"signed_in": False, "account_uuid": ""}
+            assert not claude_switch.has_desktop_session(target)
             # сохраняем целевую Desktop-сессию для target (two@example.com)
             claude_switch.save_desktop_session(target, {
                 "signed_in": True, "account_uuid": "u-two",
@@ -774,6 +776,8 @@ def test_claude_switch():
             dcfg = json.load(open(os.path.join(ddir, "config.json"), encoding="utf-8"))
             assert dcfg["windowSizeWasSignedIn"] is True and dcfg["oauth:tokenCache"] == "tc-two" and dcfg["other"] == 42
             assert started == ["Claude_pzs8test"], started
+            assert claude_switch.desktop_state(ddir) == {"signed_in": True, "account_uuid": "u-two"}
+            assert claude_switch.has_desktop_session(target)
         finally:
             claude_switch._desktop_procs, claude_switch.desktop_pids, claude_switch.stop_desktop, claude_switch.start_desktop = (
                 real_procs, real_pids, real_stop, real_start

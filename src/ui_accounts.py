@@ -391,6 +391,15 @@ class AccountsMixin:
             title = T("Переключить Codex на {email}?", email=t["email"])
             text = T("Приложение Codex перезапустится, незавершённые ответы прервутся. Прежний вход "
                      "сохранится в AI Limits — на него можно вернуться.")
+        elif CL.desktop_data_dir():  # приложение Claude for Windows: его закрывают, чтобы подменить вход
+            title = T("Переключить Claude Code на {email}?", email=t["email"])
+            text = T("Консольный Claude Code тоже перейдёт на этот аккаунт. Прежний вход сохранится в AI Limits — на него можно вернуться.")
+            if not CL.has_desktop_session(t["profile"]):
+                text += "\n\n" + T("В приложении Claude этот аккаунт ещё не входил — оно откроется на экране входа: войдите один раз, дальше смена пройдёт без входа.")
+            self.confirm(card.ide if card else self.menu_btn, title, text,
+                         lambda: self._switch_program_go(t["kind"], t["profile"]),
+                         warn=T("Приложение Claude закроется вместе со всеми окнами и сессиями Claude Code в нём — идущая работа прервётся. Затем оно откроется под этим аккаунтом."))
+            return
         else:
             title = T("Переключить Claude Code на {email}?", email=t["email"])
             text = T("Новые сеансы Claude Code начнут работать под этим аккаунтом, открытые — под прежним до "

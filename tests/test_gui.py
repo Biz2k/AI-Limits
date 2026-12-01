@@ -1573,6 +1573,16 @@ def main():
     got = []
     ui_accounts.CL.switch = lambda p, on_status=None: got.append(p["email"]) or {
         "email": p["email"], "kept": {"kind": "claude", "email": "me@example.com", "dir": "claude-me"}, "created": True}
+    real_ddir = ui_accounts.CL.desktop_data_dir                         # установлено приложение Claude for Windows
+    ui_accounts.CL.desktop_data_dir = lambda: storage.APPDIR
+    c3.ide.event_generate("<Button-1>")
+    yield wait()
+    ws = texts(app.confirm_win)
+    assert any("закроется вместе со всеми окнами и сессиями Claude Code" in x for x in ws), ws
+    assert any("ещё не входил" in x for x in ws), ws                    # у second нет сохранённого входа приложения
+    app.confirm_win.event_generate("<Escape>")
+    yield wait()
+    ui_accounts.CL.desktop_data_dir = real_ddir
     c3.ide.event_generate("<Button-1>")
     yield wait()
     assert "Переключить Claude Code на second@example.com?" in texts(app.confirm_win)

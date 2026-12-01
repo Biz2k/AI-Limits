@@ -668,4 +668,7 @@ TEXTS = {
     "Claude: закрываю приложение…": ("Claude: closing the app…", "Claude: закриваю застосунок…"),
     "Claude: запускаю приложение…": ("Claude: starting the app…", "Claude: запускаю застосунок…"),
     "Claude не закрылся за {timeout} с": ("Claude did not close within {timeout} s", "Claude не закрився за {timeout} с"),
+    'Приложение Claude закроется вместе со всеми окнами и сессиями Claude Code в нём — идущая работа прервётся. Затем оно откроется под этим аккаунтом.': ('The Claude app will close with all its windows and Claude Code sessions — work in progress will stop. Then it opens under this account.', 'Застосунок Claude закриється разом з усіма вікнами та сесіями Claude Code в ньому — поточна робота перерветься. Потім він відкриється під цим акаунтом.'),
+    'Консольный Claude Code тоже перейдёт на этот аккаунт. Прежний вход сохранится в AI Limits — на него можно вернуться.': ('The Claude Code console also switches to this account. The current sign-in is kept in AI Limits, so you can switch back.', 'Консольний Claude Code теж перейде на цей акаунт. Попередній вхід збережеться в AI Limits — до нього можна повернутися.'),
+    'В приложении Claude этот аккаунт ещё не входил — оно откроется на экране входа: войдите один раз, дальше смена пройдёт без входа.': ('This account has not signed in to the Claude app yet — it will open on the sign-in screen: sign in once, later switches need no sign-in.', 'У застосунку Claude цей акаунт ще не входив — він відкриється на екрані входу: увійдіть один раз, далі зміна пройде без входу.'),
 }
