@@ -876,6 +876,11 @@ def test_desktop_sessions():
     put(b, "local_9999", "own-b")                                        # своя сессия цели
     open(os.path.join(b, "deleted_5555"), "w").write("1")
     put(a, "local_5555", "deleted-at-b")
+    with open(os.path.join(a, "local_6666.json"), "w", encoding="utf-8") as f:   # боковой чат сессии local_1111
+        json.dump({"title": "side", "lastActivityAt": 100,
+                   "spawnedFrom": {"sessionId": "local_1111", "sideSession": True}}, f)
+    assert DS.with_side_chats(a, ["local_1111"]) == ["local_1111", "local_6666"]
+    os.remove(os.path.join(a, "local_6666.json"))
     ss = DS.list_sessions(a)
     assert [s["id"] for s in ss] == ["local_1111", "local_2222", "local_3333", "local_5555"], ss
     assert [s["archived"] for s in ss] == [False, False, True, False]

@@ -1605,6 +1605,9 @@ def main():
                                    ("local_s3", "Старая", 1000, True)):
         with open(os.path.join(s_src, sid + ".json"), "w", encoding="utf-8") as f:
             json.dump({"title": title, "lastActivityAt": last, "isArchived": arch}, f)
+    with open(os.path.join(s_src, "local_s4.json"), "w", encoding="utf-8") as f:  # боковой чат «Первой»
+        json.dump({"title": "Боковой", "lastActivityAt": 900,
+                   "spawnedFrom": {"sessionId": "local_s1", "sideSession": True}}, f)
     with open(os.path.join(s_dst, "local_s2.json"), "w", encoding="utf-8") as f:
         json.dump({"title": "Вторая-b", "lastActivityAt": 500}, f)
     real_af, real_pf = app._claude_app_folder, ui_accounts.DS.profile_folder
@@ -1620,6 +1623,7 @@ def main():
     pk = app.confirm_win._extra
     ws = texts(app.confirm_win)
     assert "Перенести все" in ws and any("Старая" in x and "в архиве" in x for x in ws), ws
+    assert any(x.startswith("↳ Боковой") and "боковой чат" in x for x in ws), ws   # под родителем, без галочки
     assert [sid for _, sid, c in pk.rows if c.state_] == ["local_s1", "local_s2"] and pk.all.state_ is True
     pk._toggle_all()
     assert not pk.selected() and pk.all.state_ is False                  # «Перенести все» снимает все
@@ -1631,7 +1635,7 @@ def main():
     assert any("уже есть у этого аккаунта" in x for x in texts(app.confirm_win)), texts(app.confirm_win)
     next(w for w in walk_all(app.confirm_win) if isinstance(w, tk.Label) and w.cget("text") == "Пропустить")         .event_generate("<Button-1>")
     yield wait(5, lambda: tgot and not app.prog_switching, "смена с переносом не прошла")
-    assert tgot[0] == {"groups": {s_src: ["local_s1", "local_s2"]}, "dst": s_dst, "replace": []}, tgot
+    assert tgot[0] == {"groups": {s_src: ["local_s1", "local_s2", "local_s4"]}, "dst": s_dst, "replace": []}, tgot
     assert "перенесено сессий: 1" in app.status.cget("text") and "пропущено: 1" in app.status.cget("text"),         app.status.cget("text")
     app._claude_app_folder, ui_accounts.DS.profile_folder = real_af, real_pf
     ui_accounts.CL.switch = got_switch
@@ -1669,7 +1673,7 @@ def main():
     yield wait()
     cw = app.confirm_win
     assert any(x.startswith("Перенос сессий Claude на") and "?" not in x for x in texts(cw)), texts(cw)
-    assert cw._yes.cget("text") == "Перенести (2)" and not cw._yes_off, cw._yes.cget("text")
+    assert cw._yes.cget("text") == "Перенести (2)" and not cw._yes_off, cw._yes.cget("text")  # боковой не считается
     assert cw._left.cget("text") == "Отменить последний перенос" and cw._left.cget("fg") == G.FAINT
     assert "Отмена" in texts(cw) and "Да" not in texts(cw), texts(cw)
     cw._extra._toggle_all()

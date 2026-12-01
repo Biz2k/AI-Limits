@@ -697,4 +697,5 @@ ROWS = {
     'Move ({n})': ('Verschieben ({n})', 'Déplacer ({n})', '转移（{n}）'),
     'Move': ('Verschieben', 'Déplacer', '转移'),
     'Switch': ('Wechseln', 'Changer', '切换'),
+    'side chat': ('Seitenchat', 'chat latéral', '侧边聊天'),
 }

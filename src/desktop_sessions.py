@@ -68,7 +68,9 @@ def _archived(fold):
 
 
 def list_sessions(fold):
-    """Сессии папки (новые сверху): [{"id", "title", "last" (мс), "archived", "deleted"}]. Удалённые — пропущены."""
+    """Сессии папки (новые сверху): [{"id", "title", "last" (мс), "archived", "parent"}]. Удалённые — пропущены.
+    parent — id сессии, от которой ответвлён боковой чат (`spawnedFrom.sideSession`): приложение показывает такой чат
+    внутри родителя, и переносится он вместе с ним (владелец 02.12.2026)."""
     out = []
     if not fold or not os.path.isdir(fold):
         return out
@@ -82,10 +84,27 @@ def list_sessions(fold):
                 j = json.load(f)
         except (OSError, ValueError):
             continue
+        sp = j.get("spawnedFrom") if isinstance(j.get("spawnedFrom"), dict) else {}
         out.append({"id": sid, "title": (j.get("title") or "").strip() or sid[:14],
                     "last": int(j.get("lastActivityAt") or j.get("createdAt") or 0),
-                    "archived": bool(j.get("isArchived")) or sid in arch})
+                    "archived": bool(j.get("isArchived")) or sid in arch,
+                    "parent": sp.get("sessionId") if sp.get("sideSession") else None})
     return sorted(out, key=lambda s: -s["last"])
+
+
+def with_side_chats(fold, ids):
+    """ids и боковые чаты этих сессий из той же папки (и их боковые чаты) — они переносятся вместе с родителем."""
+    out, kids = list(ids), {}
+    for s in list_sessions(fold):
+        if s["parent"]:
+            kids.setdefault(s["parent"], []).append(s["id"])
+    i = 0
+    while i < len(out):
+        for k in kids.get(out[i], ()):
+            if k not in out:
+                out.append(k)
+        i += 1
+    return out
 
 
 def conflicts(ids, dst):

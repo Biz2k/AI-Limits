@@ -65,7 +65,7 @@ class Picker:
         self.heads = []      # (Check, [Check строк группы])
         size = max(12, round(parent.winfo_fpixels("1i") / 96 * 13))
         self.all = None
-        movable = [s for _, _, ss in groups for s in ss if not s["archived"]]
+        movable = [s for _, _, ss in groups for s in ss if not s["archived"] and not self._is_side(s, ss)]
         if movable:
             top = tk.Frame(parent, bg=CARD)
             top.pack(fill="x")
@@ -94,6 +94,17 @@ class Picker:
             self._wheel = None
         for name, fold, sessions in groups:
             group_rows = []
+            ids = {s["id"] for s in sessions}
+            kids = {}
+            for s in sessions:  # боковые чаты — под своей сессией, без своей галочки (едут вместе с ней)
+                if s["parent"] in ids:
+                    kids.setdefault(s["parent"], []).append(s)
+            ordered = []
+            for s in sessions:
+                if s["parent"] not in ids:
+                    ordered.append((s, False))
+                    ordered += [(k, True) for k in kids.get(s["id"], ())]
+            sessions = ordered
             if heads:
                 hr = tk.Frame(body, bg=CARD)
                 hr.pack(fill="x", pady=(6, 0))
@@ -102,10 +113,13 @@ class Picker:
                 self._bind_wheel(hc)
                 tk.Label(hr, text=name, bg=CARD, fg=CLAUDE, font=(FONT, 9, "bold")).pack(side="left", padx=(4, 0))
                 self.heads.append((hc, group_rows))
-            for s in sessions:
+            for s, side in sessions:
                 r = tk.Frame(body, bg=CARD)
-                r.pack(fill="x", padx=(size + 8 if heads else 0, 0), pady=1)
-                if s["archived"]:
+                r.pack(fill="x", padx=((size + 8 if heads else 0) + (size + 8 if side else 0), 0), pady=1)
+                if side:
+                    tk.Label(r, text="↳ " + _short(s["title"], TITLE_MAX - 8) + "  · " + T("боковой чат"), bg=CARD,
+                             fg=FAINT, font=(FONT, 8)).pack(side="left")
+                elif s["archived"]:
                     tk.Frame(r, bg=CARD, width=size + 4, height=size).pack(side="left")
                     tk.Label(r, text=_short(s["title"]) + "  · " + T("в архиве"), bg=CARD, fg=FAINT,
                              font=(FONT, 9)).pack(side="left", padx=(4, 0))
@@ -124,6 +138,10 @@ class Picker:
         tk.Label(parent, text=T("Облачные сессии (без папки) хранятся на сервере и не переносятся."), bg=CARD,
                  fg=FAINT, font=(FONT, 8), anchor="w", justify="left", wraplength=wrap).pack(fill="x", pady=(6, 0))
         self._sync()
+
+    @staticmethod
+    def _is_side(s, sessions):
+        return bool(s["parent"]) and any(x["id"] == s["parent"] for x in sessions)
 
     def _bind_wheel(self, *ws):
         if self._wheel:
@@ -164,11 +182,12 @@ class Picker:
         return sum(1 for _, _, c in self.rows if c.state_)
 
     def selected(self):
+        """{папка: [id]} — отмеченные сессии и их боковые чаты."""
         out = {}
         for fold, sid, c in self.rows:
             if c.state_:
                 out.setdefault(fold, []).append(sid)
-        return out
+        return {fold: DS.with_side_chats(fold, ids) for fold, ids in out.items()}
 
 
 class TransferMixin:
