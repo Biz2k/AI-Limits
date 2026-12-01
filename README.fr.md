@@ -114,9 +114,9 @@ sont déjà connectées et permet de gérer et de changer les comptes des trois 
   qui l’a lancée et son état. Vous pouvez écrire dans une session, citer le texte de l’agent, **autoriser / refuser**
   une action demandée par l’agent (l’orchestrateur peut aussi répondre — le premier qui répond), arrêter le tour en
   cours ou fermer la session. Un clic droit sur une session offre plus : reprendre, renommer, ouvrir le dossier de
-  travail, copier l’ID, supprimer (avec confirmation). Un clic sur la ligne du modèle sous une session (ou **Modèle et mode…** dans ce menu) change le modèle, le niveau de réflexion ou le mode d’autorisation — à partir du prochain message ; l’orchestrateur peut le faire avec `configure_session`. **Fermer** à côté de « Sessions N » (ou **Fermer les sessions**
+  travail, copier l’ID, supprimer (avec confirmation). Un clic sur la ligne du modèle sous une session (ou **Modèle et mode…** dans ce menu) change le modèle, le niveau de réflexion ou le mode d’autorisation — à partir du prochain message ; l’orchestrateur peut le faire avec `configure_session`. **Tout fermer** à côté de « Sessions N » (ou **Fermer les sessions**
   dans le menu de la zone de notification) les ferme toutes, en demandant d’abord si un agent travaille. Les sessions
-  fermées quittent la liste et sont supprimées au bout de 7 jours.
+  fermées passent dans le groupe replié **Fermées (N)** en bas de la liste (pour les reprendre ou les supprimer) et sont supprimées au bout de 7 jours. L’en-tête montre l’agent · le modèle · le niveau · le mode de la session (cliquez pour changer), son dossier (un clic ouvre l’Explorateur) et le compte. **Entrée** envoie le message, **Maj+Entrée** passe à la ligne ; 📎 ou un glisser-déposer de fichiers dans la fenêtre ajoute leurs chemins. Les réponses de l’agent sont mises en forme (Markdown, blocs de code avec **Copier**) ; la sortie d’une commande est repliée — cliquez sur la ligne de la commande.
 - Les numéros de session figurent sur la bande colorée de chaque carte de compte (1, 2, 3…, couleur selon l’état) ;
   s’ils ne tiennent pas dans une carte repliée, un seul carré montre leur nombre (jaune si l’une attend une
   autorisation). Un clic ouvre la session. Les sessions continuent quand l’application orchestrateur redémarre et

@@ -113,9 +113,9 @@ angemeldet sind, und verwaltet und wechselt die Konten aller drei Programme in e
   gestartet hat und ihr Zustand. Sie können in eine Sitzung schreiben, Text des Agenten zitieren, eine vom Agenten
   erbetene Aktion **erlauben / ablehnen** (auch der Orchestrator kann antworten — wer zuerst kommt), den aktuellen
   Schritt stoppen oder die Sitzung schließen. Rechtsklick auf eine Sitzung bietet mehr: fortsetzen, umbenennen,
-  Arbeitsordner öffnen, ID kopieren, löschen (mit Rückfrage). Ein Klick auf die Modellzeile unter einer Sitzung (oder **Modell und Modus…** in diesem Menü) ändert Modell, Denkstufe oder Berechtigungsmodus — ab der nächsten Nachricht; der Orchestrator kann das mit `configure_session`. **Schließen** neben „Sitzungen N“ (oder **Sitzungen
+  Arbeitsordner öffnen, ID kopieren, löschen (mit Rückfrage). Ein Klick auf die Modellzeile unter einer Sitzung (oder **Modell und Modus…** in diesem Menü) ändert Modell, Denkstufe oder Berechtigungsmodus — ab der nächsten Nachricht; der Orchestrator kann das mit `configure_session`. **Alle schließen** neben „Sitzungen N“ (oder **Sitzungen
   schließen** im Menü im Infobereich) schließt alle, mit Rückfrage, wenn ein Agent arbeitet. Geschlossene Sitzungen
-  verschwinden aus der Liste und werden nach 7 Tagen gelöscht.
+  kommen in die zugeklappte Gruppe **Geschlossen (N)** unten in der Liste (dort fortsetzen oder löschen) und werden nach 7 Tagen gelöscht. Die Kopfzeile zeigt Agent · Modell · Stufe · Modus der Sitzung (Klick zum Ändern), ihren Ordner (Klick öffnet den Explorer) und das Konto. **Enter** sendet, **Umschalt+Enter** beginnt eine neue Zeile; 📎 oder Dateien ins Fenster ziehen fügt ihre Pfade ein. Antworten des Agenten sind formatiert (Markdown, Codeblöcke mit **Kopieren**); die Ausgabe eines Befehls ist zugeklappt — Klick auf die Befehlszeile.
 - Die Sitzungsnummern stehen auf dem farbigen Streifen jeder Kontokarte (1, 2, 3…, Farbe je nach Zustand); passen sie
   in eine zugeklappte Karte nicht hinein, zeigt ein Quadrat ihre Anzahl (gelb, wenn eine auf Erlaubnis wartet). Ein
   Klick öffnet die Sitzung. Sitzungen laufen weiter, wenn das Orchestrator-Programm neu startet, und werden nach

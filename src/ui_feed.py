@@ -170,7 +170,8 @@ def insert_markdown(t, text, base, key):
 
 
 # ------------------------------------------------------------------ перетаскивание файлов (Windows)
-_DROP_KEEP = []  # оконные процедуры живут, пока живёт процесс: окно может получить сообщение и после <Destroy>
+_DROP_KEEP = []
+POLL_MS = 150  # оконные процедуры живут, пока живёт процесс: окно может получить сообщение и после <Destroy>
 
 
 def accept_files(widget, callback):
@@ -194,7 +195,17 @@ def accept_files(widget, callback):
         shell32.DragFinish.argtypes = [ctypes.c_void_p]
         shell32.DragAcceptFiles.argtypes = [wintypes.HWND, wintypes.BOOL]
         hwnd = widget.winfo_id()
-        old = [None]
+        old, dropped = [None], []
+
+        def poll():
+            try:
+                if not widget.winfo_exists():
+                    return
+                while dropped:
+                    callback(dropped.pop(0))
+                widget.after(POLL_MS, poll)
+            except tk.TclError:
+                pass
 
         def proc(h, msg, wp, lp):
             if msg == 0x0233:  # WM_DROPFILES
@@ -207,11 +218,8 @@ def accept_files(widget, callback):
                         files.append(buf.value)
                 finally:
                     shell32.DragFinish(wp)
-                if files:
-                    try:
-                        widget.after(0, lambda: callback(files))
-                    except tk.TclError:
-                        pass
+                if files:  # к Tk отсюда обращаться нельзя (вызов Tcl внутри оконной процедуры роняет Python:
+                    dropped.append(files)  # «PyEval_RestoreThread … GIL is released») — забирает poll
                 return 0
             return user32.CallWindowProcW(old[0], h, msg, wp, lp)
         cb = proc_t(proc)
@@ -220,6 +228,7 @@ def accept_files(widget, callback):
         if not old[0]:
             return False
         shell32.DragAcceptFiles(hwnd, True)
+        widget.after(POLL_MS, poll)
         return True
     except Exception:
         return False
@@ -300,7 +309,7 @@ class Feed:
         head = f"fh{i}"
         opened = self.folds.setdefault((sid, i), bad) if out else False
         if out:
-            t.insert("end", "  " + ("▾" if opened else "▸"), ("fold", head, f"fa{i}"), " ⚙ " + text_of(e), ("tool", head))
+            t.insert("end", "  ", ("tool", head), "▾" if opened else "▸", ("fold", head, f"fa{i}"), " ⚙ " + text_of(e), ("tool", head))
         else:
             t.insert("end", "    ⚙ " + text_of(e), ("tool",))
         if status in ("completed", "failed"):
