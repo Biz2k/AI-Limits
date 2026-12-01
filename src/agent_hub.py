@@ -713,6 +713,68 @@ class AcpSession:
         self.start(resume=True)
         self._event("note", "сессия возобновлена", who=who)
 
+    def move(self, who, acc, model=None, effort=None):
+        """Перенести сессию на другой аккаунт того же агента, сохранив разговор (владелец 01.12.2026): процесс
+        останавливается, сессия получает вход нового аккаунта и продолжается (agy — session/load, Codex —
+        thread/resume, Claude Code — --resume; разговор у всех трёх хранится в папке сессии). acc — аккаунт из
+        mcp_server._accounts(). Не запустилась под новым — прежний аккаунт возвращается."""
+        kind = {"acp": "google"}.get(self.info.get("kind") or "acp", self.info.get("kind"))
+        if acc.get("kind") != kind:
+            raise S.SessionError("перенести можно только на аккаунт того же агента")
+        if (acc.get("key") or acc["email"]).lower() == account_key(self.info):
+            raise S.SessionError("сессия уже на этом аккаунте")
+        if self.state in ("starting", "working", "permission"):
+            raise S.SessionError("агент сейчас работает — дождитесь конца хода или прервите его (cancel_turn)")
+        fields = ("email", "name", "key", "profile")
+        with self.lock:
+            old = {k: self.info.get(k) for k in fields}
+            old_spec = dict(self.spec)
+        was_open = self.state != "closed"
+        if self.proc and self.proc.poll() is None:
+            self.stop(suspend=True)
+        else:
+            self._release()
+
+        def apply(src, spec):
+            with self.lock:
+                for k in fields:
+                    if src.get(k) is not None or k in self.info:
+                        self.info[k] = src.get(k)
+                if self.info.get("kind") in (None, "acp"):
+                    self.info.pop("key", None)  # у agy ключ — сам email
+                self.spec.clear()
+                self.spec.update(spec)
+        spec = dict(old_spec)
+        if model:
+            spec["model"] = model
+            spec.pop("effort", None)
+        if effort:
+            spec["effort"] = effort
+        apply({"email": acc["email"], "name": acc["name"], "key": acc.get("key"), "profile": acc.get("profile")}, spec)
+        try:
+            # у нового аккаунта может не быть модели или уровня сессии: сказать заранее, со списком
+            try:
+                self._check_model(self.spec.get("model"), self.spec.get("effort"))
+            except S.SessionError:
+                if model or effort:
+                    raise
+                self.spec.pop("effort", None)
+                self._check_model(self.spec.get("model"), None)
+            self._save()
+            self.start(resume=True)
+        except Exception as e:
+            apply(old, old_spec)
+            self._save()
+            if was_open:
+                try:
+                    self.start(resume=True)
+                except Exception:
+                    pass
+            raise S.SessionError(f"не перенеслась на {acc['name']}: {e}") from None
+        self._event("note", f"сессия перенесена на аккаунт {acc['name']} (был {old['name']})", who=who)
+        self._save()
+        return self.snapshot()
+
     def close(self, who):
         self._seal()
         self._event("note", "сессия закрыта", who=who)

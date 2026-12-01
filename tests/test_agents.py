@@ -383,9 +383,10 @@ def test_mcp_tools():
     check(M.handle({"jsonrpc": "2.0", "method": "notifications/initialized"}) is None, "уведомление — без ответа")
     names = [t["name"] for t in call("tools/list")["result"]["tools"]]
     check(names == ["catalog", "list_accounts", "get_limits", "list_models", "list_profiles", "save_profile",
-                    "start_session", "send_message", "get_session", "configure_session", "answer_permission",
+                    "start_session", "send_message", "get_session", "configure_session", "move_session",
+                    "answer_permission",
                     "cancel_turn", "close_session", "list_sessions", "wait_sessions", "orchestration_guide", "run_task"],
-          "tools/list: 17 инструментов")
+          "tools/list: 18 инструментов")
     # навык оркестратора (01.12.2026): промт orchestrate и инструмент orchestration_guide
     check("prompts" in r["capabilities"], "initialize: сервер объявляет промты")
     pr = call("prompts/list")["result"]["prompts"]
@@ -533,6 +534,26 @@ def test_mcp_tools():
     check(r["isError"], "wait_sessions: неизвестная сессия — ошибка")
     for x in (slow, fast):
         tool("close_session", session=x["session"])
+    # move_session (владелец 01.12.2026): на другой аккаунт того же агента, разговор сохраняется (session/load)
+    n_load = len(acp_reports("session/load"))
+    acp_id = H.HUB.get(sid).info["acp_session"]
+    _, mv = tool("move_session", session=sid, account="b")
+    loads = acp_reports("session/load")[n_load:]
+    check(mv["account"] == "b" and mv["state"] == "idle" and H.HUB.get(sid).info["email"] == "b@example.com"
+          and [(x.get("session"), x.get("token_email")) for x in loads] == [(acp_id, "b@example.com")]
+          and any("перенесена на аккаунт b" in e["text"] for e in H.HUB.get(sid).events),
+          "move_session (agy): вход аккаунта b, разговор продолжен (session/load той же сессии)")
+    _, st = tool("send_message", session=sid, text="after move")
+    check(st["last_response"] == "echo: after move", "после переноса сессия отвечает")
+    r, err = tool("move_session", session=sid, account="b")
+    check(r["isError"] and "уже" in err, "move_session на тот же аккаунт — отказ")
+    tool("send_message", session=sid, text="SLOW", wait=False)
+    r, err = tool("move_session", session=sid, account="Alpha")
+    check(r["isError"] and "работает" in err, "move_session, пока агент работает, — отказ")
+    tool("cancel_turn", session=sid)
+    tool("get_session", session=sid, wait_s=10)
+    _, mv = tool("move_session", session=sid, account="Alpha")
+    check(mv["account"] == "Alpha" and mv["state"] == "idle", "move_session обратно на Alpha")
     n_cfg = len(acp_reports("session/set_config_option"))
     _, st = tool("configure_session", session=sid, model="gemini-4-carbon", mode="plan", allow=["command(git *)"])
     check(st["config"]["model"] == "gemini-4-carbon" and st["config"]["mode"] == "plan"
@@ -838,6 +859,19 @@ def test_codex():
           and open(storage.CODEX_AUTH, "rb").read() == main_before, "аккаунт Codex: его вход только читается")
     _, st3 = tool("start_session", account="p", cwd=WORK, prompt="two")
     check(st3["number"] == 2 and H.HUB.number(H.HUB.get(st2["session"])) == 1, "номера сессий — по аккаунту ChatGPT")
+    thread = H.HUB.get(st3["session"]).info["thread"]
+    n_res = len(cx_reports("thread/resume"))
+    _, mv = tool("move_session", session=st3["session"], account="m")
+    res = cx_reports("thread/resume")[n_res:]
+    check(mv["account"] == "m" and [x.get("threadId") for x in res] == [thread]
+          and cx_reports("account/login/start")[-1]["token"] == main_tok[-6:],
+          "move_session (Codex): вход аккаунта m, тот же разговор (thread/resume)")
+    _, st = tool("send_message", session=st3["session"], text="moved")
+    check(st["last_response"] == "echo: moved", "Codex после переноса отвечает")
+    r, err = tool("move_session", session=st3["session"], account="Alpha")
+    check(r["isError"] and "того же агента" in err, "move_session на аккаунт другого агента — отказ")
+    _, mv = tool("move_session", session=st3["session"], account="p")
+    check(mv["account"] == "p", "move_session (Codex) обратно на p")
 
     _, lm = tool("list_models", account="m")
     check(len({m["description"] for m in lm["modes"]}) == 4 and "AI Limits" in lm["modes"][2]["description"],
@@ -1070,6 +1104,13 @@ def test_claude():
         _, st2 = tool("start_session", account="c", cwd=WORK, prompt="hello")
         check(st2["last_response"] == "echo: hello" and cc_reports("start")[-1]["token"] == main_tok[-6:]
               and open(storage.CLAUDE_CREDS, "rb").read() == main_before, "аккаунт Claude Code: его вход только читается")
+        n = len(cc_reports("start"))
+        _, mv = tool("move_session", session=st2["session"], account="q")
+        last = cc_reports("start")[-1]
+        check(mv["account"] == "q" and len(cc_reports("start")) == n + 1 and "--resume" in last["argv"]
+              and last["token"] != main_tok[-6:], "move_session (Claude Code): перезапуск с --resume под токеном аккаунта q")
+        _, st = tool("send_message", session=st2["session"], text="moved")
+        check(st["last_response"] == "echo: moved", "Claude Code после переноса отвечает")
         _, lm = tool("list_models", account="c")
         check(len({m["description"] for m in lm["modes"]}) == 4, "режимы Claude — у каждого своё описание")
         check(lm["agent"] == "claude" and [m["model"] for m in lm["models"]] == ["default", "opus", "haiku"]

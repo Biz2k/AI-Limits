@@ -640,4 +640,9 @@ ROWS = {
     "Delete all closed sessions together with their feeds": ("Alle geschlossenen Sitzungen samt Verlauf löschen", "Supprimer toutes les sessions fermées avec leur fil", "删除所有已关闭的会话及其记录"),
     "Delete all closed sessions?": ("Alle geschlossenen Sitzungen löschen?", "Supprimer toutes les sessions fermées ?", "删除所有已关闭的会话？"),
     "Closed sessions: {n}. They will be deleted with their feeds — they can't be continued.": ("Geschlossene Sitzungen: {n}. Sie werden samt Verlauf gelöscht und lassen sich nicht fortsetzen.", "Sessions fermées : {n}. Elles seront supprimées avec leur fil — impossible de les reprendre.", "已关闭的会话：{n} 个。它们将连同记录一起删除，无法再继续。"),
+    "Move to account…": ("Auf Konto verschieben…", "Déplacer vers un compte…", "移到账号…"),
+    "Continue the session under another account of the same agent — the conversation is kept": ("Die Sitzung unter einem anderen Konto desselben Agenten fortsetzen — das Gespräch bleibt erhalten", "Poursuivre la session sous un autre compte du même agent — la conversation est conservée", "在同一智能体的其他账号下继续会话——对话会保留"),
+    "Move to account": ("Auf Konto verschieben", "Déplacer vers un compte", "移到账号"),
+    "Session moved to {name}": ("Sitzung nach {name} verschoben", "Session déplacée vers {name}", "会话已移到 {name}"),
+    "no other accounts of this agent": ("keine anderen Konten dieses Agenten", "aucun autre compte pour cet agent", "此智能体没有其他账号"),
 }

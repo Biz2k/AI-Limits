@@ -57,7 +57,8 @@ INSTRUCTIONS = (
     "`configure_session` changes them (and allow rules) in an open session. Before splitting work across several "
     "sessions read `orchestration_guide` (the same text is the MCP prompt `orchestrate`); wait for several sessions "
     "at once with `wait_sessions`. An account marked `you_run_on_it` is most likely your own: its limits are shared "
-    "with you — use it for sessions only with the owner's agreement.")
+    "with you — use it for sessions only with the owner's agreement. `move_session` moves a session to another account "
+    "of the same agent and keeps its conversation.")
 
 _SET = {  # общая схема набора сессии
     "profile": {"type": "string", "description": "Saved profile (see list_profiles); the fields below add to it."},
@@ -144,6 +145,13 @@ TOOLS = [
      "from the next message — a running turn is not interrupted. A new model without effort keeps the level if the "
      "model has it. Returns the session with its `config`.",
      "inputSchema": _obj(dict(_SID, **{k: _SET[k] for k in ("model", "effort", "mode", "allow")}), ["session"])},
+    {"name": "move_session", "description": "Move a session to another account of the same agent, keeping its "
+     "conversation (for example when the account's limits run low): the agent is restarted under the new account and "
+     "continues where it was. Not while the agent is working. If the new account lacks the session's model, pass "
+     "`model` (and `effort`); a missing thinking level falls back to the default. Returns the session with its new "
+     "account and `config`.",
+     "inputSchema": _obj(dict(_SID, account={"type": "string", "description": "Account name from list_accounts."},
+                              **{k: _SET[k] for k in ("model", "effort")}), ["session", "account"])},
     {"name": "answer_permission", "description": "Approve or reject the tool call the agent waits for.",
      "inputSchema": _obj(dict(_SID, allow={"type": "boolean"}, **_WAIT), ["session", "allow"])},
     {"name": "cancel_turn", "description": "Stop the agent's current turn (queued messages are dropped).",
@@ -453,6 +461,15 @@ def tool_configure_session(args):
     return _snap(sess, False, 0)
 
 
+def tool_move_session(args):
+    sess = _mcp_session(args["session"])
+    acc = _mcp_account(args["account"])
+    if args.get("effort") == "ultra" and acc["kind"] != C.KIND:
+        raise S.SessionError("уровень ultra — только у Codex")
+    sess.move(_client(), acc, args.get("model"), args.get("effort"))
+    return _own_warning(sess, _snap(sess, False, 0))
+
+
 def tool_answer_permission(args):
     sess = _mcp_session(args["session"])
     sess.answer(bool(args["allow"]), _client())
@@ -520,7 +537,7 @@ HANDLERS = {"catalog": tool_catalog, "list_accounts": tool_list_accounts, "get_l
             "list_profiles": tool_list_profiles,
             "save_profile": tool_save_profile, "start_session": tool_start_session,
             "send_message": tool_send_message, "get_session": tool_get_session,
-            "configure_session": tool_configure_session,
+            "configure_session": tool_configure_session, "move_session": tool_move_session,
             "answer_permission": tool_answer_permission, "cancel_turn": tool_cancel_turn,
             "close_session": tool_close_session, "list_sessions": tool_list_sessions, "run_task": tool_run_task,
             "wait_sessions": tool_wait_sessions, "orchestration_guide": tool_orchestration_guide}

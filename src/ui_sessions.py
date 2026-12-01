@@ -493,6 +493,9 @@ class SessionsMixin:
                  None,
                  (T("Модель и режим…"), lambda: self._sess_config_menu(sid, x, y), True,
                   lambda: T("Сменить модель, уровень размышлений или режим разрешений — со следующего сообщения")),
+                 (T("Перенести на аккаунт…"), lambda: self._sess_move_menu(sid, x, y),
+                  st not in ("starting", "working", "permission"),
+                  lambda: T("Продолжить сессию под другим аккаунтом того же агента — разговор сохраняется")),
                  (T("Переименовать"), lambda: self._sess_rename(sid), True, lambda: T("Изменить название сессии")),
                  (T("Рабочая папка"), lambda: self._sess_open_folder(cwd), bool(cwd) and os.path.isdir(cwd),
                   lambda: T("Открыть в Проводнике папку, в которой работает агент")),
@@ -537,6 +540,33 @@ class SessionsMixin:
             items += [(mark(lv == cur_level) + lv, pick(effort=lv), True) for lv in levels]
         items += [None, (T("Режим"), None, "head")]
         items += [(mark(md == cur_mode) + T(MODE_NAMES[md]), pick(mode=md), True) for md in MODE_NAMES]
+        return popup_menu(self._sess_list, x, y, items)
+
+    def _sess_move_menu(self, sid, x, y):
+        """Перенос сессии на другой аккаунт того же агента (владелец 01.12.2026): список аккаунтов с остатком
+        недели и 5 часов; разговор сохраняется (AcpSession.move)."""
+        self._sess_select(sid)
+        s = self._sess_current()
+        if not s:
+            return None
+        import mcp_server
+        kind = {"acp": "google"}.get(s.info.get("kind") or "acp", s.info.get("kind"))
+        try:
+            limits = (self.mcp_limits() or {}).get("accounts", {})
+        except Exception:
+            limits = {}
+        items = [(T("Перенести на аккаунт"), None, "head")]
+        for acc in mcp_server._accounts():
+            if acc["kind"] != kind or acc["key"] == H.account_key(s.info):
+                continue
+            li = limits.get(acc["key"]) or {}
+            left = "  ·  ".join(f"{T(name)} {li[k]['left_percent']:g}%" for k, name in
+                                (("week", "Неделя"), ("five_hours", "5 часов")) if isinstance(li.get(k), dict))
+            items.append((acc["name"] + (f"   {left}" if left else ""),
+                          lambda a=acc: self._sess_run(lambda s_: s_.move("владелец", a),
+                                                       T("Сессия перенесена на {name}", name=a["name"])), True))
+        if len(items) == 1:
+            items.append((T("других аккаунтов этого агента нет"), None, False))
         return popup_menu(self._sess_list, x, y, items)
 
     def _sess_rename(self, sid, head=False):

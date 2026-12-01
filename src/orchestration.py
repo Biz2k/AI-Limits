@@ -57,8 +57,11 @@ Your own account:
 - Do not start sessions on your own account on your own initiative. Ask the owner first, with the reason (for
   example, no other account of that agent has limits left) and what you expect it to cost; go ahead only with their
   agreement. `start_session` warns you when the account is yours.
-- Watch your own limits like the sessions' ones; if they get low, tell the owner early and sum up where the work
-  stands, so it can be continued.
+- Watch your own limits like the sessions' ones. You cannot switch your own account: the switch either does not
+  reach a running program or closes it (and you with it). When your limits get low, before they run out: sum up where
+  the work stands (sessions, their state, what is left) and ask the owner to switch your program to another account
+  with the AI Limits button and then resume this conversation (Claude Code: `claude --resume`; Codex: resume the
+  thread). The sessions keep running meanwhile; `list_sessions` shows them again after the restart.
 
 Check the limits before you start, and plan the load:
 
@@ -108,8 +111,11 @@ does not stall on permissions; a `mode` (plan for read-only work); `rules` for s
 - Hand an idle session its next piece by `send_message` instead of opening a new one: it keeps its context.
 - State `permission`: the session waits for an approval. Approve with `answer_permission` if the action is inside its
   brief; anything destructive or outside the plan — leave it to the owner and tell them. Whoever answers first wins.
-- State `error` or a reply about quota or rate limits: check `get_limits`, then switch the model with
-  `configure_session`, or close the session and brief a fresh one on another account with what is already done.
+- State `error` or a reply about quota or rate limits: check `get_limits`, then move the session to another account
+  of the same agent with `move_session` — it keeps its conversation and continues where it was — or switch it to a
+  cheaper model with `configure_session`. Only if neither works, close it and brief a fresh one with what is done.
+- Move a session before its account runs out, not after: when `get_limits` shows the account low and more work for
+  that session is ahead, move it between turns.
 - A session that loops or drifts: `cancel_turn`, then a clearer brief; if it does not recover, close it and start a
   new one.
 
