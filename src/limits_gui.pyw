@@ -508,7 +508,7 @@ class App(PopupsMixin, TrayMixin, HistoryMixin, LayoutMixin, AccountsMixin, Sess
                      T("Переключить Antigravity на {email}?", email=email),
                      T("Прежний вход сохранится в AI Limits — на него можно вернуться.") if is_open
                      else T("Antigravity закрыта — сменится только вход, Antigravity не запустится."),
-                     lambda: self._switch_ide_go(email), warn=T("Antigravity закроется вместе со всеми окнами — незавершённые ответы агента прервутся. Затем она откроется под этим аккаунтом.") if is_open else None)
+                     lambda: self._switch_ide_go(email), yes_text="Переключить", no_text="Отмена", warn=T("Antigravity закроется вместе со всеми окнами — незавершённые ответы агента прервутся. Затем она откроется под этим аккаунтом.") if is_open else None)
 
     def _switch_ide_go(self, email):
         if getattr(self, "ide_switching", False):

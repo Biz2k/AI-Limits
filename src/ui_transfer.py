@@ -117,8 +117,8 @@ class Picker:
                 r = tk.Frame(body, bg=CARD)
                 r.pack(fill="x", padx=((size + 8 if heads else 0) + (size + 8 if side else 0), 0), pady=1)
                 if side:
-                    tk.Label(r, text="↳ " + _short(s["title"], TITLE_MAX - 8) + "  · " + T("боковой чат"), bg=CARD,
-                             fg=FAINT, font=(FONT, 8)).pack(side="left")
+                    tk.Label(r, text="↳ " + _short(s["title"], TITLE_MAX - 4), bg=CARD, fg=FAINT,
+                             font=(FONT, 8)).pack(side="left")
                 elif s["archived"]:
                     tk.Frame(r, bg=CARD, width=size + 4, height=size).pack(side="left")
                     tk.Label(r, text=_short(s["title"]) + "  · " + T("в архиве"), bg=CARD, fg=FAINT,
@@ -226,13 +226,16 @@ class TransferMixin:
     # ---------------------------------------------------------------- совпадения
     def claude_resolve(self, groups, dst, then):
         """Совпадения у цели: «Заменить» / «Пропустить» по одной, галочка «для всех». then(replace) — по окончании."""
-        same = []
+        same, replace = [], set()
         for fold, ids in groups.items():
             titles = {s["id"]: s for s in DS.list_sessions(fold)}
             for sid, kind in DS.conflicts(ids, dst).items():
-                if kind == "same":
+                if kind != "same":
+                    continue
+                if titles.get(sid, {}).get("parent") in ids:  # боковой чат едет с родителем — заменяется без вопроса
+                    replace.add(sid)                         # (владелец 02.12.2026)
+                else:
                     same.append((fold, sid, titles.get(sid, {}).get("title", sid)))
-        replace = set()
 
         def ask(i):
             if i >= len(same):

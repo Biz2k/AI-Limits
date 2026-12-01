@@ -398,7 +398,8 @@ class AccountsMixin:
             else:
                 text = T("Приложение Codex закрыто — сменится только вход, приложение не запустится. Прежний вход сохранится в AI Limits — на него можно вернуться.")
             self.confirm(card.ide if card else self.menu_btn, title, text,
-                         lambda: self._switch_program_go(t["kind"], t["profile"]), warn=warn)
+                         lambda: self._switch_program_go(t["kind"], t["profile"]), warn=warn,
+                         yes_text="Переключить", no_text="Отмена")
             return
         elif CL.desktop_data_dir():  # приложение Claude for Windows: работает — его закрывают, чтобы подменить вход
             title = T("Переключить Claude Code на {email}?", email=t["email"])
@@ -433,7 +434,7 @@ class AccountsMixin:
                      "перезапуска; открытый сеанс может вернуть прежний вход, тогда повторите смену. Прежний вход "
                      "сохранится в AI Limits — на него можно вернуться.")
         self.confirm(card.ide if card else self.menu_btn, title, text,
-                     lambda: self._switch_program_go(t["kind"], t["profile"]))
+                     lambda: self._switch_program_go(t["kind"], t["profile"]), yes_text="Переключить", no_text="Отмена")
 
     def _switch_program_go(self, kind, profile, transfer=None):
         self.prog_switching = True
