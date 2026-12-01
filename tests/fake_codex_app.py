@@ -182,6 +182,15 @@ def main():
                    sandbox=params.get("sandboxPolicy"))
             send({"id": mid, "result": {"turn": {"id": turn, "items": [], "status": "inProgress"}}})
             threading.Thread(target=run_turn, args=(turn, text), daemon=True).start()
+        elif method == "thread/compact/start":  # как настоящий Codex: ответ {}, затем ход сжатия
+            report(method=method, threadId=params.get("threadId"))
+            send({"id": mid, "result": {}})
+            state["turn"] += 1
+            turn = f"turn-{state['turn']}"
+            send({"method": "turn/started", "params": {"threadId": state["thread"], "turn": {"id": turn}}})
+            send({"method": "item/completed", "params": {"item": {"type": "contextCompaction", "id": "cc-" + turn}}})
+            send({"method": "turn/completed", "params": {"threadId": state["thread"],
+                                                          "turn": {"id": turn, "status": "completed"}}})
         elif method == "turn/interrupt":
             cancelled.set()
             send({"id": mid, "result": {}})

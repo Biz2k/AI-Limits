@@ -127,10 +127,10 @@ does not stall on permissions; a `mode` (plan for read-only work); `rules` for s
   that session is ahead, move it between turns.
 - A moved session loses its prompt cache: the first turn under the new account re-reads the whole conversation
   uncached, which costs tokens and limits of the new account in proportion to the conversation's length. Before
-  moving a long session, shorten its context first: for Claude Code and agy sessions send `/compact` as a message
-  (`send_message`; the turn ends without a reply, the session keeps a summary of the conversation). For Codex, or
-  when compacting is not enough, weigh briefing a fresh session with a short summary instead. Short sessions can be
-  moved as they are.
+  moving a long session, shorten its context first: send `/compact` as a message (`send_message`) — it works for all
+  three agents (for Codex AI Limits turns it into Codex's own compaction request). The turn ends without a reply;
+  the session keeps a summary of the conversation. If compacting is not enough, weigh briefing a fresh session with
+  a short summary instead. Short sessions can be moved as they are.
 - A session that loops or drifts: `cancel_turn`, then a clearer brief; if it does not recover, close it and start a
   new one.
 

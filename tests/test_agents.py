@@ -853,6 +853,11 @@ def test_codex():
     tool("configure_session", session=sid, mode="default")
     tool("send_message", session=sid, text="cfg3")
     check(cx_reports("turn/start")[-1]["sandbox"] == {"type": "workspaceWrite"}, "режим default — песочница снова на запись")
+    n_ts = len(cx_reports("turn/start"))
+    _, st = tool("send_message", session=sid, text="/compact")
+    check(st["state"] == "idle" and len(cx_reports("thread/compact/start")) == 1
+          and len(cx_reports("turn/start")) == n_ts and any(e["kind"] == "note" and "сжат" in e["text"] for e in sess.events),
+          "Codex: «/compact» — запрос thread/compact/start, ход сжатия, заметка в ленте")
 
     _, st2 = tool("start_session", account="m", cwd=WORK, prompt="hello")
     check(st2["last_response"] == "echo: hello" and cx_reports("account/login/start")[-1]["token"] == main_tok[-6:]

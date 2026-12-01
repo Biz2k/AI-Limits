@@ -466,6 +466,10 @@ class CodexSession(H.AcpSession):
                 self._end_turn({"error": {"message": (turn.get("error") or {}).get("message") or "ход не удался"}})
             else:
                 self._end_turn({"result": {"stopReason": "end_turn" if status == "completed" else "cancelled"}})
+        elif method == "turn/started":  # ход сжатия начинается без turn/start — его номер нужен для «Прервать»
+            with self.lock:
+                if self.turn is not None and not self.turn.get("id"):
+                    self.turn["id"] = (params.get("turn") or {}).get("id")
         elif method == "thread/name/updated" and params.get("name"):
             self._on_update({"sessionUpdate": "session_info_update", "title": params["name"]})
 
@@ -488,7 +492,9 @@ class CodexSession(H.AcpSession):
 
     def _item_completed(self, it):
         kind, iid = it.get("type"), it.get("id")
-        if kind == "agentMessage":
+        if kind == "contextCompaction":
+            self._event("note", "разговор сжат (/compact)")
+        elif kind == "agentMessage":
             if iid not in self.streamed and it.get("text"):
                 self._on_update({"sessionUpdate": "agent_message_chunk", "content": {"text": it["text"]}})
             self._seal()
@@ -581,6 +587,10 @@ class CodexSession(H.AcpSession):
                 self.info["agy_model"] = ["Codex", model or "", effort or ""]
             effort = getattr(self, "effort", None) or effort
         self._set_state("working")
+        if text.strip().lower() == "/compact":  # у Codex текст «/compact» — обычное сообщение; сжатие — запрос
+            # протокола thread/compact/start (проверено опытом 02.12.2026): ход сжатия, элемент contextCompaction
+            self._send({"id": rid, "method": "thread/compact/start", "params": {"threadId": self.info["thread"]}})
+            return
         params = {"threadId": self.info["thread"], "input": [{"type": "text", "text": text}]}
         if effort:
             params["effort"] = effort
