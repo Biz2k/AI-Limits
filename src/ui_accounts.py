@@ -13,6 +13,7 @@ from tkinter import font as tkfont
 import accounts as A
 import claude_switch as CL
 import codex_switch as CX
+import desktop_sessions as DS
 import history as H
 import limits as L
 from i18n import T
@@ -410,8 +411,20 @@ class AccountsMixin:
                 warn = T("Приложение Claude работает в фоне: оно закроется вместе с сессиями Claude Code в нём — идущая работа прервётся. Снова запускаться оно не будет.")
             else:
                 text = T("Приложение Claude закрыто — сменится только вход, приложение не запустится.") + " " + text
-            self.confirm(card.ide if card else self.menu_btn, title, text,
-                         lambda: self._switch_program_go(t["kind"], t["profile"]), warn=warn, note=note)
+            # сессии вкладки Code прежнего аккаунта приложения — галочками (владелец 01.12.2026)
+            src, _prof = self._claude_app_folder()
+            dst = DS.profile_folder(t["profile"])
+            sessions = DS.list_sessions(src) if src and dst and src != dst else []
+            extra = self._picker_extra([(None, src, sessions)], False) if sessions else None
+            self._picker = None
+
+            def go():
+                sel = self._picker.selected() if extra and self._picker else {}
+                if not sel:
+                    return self._switch_program_go(t["kind"], t["profile"])
+                self.claude_resolve(sel, dst, lambda rep: self._switch_program_go(
+                    t["kind"], t["profile"], {"groups": sel, "dst": dst, "replace": sorted(rep)}))
+            self.confirm(card.ide if card else self.menu_btn, title, text, go, warn=warn, note=note, extra=extra)
             return
         else:
             title = T("Переключить Claude Code на {email}?", email=t["email"])
@@ -421,14 +434,16 @@ class AccountsMixin:
         self.confirm(card.ide if card else self.menu_btn, title, text,
                      lambda: self._switch_program_go(t["kind"], t["profile"]))
 
-    def _switch_program_go(self, kind, profile):
+    def _switch_program_go(self, kind, profile, transfer=None):
         self.prog_switching = True
         color, mod = (CODEX, CX) if kind == "chatgpt" else (CLAUDE, CL)
         self.say(T("Codex: подготовка…") if kind == "chatgpt" else T("Claude: подготовка…"), color)
 
         def work():
             try:
-                r = mod.switch(profile, on_status=lambda s: self.root.after(0, lambda: self.say(s, color)))
+                say = lambda s: self.root.after(0, lambda: self.say(s, color))
+                r = (mod.switch(profile, on_status=say, transfer=transfer) if transfer
+                     else mod.switch(profile, on_status=say))
                 failed = None
             except Exception as e:
                 r, failed = None, (T("Не удалось сменить аккаунт Codex: {error}", error=e) if kind == "chatgpt"
@@ -445,11 +460,15 @@ class AccountsMixin:
                     if ident not in self.names():
                         self.names()[ident] = A.suggest_name(kind, kept["email"], self.taken_names(ident))
                         self.persist()
+                tmsg, tcol = self.transfer_message(r.get("transfer"))
                 if r.get("not_started"):
                     self.notify(T("Вход сменён, но приложение Claude не открылось — запустите его сами"), YELLOW, hold=20)
+                elif tmsg and tcol != GREEN:
+                    self.notify(T("Claude Code работает под {email}", email=r["email"]) + "; " + tmsg, tcol, hold=20)
                 else:
-                    self.notify(T("Codex работает под {email}", email=r["email"]) if kind == "chatgpt"
-                                else T("Claude Code работает под {email}", email=r["email"]), GREEN)
+                    msg = (T("Codex работает под {email}", email=r["email"]) if kind == "chatgpt"
+                           else T("Claude Code работает под {email}", email=r["email"]))
+                    self.notify(msg + ("; " + tmsg if tmsg else ""), GREEN)
                 self.refresh()
             self.root.after(0, done)
         threading.Thread(target=work, daemon=True).start()

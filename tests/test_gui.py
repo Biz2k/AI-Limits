@@ -4,6 +4,7 @@
 настоящие данные и настройки не читаются и не меняются. Запуск: python tests\\test_gui.py
 """
 import ctypes
+import json
 import os
 import sys
 import time
@@ -249,6 +250,8 @@ def main():
             name = w.cget("text") if isinstance(w, tk.Label) else " ".join(texts(w))
             tips[name.strip()] = w.tip.text()
     for ru, tip in ui_popups.MENU_TIPS.items():
+        if ru == "Переносить сессии Claude":  # только при установленном приложении Claude (здесь его нет)
+            continue
         assert any(k.startswith(ru) and v == tip for k, v in tips.items()), (ru, list(tips))
     assert not any(k.startswith(("Добавить аккаунт", "Управление аккаунтами")) for k in tips), list(tips)
     row = next(w for w in walk_all(app.menu_win) if isinstance(w, tk.Frame) and " ".join(texts(w)) == "Поверх всех окон")
@@ -1592,6 +1595,69 @@ def main():
         assert "11" in str(note.cget("font")), note.cget("font")          # крупнее текста (9)
         app.confirm_win.event_generate("<Escape>")
         yield wait()
+    # список сессий прежнего аккаунта приложения: «Перенести все», отмеченные по умолчанию, архивная — серым;
+    # совпадение у цели — «Пропустить»; в смену уходит перенос отмеченных (01.12.2026)
+    sbase = os.path.join(storage.APPDIR, "sess_test")
+    s_src, s_dst = os.path.join(sbase, "a"), os.path.join(sbase, "b")
+    os.makedirs(s_src, exist_ok=True)
+    os.makedirs(s_dst, exist_ok=True)
+    for sid, title, last, arch in (("local_s1", "Первая", 3000, False), ("local_s2", "Вторая", 2000, False),
+                                   ("local_s3", "Старая", 1000, True)):
+        with open(os.path.join(s_src, sid + ".json"), "w", encoding="utf-8") as f:
+            json.dump({"title": title, "lastActivityAt": last, "isArchived": arch}, f)
+    with open(os.path.join(s_dst, "local_s2.json"), "w", encoding="utf-8") as f:
+        json.dump({"title": "Вторая-b", "lastActivityAt": 500}, f)
+    real_af, real_pf = app._claude_app_folder, ui_accounts.DS.profile_folder
+    app._claude_app_folder = lambda: (s_src, None)
+    ui_accounts.DS.profile_folder = lambda p, d=None: s_dst
+    ui_accounts.CL.desktop_window, ui_accounts.CL.desktop_pids = (lambda: False), (lambda: [])
+    tgot, got_switch = [], ui_accounts.CL.switch
+    ui_accounts.CL.switch = lambda p, on_status=None, transfer=None: tgot.append(transfer) or {
+        "email": p["email"], "kept": None, "created": False,
+        "transfer": {"moved": ["local_s1"], "skipped": ["local_s2"], "failed": None}}
+    c3.ide.event_generate("<Button-1>")
+    yield wait()
+    pk = app.confirm_win._extra
+    ws = texts(app.confirm_win)
+    assert "Перенести все" in ws and any("Старая" in x and "в архиве" in x for x in ws), ws
+    assert [sid for _, sid, c in pk.rows if c.state_] == ["local_s1", "local_s2"] and pk.all.state_ is True
+    pk._toggle_all()
+    assert not pk.selected() and pk.all.state_ is False                  # «Перенести все» снимает все
+    pk._toggle(pk.rows[0][2])
+    assert pk.all.state_ == "mixed"
+    pk._toggle(pk.rows[1][2])
+    app.confirm_win.event_generate("<Return>")
+    yield wait()
+    assert any("уже есть у этого аккаунта" in x for x in texts(app.confirm_win)), texts(app.confirm_win)
+    next(w for w in walk_all(app.confirm_win) if isinstance(w, tk.Label) and w.cget("text") == "Пропустить")         .event_generate("<Button-1>")
+    yield wait(5, lambda: tgot and not app.prog_switching, "смена с переносом не прошла")
+    assert tgot[0] == {"groups": {s_src: ["local_s1", "local_s2"]}, "dst": s_dst, "replace": []}, tgot
+    assert "перенесено сессий: 1" in app.status.cget("text") and "пропущено: 1" in app.status.cget("text"),         app.status.cget("text")
+    app._claude_app_folder, ui_accounts.DS.profile_folder = real_af, real_pf
+    ui_accounts.CL.switch = got_switch
+    app.status_sticky = 0
+    # меню ⚙: «Переносить сессии Claude» (над «MCP-сервер») и «Перенести сейчас» — при установленном приложении
+    ui_accounts.CL.desktop_data_dir = lambda: None
+    app._show_menu()
+    yield wait()
+    w_plain = app.menu_win.winfo_width()
+    assert "Переносить сессии Claude" not in texts(app.menu_win)           # приложения нет — пункта нет
+    app.close_menu()
+    ui_accounts.CL.desktop_data_dir = lambda: storage.APPDIR
+    app._show_menu()
+    yield wait()
+    ws = texts(app.menu_win)
+    assert "Переносить сессии Claude" in ws and "Перенести сейчас" in ws, ws
+    assert ws.index("Переносить сессии Claude") < ws.index("MCP-сервер"), ws
+    assert app.menu_win.winfo_width() <= w_plain + 4, (app.menu_win.winfo_width(), w_plain)  # меню не расширилось
+    row = next(w for w in walk_all(app.menu_win) if isinstance(w, tk.Label) and w.cget("text") == "Переносить сессии Claude")
+    row.event_generate("<Button-1>")
+    yield wait()
+    assert app.s.get("claude_move_sessions") is False                    # галочка по умолчанию была включена
+    row.event_generate("<Button-1>")
+    yield wait()
+    assert app.s.get("claude_move_sessions") is True
+    app.close_menu()
     ui_accounts.CL.desktop_window, ui_accounts.CL.desktop_pids = real_dw, real_dp
     ui_accounts.CL.desktop_data_dir = real_ddir
     c3.ide.event_generate("<Button-1>")

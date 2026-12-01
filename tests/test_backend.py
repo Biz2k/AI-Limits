@@ -855,6 +855,75 @@ def test_no_tokens_in_output():
 
 
 # ------------------------------------------------------------------ история и прогноз
+def test_desktop_sessions():
+    """Перенос сессий вкладки Code приложения Claude между папками аккаунтов (01.12.2026)."""
+    import desktop_sessions as DS
+    import shutil
+    base = os.path.join(TMP, "claude_sessions_test")
+    shutil.rmtree(base, ignore_errors=True)
+    a, b = os.path.join(base, "accA", "orgA"), os.path.join(base, "accB", "orgB")
+    os.makedirs(a); os.makedirs(b)
+
+    def put(fold, sid, title, last=1000, archived=False):
+        with open(os.path.join(fold, sid + ".json"), "w", encoding="utf-8") as f:
+            json.dump({"sessionId": sid, "title": title, "lastActivityAt": last, "isArchived": archived}, f)
+    put(a, "local_1111", "one", 3000)
+    put(a, "local_2222", "two", 2000)
+    put(a, "local_3333", "arch", 1000, archived=True)
+    put(a, "local_4444", "gone")
+    open(os.path.join(a, "deleted_4444"), "w").write("1")                # удалённая — в списке не видна
+    put(b, "local_2222", "two-b", 500)                                   # совпадение
+    put(b, "local_9999", "own-b")                                        # своя сессия цели
+    open(os.path.join(b, "deleted_5555"), "w").write("1")
+    put(a, "local_5555", "deleted-at-b")
+    ss = DS.list_sessions(a)
+    assert [s["id"] for s in ss] == ["local_1111", "local_2222", "local_3333", "local_5555"], ss
+    assert [s["archived"] for s in ss] == [False, False, True, False]
+    assert DS.conflicts(["local_1111", "local_2222", "local_5555"], b) == {"local_2222": "same", "local_5555": "deleted"}
+    real_backups = DS.backups_dir
+    DS.backups_dir = lambda: os.path.join(base, "backups")
+    try:
+        # совпадение «Пропустить», удалённая у цели — пропуск; своя сессия цели не тронута
+        r = DS.move({a: ["local_1111", "local_2222", "local_5555"]}, b)
+        assert r["moved"] == ["local_1111"] and sorted(r["skipped"]) == ["local_2222", "local_5555"] and not r["failed"], r
+        assert not os.path.exists(os.path.join(a, "local_1111.json")) and os.path.exists(os.path.join(b, "local_1111.json"))
+        assert json.load(open(os.path.join(b, "local_2222.json")))["title"] == "two-b"
+        assert os.path.exists(os.path.join(b, "local_9999.json"))
+        # «Заменить»; затем работа после переноса и отмена: перенесённое — обратно в нынешнем виде, заменённое — прежним
+        r = DS.move({a: ["local_2222"]}, b, replace=["local_2222"])
+        assert r["moved"] == ["local_2222"] and json.load(open(os.path.join(b, "local_2222.json")))["title"] == "two"
+        put(b, "local_2222", "two-after-work", 9000)
+        put(b, "local_7777", "new-after")                                # новая сессия после переноса
+        assert DS.undo() == 1
+        assert json.load(open(os.path.join(a, "local_2222.json")))["title"] == "two-after-work"
+        assert json.load(open(os.path.join(b, "local_2222.json")))["title"] == "two-b"
+        assert os.path.exists(os.path.join(b, "local_7777.json")) and os.path.exists(os.path.join(b, "local_1111.json"))
+        assert DS.last_journal() is None and DS.undo() == 0              # отменить можно только последний
+        # сбой посреди переноса — всё возвращается из копии
+        put(a, "local_8888", "eight")
+        real_remove, calls = os.remove, []
+
+        def bad_remove(path):
+            calls.append(path)
+            if len(calls) == 2:
+                raise OSError("занято")
+            real_remove(path)
+        DS.os.remove = bad_remove
+        try:
+            r = DS.move({a: ["local_2222", "local_8888"]}, b, replace=["local_2222"])
+        finally:
+            DS.os.remove = real_remove
+        assert r["failed"] and not r["moved"], r
+        assert os.path.exists(os.path.join(a, "local_2222.json")) and os.path.exists(os.path.join(a, "local_8888.json"))
+        assert json.load(open(os.path.join(b, "local_2222.json")))["title"] == "two-b"
+        assert not os.path.exists(os.path.join(b, "local_8888.json"))
+        assert len([x for x in os.listdir(DS.backups_dir()) if x.startswith("sessions_")]) <= DS.KEEP
+    finally:
+        DS.backups_dir = real_backups
+        shutil.rmtree(base, ignore_errors=True)
+    step("сессии приложения Claude: перенос, «Заменить»/«Пропустить», удалённые у цели, отмена по журналу, возврат при сбое")
+
+
 def test_history():
     history._series = None
     t0 = 1_800_000_000.0  # условное «сейчас»
@@ -1245,6 +1314,7 @@ def main():
     test_accounts()
     test_codex_switch()
     test_claude_switch()
+    test_desktop_sessions()
     test_no_tokens_in_output()
     test_history()
     test_updater()

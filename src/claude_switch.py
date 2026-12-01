@@ -356,8 +356,10 @@ def _write(oauth, account):
     storage.atomic_write_json(config_path(), cfg)
 
 
-def switch(profile, on_status=lambda s: None):
-    """Сделать профиль Claude аккаунтом Claude Code и Claude for Windows. Возвращает {"email", "kept", "created"}."""
+def switch(profile, on_status=lambda s: None, transfer=None):
+    """Сделать профиль Claude аккаунтом Claude Code и Claude for Windows. Возвращает {"email", "kept", "created"}.
+    transfer — перенос сессий Code приложения ({"groups": {папка: [id]}, "dst": папка, "replace": [id]}): пока
+    приложение закрыто, после записи входа (результат — "transfer")."""
     target = accounts.read_secret(profile)
     t_oauth = target.get("claudeAiOauth") or {}
     if not t_oauth.get("accessToken"):
@@ -377,6 +379,7 @@ def switch(profile, on_status=lambda s: None):
         return {"email": t_email, "kept": None, "created": False}
 
     was_running = had_window = started = False
+    tres = None
     cur_desktop = None
     if d_dir:
         was_running = bool(desktop_pids())
@@ -407,6 +410,10 @@ def switch(profile, on_status=lambda s: None):
         if d_dir:
             target_desktop = load_desktop_session(profile)
             _write_desktop_session(d_dir, target_desktop)
+            if transfer and transfer.get("dst"):
+                import desktop_sessions
+                on_status(T("Claude: переношу сессии…"))
+                tres = desktop_sessions.move(transfer["groups"], transfer["dst"], transfer.get("replace", ()))
             if had_window:
                 on_status(T("Claude: запускаю приложение…"))
                 started = ensure_desktop_started(desktop_family(d_dir))
@@ -420,4 +427,29 @@ def switch(profile, on_status=lambda s: None):
                 pass
         raise
     return {"email": t_email, "kept": kept, "created": created, "restarted": had_window,
-            "not_started": bool(d_dir and had_window and not started)}
+            "not_started": bool(d_dir and had_window and not started), "transfer": tres}
+
+
+def transfer_now(groups=None, dst=None, replace=(), undo=False, on_status=lambda s: None):
+    """«Перенести сейчас» и «Отменить последний перенос» из меню ⚙: приложение закрывается (файлы сессий работающее
+    приложение перезаписало бы), сессии переносятся (или перенос отменяется), открытое окно — запускается снова."""
+    import desktop_sessions
+    d_dir = desktop_data_dir()
+    running = bool(desktop_pids())
+    win = running and desktop_window()
+    if running:
+        on_status(T("Claude: закрываю приложение…"))
+        stop_desktop()
+    started = True
+    try:
+        if undo:
+            res = {"undone": desktop_sessions.undo(), "moved": [], "skipped": [], "failed": None}
+        else:
+            on_status(T("Claude: переношу сессии…"))
+            res = desktop_sessions.move(groups or {}, dst, replace)
+    finally:
+        if win:
+            on_status(T("Claude: запускаю приложение…"))
+            started = ensure_desktop_started(desktop_family(d_dir))
+    res["not_started"] = bool(win and not started)
+    return res

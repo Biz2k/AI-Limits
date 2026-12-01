@@ -10,6 +10,7 @@ from tkinter import font as tkfont
 import webbrowser
 
 import i18n
+import claude_switch as CL
 import limits as L
 import updater
 from i18n import T
@@ -58,6 +59,8 @@ MENU_TIPS = {
     "Язык": "Язык интерфейса",
     "Открыть папку данных": "Открыть в Проводнике папку с настройками, историей лимитов и журналом AI Limits",
     "Проверить обновления": "Проверить, есть ли новая версия AI Limits на GitHub",
+    "Переносить сессии Claude": "При смене аккаунта кнопкой «→ в Claude» сессии вкладки Code приложения Claude прежнего "
+                                "аккаунта отмечены для переноса на новый (снять можно в подтверждении)",
 }
 CONFIRM_GRACE = 0.6  # с, первые после показа: уход фокуса не закрывает подтверждение (фокус после закрытия меню)
 
@@ -95,12 +98,15 @@ class PopupsMixin:
                 pass
         return 0, 0, self.root.winfo_screenwidth(), self.root.winfo_screenheight()
 
-    def confirm(self, anchor, title, text, on_yes, at_pointer=False, near=None, warn=None, note=None):
+    def confirm(self, anchor, title, text, on_yes, at_pointer=False, near=None, warn=None, note=None, extra=None,
+                yes_text="Да", no_text="Нет", on_no=None):
         """Своё тёмное окно подтверждения (вместо системного) рядом с виджетом anchor, в пределах экрана.
         at_pointer — рядом с указателем мыши (не вплотную) и в пределах главного окна (1.5.2: удаление аккаунта
         из меню — его кнопка исчезает вместе с меню, и окно уезжало в угол экрана).
         near — у точки экрана (x, y), над ней, в пределах её монитора (меню трея: окно программы может быть
-        спрятано). warn — предупреждение жёлтым над текстом; note — заметная строка под текстом (жёлтая, крупнее). «Да» вызывает on_yes; «Нет», Esc и щелчок мимо окна —
+        спрятано). warn — предупреждение жёлтым над текстом; note — заметная строка под текстом (жёлтая, крупнее);
+        extra(box, wrap) — своё содержимое под текстом (список сессий Claude); yes_text / no_text — надписи кнопок
+        (русский исходник); on_no — вызывается кнопкой «Нет» (Esc и щелчок мимо просто закрывают). «Да» вызывает on_yes; «Нет», Esc и щелчок мимо окна —
         закрывают."""
         self.close_confirm()
         px, py = self.root.winfo_pointerxy()
@@ -123,7 +129,11 @@ class PopupsMixin:
             warn_lb.pack(fill="x", pady=(8, 0))
             p._warn = warn_lb
         tk.Label(box, text=text, bg=CARD, fg=MUTED, font=(FONT, 9), anchor="w", justify="left",
-                 wraplength=wrap).pack(fill="x", pady=(8, 0 if note else 14))
+                 wraplength=wrap).pack(fill="x", pady=(8, 0 if note or extra else 14))
+        if extra:
+            ex = tk.Frame(box, bg=CARD)
+            ex.pack(fill="x", pady=(8, 0 if note else 14))
+            p._extra = extra(ex, wrap)
         if note:
             note_lb = tk.Label(box, text=note, bg=CARD, fg=YELLOW, font=(FONT, 11, "bold"), anchor="w",
                                justify="left", wraplength=wrap)
@@ -135,8 +145,12 @@ class PopupsMixin:
         def yes(*_):
             self.close_confirm()
             on_yes()
-        FlatButton(btns, T("Нет"), self.close_confirm).pack(side="right")
-        FlatButton(btns, T("Да"), yes, bg=BLUE, fg="white", hover="#7aa2f5").pack(side="right", padx=(0, 8))
+        def no(*_):
+            self.close_confirm()
+            if on_no:
+                on_no()
+        FlatButton(btns, T(no_text), no).pack(side="right")
+        FlatButton(btns, T(yes_text), yes, bg=BLUE, fg="white", hover="#7aa2f5").pack(side="right", padx=(0, 8))
 
         # под кнопкой, правым краем по её правому краю; не помещается — над ней; всегда в пределах монитора
         p.update_idletasks()
@@ -413,12 +427,17 @@ class PopupsMixin:
                 self.stop_mcp()
                 self.notify(T("MCP-сервер остановлен"), GREEN)
 
+        def toggle_move_sessions():  # 01.12.2026: начальное состояние галочек переноса сессий приложения Claude
+            self.s["claude_move_sessions"] = not self.claude_move_default()
+            self.persist()
+
         def toggle_two_columns():  # окно меняет ширину — меню переезжает под кнопку ⚙
             self.toggle_two_columns()
             self.root.update()
 
         tray = bool(getattr(self, "tray", None))
         rows = {}
+        claude_app = bool(CL.desktop_data_dir())
         for text, fn, enabled, check in (
                 ("Поверх всех окон", toggle_topmost, True, lambda: bool(self.root.attributes("-topmost"))),
                 ("Сворачивать в трей", toggle_minimize_to_tray, tray, lambda: self.s.get("minimize_to_tray")),
@@ -426,7 +445,10 @@ class PopupsMixin:
                 ("Автозапуск после старта системы", toggle_autostart, os.name == "nt", autostart_enabled),
                 ("Предупреждения по прогнозу", toggle_forecast_alerts, True, lambda: self.s.get("forecast_alerts")),
                 ("Карточки в две колонки", toggle_two_columns, True, lambda: self.s.get("two_columns")),
+                ("Переносить сессии Claude", toggle_move_sessions, True, self.claude_move_default),
                 ("MCP-сервер", toggle_mcp, True, lambda: self.s.get("mcp_server"))):
+            if text == "Переносить сессии Claude" and not claude_app:  # только при установленном приложении Claude
+                continue
             rows[text] = item(box, text, lambda fn=fn: (fn(), self._menu_sync()), enabled=enabled, check=check,
                               tip=MENU_TIPS[text])
         # «Скопировать промт» — в строке «MCP-сервер», справа, только когда сервер включён (1.7.0, владелец)
@@ -438,6 +460,25 @@ class PopupsMixin:
             "Копирует промт для подключения MCP-сервера. Вставьте его в строку сообщения вашего агента "
             "(Claude Code, Codex или Antigravity) и отправьте — агент подключит сервер сам."), delay=0)
         m["copy_prompt"] = copy_btn
+        if claude_app:  # «Перенести сейчас» — справа в строке, а если меню от этого расширится — под строкой
+            mrow = rows["Переносить сессии Claude"]
+            now_btn = tr(tk.Label(mrow, text=T("Перенести сейчас"), bg=CARD, fg=BLUE, font=(FONT, 9), cursor="hand2",
+                                  padx=8, pady=2), "Перенести сейчас")
+            now_btn.pack(side="right", padx=(0, 6), before=mrow.winfo_children()[1])
+            box.update_idletasks()
+            others = max(w.winfo_reqwidth() for w in box.winfo_children() if w is not mrow)
+            if mrow.winfo_reqwidth() > others:
+                below = tk.Frame(box, bg=CARD)
+                below.pack(fill="x", after=mrow)
+                now_btn.pack_forget()
+                now_btn = tr(tk.Label(below, text=T("Перенести сейчас"), bg=CARD, fg=BLUE, font=(FONT, 9),
+                                      cursor="hand2", padx=8, pady=0), "Перенести сейчас")
+                now_btn.pack(side="left", padx=(mark_w + 4, 0), pady=(0, 4))
+            now_btn.bind("<Button-1>", lambda e: (run(self.open_claude_transfer), "break")[1])
+            now_btn.bind("<Enter>", lambda e: mrow.tip.hide(None), add="+")
+            now_btn.tip = Tooltip(now_btn, lambda: T(
+                "Перенести сессии других аккаунтов Claude на аккаунт, под которым сейчас приложение Claude"))
+            m["move_now"] = now_btn
 
         def sync_copy():
             show = bool(self.s.get("mcp_server"))
