@@ -28,7 +28,8 @@ GOOGLE = {"work@example.com": (34.0, 12.0), "personal@example.com": (71.0, 46.0)
 G.load_settings = lambda: {"interval": 300, "warn": 80, "geometry": "600x640+200+60", "lang": "en",
                            "names": {"work@example.com": "Work", "personal@example.com": "Personal",
                                      "team@example.com": "Team", "claude:me@example.com": "Claude Pro",
-                                     "codex:cx@example.com": "Codex Plus"}, "mcp_server": False}
+                                     "codex:cx@example.com": "Codex Plus", "claude:alt@example.com": "Claude Team"},
+                           "mcp_server": False}
 G.save_settings = lambda s: None
 L.load_accounts = lambda: [{"email": e} for e in GOOGLE]
 L.claude_fetch = lambda profile=None: {"plan": "pro", "limits": [
@@ -66,8 +67,32 @@ for h in range(108, 0, -3):
     used = min(34.0, used + (1.45 if (now / 3600 - h) % 24 < 14 else 0.0))
     history.record(None, [("work@example.com", {"models": rows(used, 10.0)})], now=now - h * 3600)
 
+# приложение Claude for Windows «установлено» (пункт «Move Claude sessions» в меню ⚙) и его сессии у двух аккаунтов
+import json, claude_switch, desktop_sessions, ui_transfer
+APP_DIR = os.path.join(storage.APPDIR, "claude_app")
+SRC_F, DST_F = (os.path.join(APP_DIR, "claude-code-sessions", a, "org") for a in ("alt", "me"))
+for fold, items in ((SRC_F, [("local_a1", "Refactor the parser", 3, False, None),
+                             ("local_a2", "Side chat", 2.5, False, "local_a1"),
+                             ("local_a3", "Write integration tests", 26, False, None),
+                             ("local_a4", "Old experiment", 300, True, None)]), (DST_F, [])):
+    os.makedirs(fold, exist_ok=True)
+    for sid, title, hours, arch, parent in items:
+        j = {"sessionId": sid, "title": title, "lastActivityAt": int((now - hours * 3600) * 1000), "isArchived": arch}
+        if parent:
+            j["spawnedFrom"] = {"sessionId": parent, "sideSession": True}
+        with open(os.path.join(fold, sid + ".json"), "w", encoding="utf-8") as f:
+            json.dump(j, f)
+claude_switch.desktop_data_dir = lambda: APP_DIR
+claude_switch.desktop_window = lambda: True
+claude_switch.desktop_pids = lambda: [1]
+claude_switch.adopt_desktop_session = lambda: False
+ui_transfer.A.load_profiles = lambda: [{"kind": "claude", "email": "alt@example.com", "dir": "claude-alt"}]
+desktop_sessions.profile_folder = lambda p, d=None: SRC_F
+desktop_sessions.last_journal = lambda: None
+
 root = tk.Tk()
 app = G.App(root)
+app._claude_app_folder = lambda: (DST_F, {"email": "me@example.com"})
 
 
 def print_window(hwnd):
@@ -187,6 +212,12 @@ def steps():
     grab(root, "screenshot-two-columns.png")
     app.toggle_two_columns()
     yield 1.5
+    root.event_generate("<Motion>", warp=True, x=40, y=60)
+    app.open_claude_transfer()
+    yield 1.5
+    grab(app.confirm_win, "screenshot-move-sessions.png")
+    app.close_confirm()
+    yield 0.5
     app.open_sessions(sids[1])
     yield 1.5
     app.sessions_win.geometry("980x600")

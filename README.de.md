@@ -76,7 +76,7 @@ angemeldet sind, und verwaltet und wechselt die Konten aller drei Programme in e
   können.
 - **Claude-App (Claude for Windows)**: Ist sie installiert, wechselt „→ in Claude“ auch die App. AI Limits schließt sie mit allen Fenstern und Claude-Code-Sitzungen (laufende Arbeit bricht ab — die Bestätigung sagt es), setzt die gespeicherte Anmeldung des gewählten Kontos ein und öffnet sie wieder. Die App-Anmeldung jedes Kontos wird gespeichert (verschlüsselt, `desktop.dat` im Profil), wenn die App zum ersten Mal mit diesem Konto geschlossen wird; ein Konto, mit dem die App noch nicht angemeldet war, öffnet einmal die Anmeldung. Abmelden in der App beendet diese Anmeldung auf dem Server — wechseln Sie stattdessen mit der Schaltfläche.
 - **Stiller Wechsel**: Sind Antigravity, Codex oder die Claude-App geschlossen (oder nur im Infobereich), ändern die „→“-Schaltflächen nur die Anmeldung und starten das Programm nicht; ein Programm mit offenem Fenster wird unter dem neuen Konto neu gestartet.
-- **Code-Sitzungen der Claude-App verschieben**: Die Bestätigung von „→ in Claude“ listet die Sitzungen des bisherigen Kontos mit Kästchen („Alle verschieben“ oben; archivierte grau). Markierte wechseln zum neuen Konto und behalten ihre Gespräche. Ob sie anfangs markiert sind, bestimmt „Claude-Sitzungen verschieben“ im Menü ⚙; dessen Schaltfläche „Jetzt verschieben“ holt Sitzungen anderer Konten auf das aktuelle. Gibt es eine Sitzung dort schon, wählen Sie Ersetzen oder Überspringen (mit „für alle“). Vor jedem Verschieben werden beide Sitzungsordner nach `claude_backups` kopiert; ein fehlgeschlagenes Verschieben wird zurückgesetzt, „Letztes Verschieben rückgängig machen“ bringt genau das Verschobene zurück. Cloud-Sitzungen (ohne Ordner) bleiben auf dem Server.
+- **Code-Sitzungen der Claude-App verschieben**: Die Bestätigung von „→ in Claude“ listet die Sitzungen des bisherigen Kontos mit Kästchen („Alle verschieben“ oben; archivierte grau). Markierte wechseln zum neuen Konto und behalten ihre Gespräche. Ob sie anfangs markiert sind, bestimmt „Claude-Sitzungen verschieben“ im Menü ⚙; dessen Schaltfläche „Jetzt verschieben“ holt Sitzungen anderer Konten auf das aktuelle. Gibt es eine Sitzung dort schon, wählen Sie Ersetzen oder Überspringen (mit „für alle“). Vor jedem Verschieben werden beide Sitzungsordner nach `claude_backups` kopiert; ein fehlgeschlagenes Verschieben wird zurückgesetzt, „Letztes Verschieben rückgängig machen“ bringt genau das Verschobene zurück. Cloud-Sitzungen (ohne Ordner) bleiben auf dem Server. Hinweis: Eine verschobene Sitzung läuft ohne Prompt-Cache weiter — die erste Nachricht unter dem neuen Konto liest das ganze Gespräch erneut ein, das kostet Tokens und Limits. In einer langen Sitzung vorher `/compact` ausführen.
 
 **Fenster**
 - Karten lassen sich zuklappen (eine zugeklappte Karte zeigt, wie viel vom Wochenlimit übrig ist), durch Ziehen am
@@ -139,6 +139,7 @@ angemeldet sind, und verwaltet und wechselt die Konten aller drei Programme in e
 
 <p>
   <img src="docs/screenshot-accounts.png" alt="Konten verwalten" width="192">
+  <img src="docs/screenshot-move-sessions.png" alt="Claude-Sitzungen verschieben" width="208">
 </p>
 <p>
   <img src="docs/screenshot-two-columns.png" alt="Zwei Spalten" width="691">
