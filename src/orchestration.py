@@ -63,6 +63,15 @@ Your own account:
   with the AI Limits button and then resume this conversation (Claude Code: `claude --resume`; Codex: resume the
   thread). The sessions keep running meanwhile; `list_sessions` shows them again after the restart.
 
+The owner's active accounts:
+
+- An account that is in a program right now (`in_program`: Claude Code, Codex, Antigravity) but is not yours is
+  most likely the one the owner is working under. Its five-hour and weekly limits are shared with the owner: a
+  session on it can use up the limit in the middle of the owner's own work.
+- When accounts are otherwise equal, choose a free one (without `in_program`), both for new sessions and for
+  `move_session`. Take an active one only when the free ones cannot do the job (no limits left, no needed model),
+  and tell the owner that you did and why.
+
 Check the limits before you start, and plan the load:
 
 - Call `get_limits` before starting sessions (with `model` if the work needs a particular one). Each account shows
