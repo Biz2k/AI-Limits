@@ -645,4 +645,7 @@ ROWS = {
     "Move to account": ("Auf Konto verschieben", "Déplacer vers un compte", "移到账号"),
     "Session moved to {name}": ("Sitzung nach {name} verschoben", "Session déplacée vers {name}", "会话已移到 {name}"),
     "no other accounts of this agent": ("keine anderen Konten dieses Agenten", "aucun autre compte pour cet agent", "此智能体没有其他账号"),
+    "Claude: closing the app…": ("Claude: App wird geschlossen…", "Claude : fermeture de l’application…", "Claude：正在关闭应用…"),
+    "Claude: starting the app…": ("Claude: App wird gestartet…", "Claude : démarrage de l’application…", "Claude：正在启动应用…"),
+    "Claude did not close within {timeout} s": ("Claude wurde nicht innerhalb von {timeout} s geschlossen", "Claude ne s’est pas fermé en {timeout} s", "Claude 未在 {timeout} 秒内关闭"),
 }

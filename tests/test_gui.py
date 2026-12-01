@@ -18,6 +18,8 @@ G = SourceFileLoader("limits_gui", os.path.join(SRC, "limits_gui.pyw")).load_mod
 L = G.L
 import accounts  # noqa: E402
 import autostart  # noqa: E402
+import claude_switch  # noqa: E402
+claude_switch.desktop_data_dir = lambda: None
 import history  # noqa: E402
 import i18n  # noqa: E402
 import storage  # noqa: E402

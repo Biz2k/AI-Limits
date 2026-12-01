@@ -81,6 +81,8 @@ class AccountsMixin:
     def plan_jobs(self):
         """Аккаунты программ и задания загрузки: {часть: (функция, аргументы…)}."""
         self.has_prog = {"claude": L.claude_installed(), "chatgpt": L.codex_installed()}
+        self.has_cli = {"claude": bool(A.find_cli("claude") or CL.desktop_data_dir()),
+                        "chatgpt": bool(A.find_cli("chatgpt"))}
         ignored = self.s.get("ignored_ide") or ()
         changed = False
         adopted = L.adopt_ide_account(ignored)
@@ -100,6 +102,7 @@ class AccountsMixin:
                     changed = True
         if changed:
             self.persist()
+        CL.adopt_desktop_session()
         self.g_accs = L.load_accounts()
         self.profiles = A.load_profiles()
         self.ide_email = {"claude": A.claude_ide_email() if self.has_prog["claude"] else None,
@@ -374,7 +377,8 @@ class AccountsMixin:
         suffix = {"chatgpt": "_codex", "claude": "_claude"}[t["kind"]]
         if t["ide"]:
             return "current" + suffix
-        return "switch" + suffix if t.get("profile") and self.has_prog.get(t["kind"]) else None
+        can = self.has_prog.get(t["kind"]) or getattr(self, "has_cli", {}).get(t["kind"])
+        return "switch" + suffix if t.get("profile") and can else None
 
     def switch_program(self, key):
         """Кнопка «→ в Codex» / «→ в Claude»: подтверждение, затем смена аккаунта программы в потоке."""

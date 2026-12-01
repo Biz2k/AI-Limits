@@ -665,4 +665,7 @@ TEXTS = {
     "Перенести на аккаунт": ("Move to account", "Перенести на акаунт"),
     "Сессия перенесена на {name}": ("Session moved to {name}", "Сесію перенесено на {name}"),
     "других аккаунтов этого агента нет": ("no other accounts of this agent", "інших акаунтів цього агента немає"),
+    "Claude: закрываю приложение…": ("Claude: closing the app…", "Claude: закриваю застосунок…"),
+    "Claude: запускаю приложение…": ("Claude: starting the app…", "Claude: запускаю застосунок…"),
+    "Claude не закрылся за {timeout} с": ("Claude did not close within {timeout} s", "Claude не закрився за {timeout} с"),
 }

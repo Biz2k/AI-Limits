@@ -685,7 +685,8 @@ def test_claude_switch():
     """«→ в Claude»: копия входа, прежний вход — в профиль, запись токенов и аккаунта без потери остального, откат."""
     home = os.path.join(storage.APPDIR, "claude_home")
     os.makedirs(home, exist_ok=True)
-    real_cfg, real_creds = claude_switch.config_path, storage.CLAUDE_CREDS
+    real_cfg, real_creds, real_ddir = claude_switch.config_path, storage.CLAUDE_CREDS, claude_switch.desktop_data_dir
+    claude_switch.desktop_data_dir = lambda: None
     claude_switch.config_path = lambda: os.path.join(home, ".claude.json")
     storage.CLAUDE_CREDS = os.path.join(home, ".claude", ".credentials.json")
 
@@ -732,8 +733,53 @@ def test_claude_switch():
         creds = json.load(open(storage.CLAUDE_CREDS, encoding="utf-8"))
         assert "записался" in err and cfg["oauthAccount"]["emailAddress"] == "main@example.com", err
         assert creds["claudeAiOauth"]["accessToken"] == "sk-ant-oat-main@example.com"
+
+        # после logout (claudeAiOauth удалён, mcpOAuth и oauthAccount остались): claude_installed=False,
+        # claude_ide_email=None, и switch() для того же email всё равно записывает токен обратно
+        storage.atomic_write_json(storage.CLAUDE_CREDS, {"mcpOAuth": {"m": 1}})
+        assert not cloud.claude_installed() and accounts.claude_ide_email() is None
+        claude_switch.switch(kept)
+        creds = json.load(open(storage.CLAUDE_CREDS, encoding="utf-8"))
+        assert cloud.claude_installed() and creds["claudeAiOauth"]["accessToken"] == "sk-ant-oat-main@example.com"
+
+        # Claude for Windows (Desktop): logout (windowSizeWasSignedIn=False) -> claude_ide_email=None;
+        # переключение сохраняет Desktop-сессию прежнего аккаунта и восстанавливает целевую
+        ddir = os.path.join(TMP, "claude_pzs8test")
+        os.makedirs(os.path.join(ddir, "Network"), exist_ok=True)
+        with open(os.path.join(ddir, "Network", "Cookies"), "wb") as f:
+            f.write(b"cookies-main")
+        storage.atomic_write_json(os.path.join(ddir, "config.json"), {
+            "windowSizeWasSignedIn": False, "lastKnownAccountUuid": "u-main",
+            "oauth:tokenCache": "tc-main", "other": 42,
+        })
+        real_procs, real_pids, real_stop, real_start = (
+            claude_switch._desktop_procs, claude_switch.desktop_pids, claude_switch.stop_desktop, claude_switch.start_desktop
+        )
+        started = []
+        claude_switch.desktop_data_dir = lambda: ddir
+        claude_switch._desktop_procs = lambda: []
+        claude_switch.desktop_pids = lambda: []
+        claude_switch.stop_desktop = lambda timeout=10: None
+        claude_switch.start_desktop = lambda fam=None: started.append(fam)
+        try:
+            assert not cloud.claude_installed() and accounts.claude_ide_email() is None  # Desktop разлогинен -> нет плитки и метки
+            # сохраняем целевую Desktop-сессию для target (two@example.com)
+            claude_switch.save_desktop_session(target, {
+                "signed_in": True, "account_uuid": "u-two",
+                "cfg": {"windowSizeWasSignedIn": True, "lastKnownAccountUuid": "u-two", "oauth:tokenCache": "tc-two"},
+                "cookies": __import__("base64").b64encode(b"cookies-two").decode("ascii"),
+            })
+            claude_switch.switch(target)
+            assert open(os.path.join(ddir, "Network", "Cookies"), "rb").read() == b"cookies-two"
+            dcfg = json.load(open(os.path.join(ddir, "config.json"), encoding="utf-8"))
+            assert dcfg["windowSizeWasSignedIn"] is True and dcfg["oauth:tokenCache"] == "tc-two" and dcfg["other"] == 42
+            assert started == ["Claude_pzs8test"], started
+        finally:
+            claude_switch._desktop_procs, claude_switch.desktop_pids, claude_switch.stop_desktop, claude_switch.start_desktop = (
+                real_procs, real_pids, real_stop, real_start
+            )
     finally:
-        claude_switch.config_path, storage.CLAUDE_CREDS = real_cfg, real_creds
+        claude_switch.config_path, storage.CLAUDE_CREDS, claude_switch.desktop_data_dir = real_cfg, real_creds, real_ddir
         for q in accounts.load_profiles():
             if q["dir"] not in {b["dir"] for b in before}:
                 accounts.remove_profile(q)
@@ -1030,6 +1076,9 @@ def test_http_errors():
             cloud.http_json("https://example.com/x")
         except RuntimeError as err:
             assert not cloud.is_offline(err)                                # ответ сервера — не «нет связи»
+        for code in (502, 503, 504):
+            cloud.urllib.request.urlopen = fail("upstream timeout", code=code)
+            expect_error(cloud.Offline, lambda: cloud.http_json("https://example.com/x"))
         for exc in (urllib.error.URLError("[Errno 11001] getaddrinfo failed"), TimeoutError("timed out"),
                     ConnectionResetError("reset")):                         # нет связи (1.5.6)
             def down(req, timeout=None, exc=exc):

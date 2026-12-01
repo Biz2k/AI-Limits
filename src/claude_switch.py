@@ -8,16 +8,231 @@ Claude Code **не закрываем** (решение владельца 19.11
 Новые сеансы работают под выбранным аккаунтом, открытые — под прежним до перезапуска; открытый сеанс, обновляя
 токен, может записать прежний вход обратно — об этом предупреждает окно подтверждения.
 """
+import base64
+import glob
 import json
 import os
+import subprocess
 import time
 import uuid
 
 import accounts
 import storage
+import winapi
 from i18n import T
 
 KEEP_BACKUPS = 5
+_DESKTOP_CFG_KEYS = ("oauth:tokenCache", "oauth:tokenCacheV2", "lastKnownAccountUuid", "windowSizeWasSignedIn")
+
+
+def desktop_data_dir():
+    """Папка данных Claude for Windows (Store MSIX или классическая установка) или None."""
+    local = os.environ.get("LOCALAPPDATA", "")
+    roaming = os.environ.get("APPDATA", "")
+    cands = sorted(glob.glob(os.path.join(local, "Claude-Data", "claude_*")),
+                   key=os.path.getmtime, reverse=True)
+    if roaming:
+        cands.append(os.path.join(roaming, "Claude"))
+    for d in cands:
+        if os.path.isfile(os.path.join(d, "config.json")):
+            return d
+    return None
+
+
+def desktop_state(data_dir=None):
+    """Состояние входа Claude for Windows: {"signed_in", "account_uuid"} или None, если не установлен."""
+    d = data_dir or desktop_data_dir()
+    if not d:
+        return None
+    cfg = _load(os.path.join(d, "config.json")) or {}
+    return {"signed_in": bool(cfg.get("windowSizeWasSignedIn")),
+            "account_uuid": (cfg.get("lastKnownAccountUuid") or "").strip()}
+
+
+def _desktop_procs():
+    """[(pid, path)] процессов приложения Claude for Windows (не консольного claude.exe)."""
+    out = []
+    for pid, name in winapi._win_processes():
+        if name.lower() != "claude.exe":
+            continue
+        path = winapi._win_process_text(pid, "path") or ""
+        low = path.lower()
+        if "\\windowsapps\\claude_" in low or "\\anthropicclaude\\" in low or "\\claude\\claude.exe" in low:
+            out.append((pid, path))
+    return out
+
+
+def desktop_pids():
+    return [pid for pid, _ in _desktop_procs()]
+
+
+def desktop_family(data_dir=None):
+    """Имя семейства пакета Store (Claude_<id>) для запуска shell:AppsFolder\\<family>!Claude или None."""
+    for _, path in _desktop_procs():
+        i = path.lower().find("\\claude_")
+        if i >= 0:
+            folder = path[i + 1:].split("\\")[0]
+            return folder.split("_")[0] + "_" + folder.rsplit("__", 1)[-1]
+    d = data_dir or desktop_data_dir()
+    if d:
+        base = os.path.basename(d)
+        if base.lower().startswith("claude_"):
+            return "Claude_" + base.split("_", 1)[1]
+    return None
+
+
+def stop_desktop(timeout=10):
+    """Закрывает Claude for Windows: сначала штатно, без окон — оставшиеся процессы принудительно."""
+    pids = desktop_pids()
+    if not pids:
+        return
+    for pid in pids:
+        try:
+            winapi._run_hidden(["taskkill", "/PID", str(pid)], timeout=10)
+        except Exception:
+            pass
+    deadline = time.time() + timeout
+    while True:
+        left = set(desktop_pids())
+        if not left:
+            break
+        if not (left & winapi._win_window_pids()):
+            for pid in left:
+                try:
+                    winapi._run_hidden(["taskkill", "/F", "/T", "/PID", str(pid)], timeout=10)
+                except Exception:
+                    pass
+            time.sleep(0.7)
+            if desktop_pids():
+                raise RuntimeError(T("Claude не закрылся за {timeout} с", timeout=timeout))
+            break
+        if time.time() > deadline:
+            raise RuntimeError(T("Claude не закрылся за {timeout} с", timeout=timeout))
+        time.sleep(0.5)
+    time.sleep(0.8)
+
+
+def start_desktop(family=None):
+    fam = family or desktop_family()
+    if fam:
+        subprocess.Popen(["explorer.exe", f"shell:AppsFolder\\{fam}!Claude"], creationflags=0x08000000)
+
+
+def capture_desktop_session(data_dir=None):
+    """Снимок сессии Claude for Windows (Network/Cookies + ключи config.json) или None при недоступности."""
+    d = data_dir or desktop_data_dir()
+    if not d:
+        return None
+    cfg = _load(os.path.join(d, "config.json")) or {}
+    snap_cfg = {k: cfg[k] for k in _DESKTOP_CFG_KEYS if k in cfg}
+    cookies_b64 = None
+    cpath = os.path.join(d, "Network", "Cookies")
+    if os.path.isfile(cpath):
+        try:
+            with open(cpath, "rb") as f:
+                cookies_b64 = base64.b64encode(f.read()).decode("ascii")
+        except OSError:
+            return None  # файл заблокирован запущенным Electron — снимем при закрытии
+    return {
+        "signed_in": bool(cfg.get("windowSizeWasSignedIn")),
+        "account_uuid": (cfg.get("lastKnownAccountUuid") or "").strip(),
+        "cfg": snap_cfg,
+        "cookies": cookies_b64,
+    }
+
+
+def save_desktop_session(profile, snap):
+    path = accounts.profile_path(profile, "desktop.dat")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path + ".tmp", "wb") as f:
+        f.write(storage.protect_bytes(json.dumps(snap).encode("utf-8")))
+    os.replace(path + ".tmp", path)
+
+
+def load_desktop_session(profile):
+    path = accounts.profile_path(profile, "desktop.dat")
+    try:
+        with open(path, "rb") as f:
+            return json.loads(storage.unprotect_bytes(f.read()).decode("utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def backup_desktop(snap):
+    if not snap:
+        return None
+    d = backups_dir()
+    os.makedirs(d, exist_ok=True)
+    path = os.path.join(d, time.strftime("desktop_%Y%m%d_%H%M%S.dat"))
+    with open(path, "wb") as f:
+        f.write(storage.protect_bytes(json.dumps(snap).encode("utf-8")))
+    for old in sorted(n for n in os.listdir(d) if n.startswith("desktop_"))[:-KEEP_BACKUPS]:
+        os.remove(os.path.join(d, old))
+    return path
+
+
+def _write_desktop_session(data_dir, snap):
+    """Записать снимок сессии в папку Claude for Windows (или очистить вход, если snap is None)."""
+    net_dir = os.path.join(data_dir, "Network")
+    os.makedirs(net_dir, exist_ok=True)
+    cpath = os.path.join(net_dir, "Cookies")
+    for suffix in ("-journal", "-wal", "-shm"):
+        try:
+            os.remove(cpath + suffix)
+        except OSError:
+            pass
+    if snap and snap.get("cookies"):
+        with open(cpath + ".tmp", "wb") as f:
+            f.write(base64.b64decode(snap["cookies"]))
+        os.replace(cpath + ".tmp", cpath)
+    else:
+        try:
+            os.remove(cpath)
+        except OSError:
+            pass
+    cfg_path = os.path.join(data_dir, "config.json")
+    cfg = _load(cfg_path) or {}
+    for k in _DESKTOP_CFG_KEYS:
+        cfg.pop(k, None)
+    if snap and snap.get("cfg"):
+        cfg.update(snap["cfg"])
+    else:
+        cfg["windowSizeWasSignedIn"] = False
+    storage.atomic_write_json(cfg_path, cfg)
+
+
+def _find_profile_by_uuid(account_uuid):
+    if not account_uuid:
+        return None
+    for p in accounts.load_profiles():
+        if p["kind"] != "claude":
+            continue
+        try:
+            sec = accounts.read_secret(p)
+        except Exception:
+            continue
+        oa = sec.get("oauthAccount") or {}
+        if (oa.get("accountUuid") or "").strip() == account_uuid:
+            return p
+    return None
+
+
+def adopt_desktop_session():
+    """Если Claude for Windows залогинен под известным профилем — сохраняет его desktop.dat (если доступен)."""
+    d = desktop_data_dir()
+    if not d:
+        return False
+    st = desktop_state(d)
+    if not st or not st["signed_in"] or not st["account_uuid"]:
+        return False
+    prof = _find_profile_by_uuid(st["account_uuid"])
+    if not prof:
+        return False
+    snap = capture_desktop_session(d)
+    if not snap or not snap.get("cookies"):
+        return False
+    save_desktop_session(prof, snap)
+    return True
 
 
 def config_path():
@@ -109,19 +324,43 @@ def _write(oauth, account):
 
 
 def switch(profile, on_status=lambda s: None):
-    """Сделать профиль Claude аккаунтом Claude Code. Возвращает {"email", "kept", "created"}."""
+    """Сделать профиль Claude аккаунтом Claude Code и Claude for Windows. Возвращает {"email", "kept", "created"}."""
     target = accounts.read_secret(profile)
     t_oauth = target.get("claudeAiOauth") or {}
     if not t_oauth.get("accessToken"):
         raise RuntimeError(T("вход профиля потерян — удалите аккаунт и добавьте заново"))
     t_account = _profile_account(profile, target)
     t_email = t_account.get("emailAddress") or profile["email"]
+    t_uuid = (t_account.get("accountUuid") or "").strip()
     creds, cfg = _load(storage.CLAUDE_CREDS) or {}, _load(config_path()) or {}
     cur_oauth, cur_account = creds.get("claudeAiOauth"), cfg.get("oauthAccount")
-    if (cur_account or {}).get("emailAddress", "").lower() == t_email.lower():
+    cli_same = (bool((cur_oauth or {}).get("accessToken"))
+                and (cur_account or {}).get("emailAddress", "").lower() == t_email.lower())
+    d_dir = desktop_data_dir()
+    d_st = desktop_state(d_dir) if d_dir else None
+    desktop_same = (not d_dir) or (bool(d_st and d_st["signed_in"])
+                                   and (not t_uuid or d_st["account_uuid"] == t_uuid))
+    if cli_same and desktop_same:
         return {"email": t_email, "kept": None, "created": False}
+
+    was_running = False
+    cur_desktop = None
+    if d_dir:
+        was_running = bool(desktop_pids())
+        if was_running:
+            on_status(T("Claude: закрываю приложение…"))
+            stop_desktop()
+        cur_desktop = capture_desktop_session(d_dir)
+        backup_desktop(cur_desktop)
+        if cur_desktop and cur_desktop.get("signed_in") and cur_desktop.get("account_uuid"):
+            prev_prof = _find_profile_by_uuid(cur_desktop["account_uuid"])
+            if prev_prof:
+                save_desktop_session(prev_prof, cur_desktop)
+
     backup(creds, cur_account)
     kept, created = _keep_current(cur_oauth, cur_account)
+    if cur_desktop and cur_desktop.get("signed_in") and kept and not load_desktop_session(kept):
+        save_desktop_session(kept, cur_desktop)
     on_status(T("Claude: записываю вход…"))
     try:
         _write(t_oauth, t_account)
@@ -130,8 +369,19 @@ def switch(profile, on_status=lambda s: None):
         if (got.get("emailAddress") or "").lower() != t_email.lower() or tok != t_oauth["accessToken"]:
             raise RuntimeError(T("в Claude Code записался {now}, а не {email}",
                                  now=got.get("emailAddress") or T("никто"), email=t_email))
+        if d_dir:
+            target_desktop = load_desktop_session(profile)
+            _write_desktop_session(d_dir, target_desktop)
+            if was_running or not (cur_desktop and cur_desktop.get("signed_in")):
+                on_status(T("Claude: запускаю приложение…"))
+                start_desktop(desktop_family(d_dir))
     except Exception:
         if cur_oauth is not None or cur_account is not None:
             _write(cur_oauth, cur_account)
+        if d_dir and cur_desktop is not None:
+            try:
+                _write_desktop_session(d_dir, cur_desktop)
+            except Exception:
+                pass
         raise
     return {"email": t_email, "kept": kept, "created": created}

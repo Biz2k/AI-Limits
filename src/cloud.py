@@ -277,7 +277,8 @@ def http_json(url, data=None, headers=None, form=False, method=None):
                 msg = str(j["error"]["message"])[:300]
         except (ValueError, AttributeError):
             pass
-        err = RuntimeError(f"HTTP {e.code}: {msg}")
+        cls = Offline if e.code in (502, 503, 504) else RuntimeError
+        err = cls(f"HTTP {e.code}: {msg}")
         err.body = full  # полный ответ — для разбора (ссылка подтверждения аккаунта Google)
         err.code = e.code
         try:
@@ -411,8 +412,20 @@ def _claude_fetch(profile=None):
 
 
 def claude_installed():
-    """Есть ли вход Claude Code — тогда есть плитка программы Claude Code."""
-    return os.path.exists(storage.CLAUDE_CREDS)
+    """Есть ли активный вход Claude Code / Claude for Windows — тогда есть плитка программы."""
+    try:
+        import claude_switch
+        st = claude_switch.desktop_state()
+    except Exception:
+        st = None
+    if st is not None and not st["signed_in"]:
+        return False
+    try:
+        with open(storage.CLAUDE_CREDS, encoding="utf-8") as f:
+            oa = (json.load(f).get("claudeAiOauth") or {})
+        return bool(oa.get("accessToken") or oa.get("refreshToken"))
+    except (OSError, ValueError):
+        return False
 
 
 # ================================================================ Codex (подписка ChatGPT)

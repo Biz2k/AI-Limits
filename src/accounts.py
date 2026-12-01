@@ -140,7 +140,26 @@ def codex_identity(auth):
 
 
 def claude_ide_email():
-    """Email аккаунта, под которым вошёл Claude Code (~/.claude.json → oauthAccount)."""
+    """Email аккаунта, под которым вошёл Claude Code / Claude for Windows."""
+    try:
+        import claude_switch
+        st = claude_switch.desktop_state()
+    except Exception:
+        st = None
+    if st is not None:
+        if not st["signed_in"]:
+            return None
+        if st["account_uuid"]:
+            prof = claude_switch._find_profile_by_uuid(st["account_uuid"])
+            if prof and prof.get("email"):
+                return prof["email"]
+    try:
+        with open(storage.CLAUDE_CREDS, encoding="utf-8") as f:
+            oa = (json.load(f).get("claudeAiOauth") or {})
+        if not (oa.get("accessToken") or oa.get("refreshToken")):
+            return None
+    except (OSError, ValueError):
+        return None
     try:
         with open(os.path.join(os.path.expanduser("~"), ".claude.json"), encoding="utf-8") as f:
             return (json.load(f).get("oauthAccount") or {}).get("emailAddress")
