@@ -714,4 +714,8 @@ TEXTS = {
     'При смене аккаунта кнопкой «→ в Claude» сессии вкладки Code приложения Claude прежнего аккаунта отмечены для переноса на новый (снять можно в подтверждении)': ('When switching accounts with “→ to Claude”, the previous account’s Code sessions of the Claude app are checked to move to the new one (you can uncheck them in the confirmation)', 'Під час зміни акаунта кнопкою «→ в Claude» сесії вкладки Code застосунку Claude попереднього акаунта позначені для перенесення на новий (зняти можна в підтвердженні)'),
     'Перенести сейчас': ('Move now', 'Перенести зараз'),
     'Перенести сессии других аккаунтов Claude на аккаунт, под которым сейчас приложение Claude': ('Move sessions of other Claude accounts to the account the Claude app is signed in to now', 'Перенести сесії інших акаунтів Claude на акаунт, під яким зараз застосунок Claude'),
+    'Перенос сессий Claude на «{name}»': ('Moving Claude sessions to “{name}”', 'Перенесення сесій Claude на «{name}»'),
+    'Перенести ({n})': ('Move ({n})', 'Перенести ({n})'),
+    'Перенести': ('Move', 'Перенести'),
+    'Переключить': ('Switch', 'Перемкнути'),
 }

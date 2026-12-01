@@ -693,4 +693,8 @@ ROWS = {
     'When switching accounts with “→ to Claude”, the previous account’s Code sessions of the Claude app are checked to move to the new one (you can uncheck them in the confirmation)': ('Beim Kontowechsel mit „→ in Claude“ sind die Code-Sitzungen der Claude-App des bisherigen Kontos zum Verschieben markiert (in der Bestätigung abwählbar)', 'Lors du changement de compte avec « → vers Claude », les sessions Code de l’application Claude de l’ancien compte sont cochées pour être déplacées (décochables dans la confirmation)', '用「→ 用于 Claude」切换账号时，原账号在 Claude 应用 Code 标签中的会话默认勾选转移到新账号（可在确认窗口取消）'),
     'Move now': ('Jetzt verschieben', 'Déplacer maintenant', '立即转移'),
     'Move sessions of other Claude accounts to the account the Claude app is signed in to now': ('Sitzungen anderer Claude-Konten zu dem Konto verschieben, bei dem die Claude-App gerade angemeldet ist', 'Déplacer les sessions des autres comptes Claude vers le compte actuel de l’application Claude', '将其他 Claude 账号的会话转移到 Claude 应用当前登录的账号'),
+    'Moving Claude sessions to “{name}”': ('Claude-Sitzungen nach „{name}“ verschieben', 'Déplacement des sessions Claude vers « {name} »', '将 Claude 会话转移到「{name}」'),
+    'Move ({n})': ('Verschieben ({n})', 'Déplacer ({n})', '转移（{n}）'),
+    'Move': ('Verschieben', 'Déplacer', '转移'),
+    'Switch': ('Wechseln', 'Changer', '切换'),
 }

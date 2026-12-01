@@ -99,14 +99,16 @@ class PopupsMixin:
         return 0, 0, self.root.winfo_screenwidth(), self.root.winfo_screenheight()
 
     def confirm(self, anchor, title, text, on_yes, at_pointer=False, near=None, warn=None, note=None, extra=None,
-                yes_text="Да", no_text="Нет", on_no=None):
+                yes_text="Да", no_text="Нет", on_no=None, left=None):
         """Своё тёмное окно подтверждения (вместо системного) рядом с виджетом anchor, в пределах экрана.
         at_pointer — рядом с указателем мыши (не вплотную) и в пределах главного окна (1.5.2: удаление аккаунта
         из меню — его кнопка исчезает вместе с меню, и окно уезжало в угол экрана).
         near — у точки экрана (x, y), над ней, в пределах её монитора (меню трея: окно программы может быть
         спрятано). warn — предупреждение жёлтым над текстом; note — заметная строка под текстом (жёлтая, крупнее);
         extra(box, wrap) — своё содержимое под текстом (список сессий Claude); yes_text / no_text — надписи кнопок
-        (русский исходник); on_no — вызывается кнопкой «Нет» (Esc и щелчок мимо просто закрывают). «Да» вызывает on_yes; «Нет», Esc и щелчок мимо окна —
+        (русский исходник); on_no — вызывается кнопкой «Нет» (Esc и щелчок мимо просто закрывают); left — (надпись,
+        команда, доступна ли) — отдельная кнопка слева в ряду кнопок (недоступная — серая и не нажимается).
+        p._yes_state(text, enabled) — сменить надпись и доступность «Да» (недоступная — серая, Enter не срабатывает). «Да» вызывает on_yes; «Нет», Esc и щелчок мимо окна —
         закрывают."""
         self.close_confirm()
         px, py = self.root.winfo_pointerxy()
@@ -143,6 +145,8 @@ class PopupsMixin:
         btns.pack(fill="x")
 
         def yes(*_):
+            if getattr(p, "_yes_off", False):
+                return
             self.close_confirm()
             on_yes()
         def no(*_):
@@ -150,7 +154,26 @@ class PopupsMixin:
             if on_no:
                 on_no()
         FlatButton(btns, T(no_text), no).pack(side="right")
-        FlatButton(btns, T(yes_text), yes, bg=BLUE, fg="white", hover="#7aa2f5").pack(side="right", padx=(0, 8))
+        yes_btn = FlatButton(btns, T(yes_text), yes, bg=BLUE, fg="white", hover="#7aa2f5")
+        yes_btn.pack(side="right", padx=(0, 8))
+
+        def yes_state(text=None, enabled=True):
+            if text is not None:
+                yes_btn.config(text=text)
+            p._yes_off = not enabled
+            yes_btn._bg, yes_btn._hover = (BLUE, "#7aa2f5") if enabled else (CARD_HI, CARD_HI)
+            yes_btn.config(bg=yes_btn._bg, fg="white" if enabled else FAINT, cursor="hand2" if enabled else "arrow")
+        p._yes, p._yes_state = yes_btn, yes_state
+        if left:
+            l_text, l_cmd, l_on = left
+            lb = FlatButton(btns, T(l_text), lambda: l_on and (self.close_confirm(), l_cmd()))
+            if not l_on:  # нечего делать — кнопка серая и не нажимается (владелец 01.12.2026)
+                lb._hover = lb._bg
+                lb.config(fg=FAINT, cursor="arrow")
+            lb.pack(side="left", padx=(0, 16))
+            p._left = lb
+        if getattr(p, "_extra", None) is not None and hasattr(p._extra, "on_change"):
+            p._extra.on_change()
 
         # под кнопкой, правым краем по её правому краю; не помещается — над ней; всегда в пределах монитора
         p.update_idletasks()

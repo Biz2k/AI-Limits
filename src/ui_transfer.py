@@ -60,6 +60,7 @@ class Picker:
     """Список сессий с галочками. groups — [(название аккаунта или None, папка, сессии)]; heads — заголовки групп."""
 
     def __init__(self, parent, wrap, groups, default_on, heads):
+        self.listener = None  # вызывается при каждом изменении галочек (кнопка «Перенести (N)»)
         self.rows = []       # (папка, id, Check) — только переносимые
         self.heads = []      # (Check, [Check строк группы])
         size = max(12, round(parent.winfo_fpixels("1i") / 96 * 13))
@@ -153,6 +154,14 @@ class Picker:
             hc.set(mark(rows))
         if self.all:
             self.all.set(mark([c for _, _, c in self.rows]))
+        self.on_change()
+
+    def on_change(self):
+        if self.listener:
+            self.listener()
+
+    def count(self):
+        return sum(1 for _, _, c in self.rows if c.state_)
 
     def selected(self):
         out = {}
@@ -274,25 +283,24 @@ class TransferMixin:
             if ss:
                 groups.append((self._claude_name(p), f, ss))
         journal = DS.last_journal()
-
-        def undo_link(box):
-            lb = tk.Label(box, text=T("Отменить последний перенос"), bg=CARD, fg=BLUE if journal else FAINT,
-                          font=(FONT, 9), cursor="hand2" if journal else "arrow", anchor="w")
-            lb.pack(fill="x", pady=(8, 0))
-            if journal:
-                lb.bind("<Button-1>", lambda e: (self.close_confirm(), self.root.after(10, self._claude_undo)))
-            self._undo_link = lb
-
         target = self._claude_name(prof)
+        title = T("Перенос сессий Claude на «{name}»", name=target)
+        left = ("Отменить последний перенос", self._claude_undo, bool(journal))
         if not groups:
-            text = T("На других аккаунтах нет сессий для переноса.")
-            return self.confirm(anchor, T("Перенести сессии Claude на «{name}»", name=target), text,
-                                lambda: None, at_pointer=anchor is None, extra=lambda box, wrap: undo_link(box),
-                                yes_text="Закрыть", no_text="Отмена")
-        self.confirm(anchor, T("Перенести сессии Claude на «{name}»?", name=target),
+            self.confirm(anchor, title, T("На других аккаунтах нет сессий для переноса."), lambda: None,
+                         at_pointer=anchor is None, yes_text="Перенести", no_text="Отмена", left=left)
+            self.confirm_win._yes_state(T("Перенести ({n})", n=0), False)
+            return
+
+        def listen(box, wrap):
+            pk = self._picker_extra(groups, True)(box, wrap)
+            pk.listener = lambda: (getattr(self.confirm_win, "_yes_state", None) and self.confirm_win._yes_state(
+                T("Перенести ({n})", n=pk.count()), pk.count() > 0))
+            return pk
+        self.confirm(anchor, title,
                      T("Отмеченные сессии других аккаунтов перейдут на этот аккаунт; разговоры сохранятся."),
                      lambda: self._claude_transfer_go(dst), at_pointer=anchor is None, warn=self._app_warn(),
-                     extra=self._picker_extra(groups, True, undo_link))
+                     extra=listen, yes_text="Перенести", no_text="Отмена", left=left)
 
     def _claude_transfer_go(self, dst, undo=False):
         sel = {} if undo else self._picker.selected()

@@ -424,7 +424,8 @@ class AccountsMixin:
                     return self._switch_program_go(t["kind"], t["profile"])
                 self.claude_resolve(sel, dst, lambda rep: self._switch_program_go(
                     t["kind"], t["profile"], {"groups": sel, "dst": dst, "replace": sorted(rep)}))
-            self.confirm(card.ide if card else self.menu_btn, title, text, go, warn=warn, note=note, extra=extra)
+            self.confirm(card.ide if card else self.menu_btn, title, text, go, warn=warn, note=note, extra=extra,
+                         yes_text="Переключить", no_text="Отмена")
             return
         else:
             title = T("Переключить Claude Code на {email}?", email=t["email"])

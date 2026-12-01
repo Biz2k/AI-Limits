@@ -1658,6 +1658,25 @@ def main():
     yield wait()
     assert app.s.get("claude_move_sessions") is True
     app.close_menu()
+    # окно «Перенести сейчас»: «Перенести (N)» по галочкам, «Отмена», «Отменить последний перенос» — отдельной
+    # кнопкой слева, серой, когда отменять нечего (владелец 01.12.2026)
+    import ui_transfer
+    real_pf2, real_lj = ui_transfer.DS.profile_folder, ui_transfer.DS.last_journal
+    app._claude_app_folder = lambda: (s_dst, None)
+    ui_transfer.DS.profile_folder = lambda p, d=None: s_src
+    ui_transfer.DS.last_journal = lambda: None
+    app.open_claude_transfer()
+    yield wait()
+    cw = app.confirm_win
+    assert any(x.startswith("Перенос сессий Claude на") and "?" not in x for x in texts(cw)), texts(cw)
+    assert cw._yes.cget("text") == "Перенести (2)" and not cw._yes_off, cw._yes.cget("text")
+    assert cw._left.cget("text") == "Отменить последний перенос" and cw._left.cget("fg") == G.FAINT
+    assert "Отмена" in texts(cw) and "Да" not in texts(cw), texts(cw)
+    cw._extra._toggle_all()
+    assert cw._yes.cget("text") == "Перенести (0)" and cw._yes_off               # ничего не отмечено — неактивна
+    cw.event_generate("<Escape>")
+    yield wait()
+    app._claude_app_folder, ui_transfer.DS.profile_folder, ui_transfer.DS.last_journal = real_af, real_pf2, real_lj
     ui_accounts.CL.desktop_window, ui_accounts.CL.desktop_pids = real_dw, real_dp
     ui_accounts.CL.desktop_data_dir = real_ddir
     c3.ide.event_generate("<Button-1>")
