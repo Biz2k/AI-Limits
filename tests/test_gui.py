@@ -828,10 +828,15 @@ def main():
     # шапка (владелец 01.12.2026): название; «агент · модель · уровень · режим ▾» синим, папка, аккаунт; строка 3 —
     # только непустое (навыки 1, правила 1, MCP нет)
     assert app._sess_title.cget("text") == "Проверка окна", app._sess_title.cget("text")
-    assert app._sess_cfg_lb.cget("text") == "agy  ·  gemini-4-neon · medium  ·  План — без изменений  ▾", app._sess_cfg_lb.cget("text")
+    # ссылки: модель · уровень · режим ▾ — синим, папка — жёлтым; агент и аккаунт — справа, не ссылкой
+    assert app._sess_cfg_lb.cget("text") == "gemini-4-neon · medium  ·  План — без изменений ▾", app._sess_cfg_lb.cget("text")
     assert app._sess_cfg_lb.cget("fg") == G.BLUE and app._sess_cfg_lb.cget("cursor") == "hand2"
-    assert app._sess_dir_lb.cget("text") == "📁 Work" and app._sess_acct_lb.cget("text") == "Alpha · 1"
-    assert app._sess_dir_lb.winfo_rootx() > app._sess_cfg_lb.winfo_rootx() and app._sess_acct_lb.winfo_rootx() > app._sess_dir_lb.winfo_rootx()
+    assert app._sess_dir_lb.cget("text") == "📁 Work" and app._sess_dir_lb.cget("fg") == G.YELLOW
+    who = app._sess_who_lb
+    assert who.cget("text") == "agy  ·  Alpha · 1" and who.cget("fg") == G.MUTED and who.cget("cursor") != "hand2", who.cget("text")
+    assert app._sess_dir_lb.winfo_rootx() > app._sess_cfg_lb.winfo_rootx()
+    assert abs(who.winfo_rootx() + who.winfo_width() - (app._sess_text.winfo_rootx() + app._sess_text.winfo_width())) <= 2
+    assert app._sess_chips.winfo_height() <= who.winfo_reqheight() + 2      # шапка не выше одной строки
     ex = app._sess_extra.cget("text")
     assert app._sess_extra.winfo_ismapped() and "навыки: 1" in ex and "MCP" not in ex and "разрешено без вопроса: 1" in ex, ex
     assert "command(git)" in app._sess_extra_tip() and "s1" in app._sess_extra_tip()
@@ -861,19 +866,15 @@ def main():
         assert w.cget("fg") == __import__("ui_theme").FAINT and not w.bind("<Enter>") and not w.bind("<ButtonRelease-1>")
     assert items["Выделить всё"].bind("<ButtonRelease-1>")
     pm.destroy()
-    # «Цитировать»: видна при выделении; вставляет выделенное цитатой
-    assert not app._sess_quote_btn.winfo_ismapped()
+    # «Цитировать» — только в меню правой кнопки ленты (владелец 01.12.2026): вставляет выделенное цитатой
+    assert not [w for w in walk_all(win) if isinstance(w, tk.Label) and w.cget("text") == "Цитировать"]
     app._sess_text.tag_add("sel", "1.0", "end-1c")
-    app._sess_quote_sync()
-    yield wait(0.2)
-    assert app._sess_quote_btn.winfo_ismapped() and app._sess_quote_btn.winfo_rooty() < app._sess_send_btn.winfo_rooty()
     app._sess_quote()
     q = app._sess_input.get("1.0", "end")
     assert q.startswith("> ") and "> Сделай отчёт" in q and q.endswith("\n\n") and not q.endswith("\n\n\n"), repr(q)
     assert app._sess_text.cget("inactiveselectbackground") == app._sess_text.cget("selectbackground")  # видно без фокуса
     app._sess_input.delete("1.0", "end")
     app._sess_text.tag_remove("sel", "1.0", "end")
-    app._sess_quote_sync()
     # Markdown в ответе агента (владелец 01.12.2026): заголовок, жирный, код в строке, список, блок кода с «Копировать»
     sess.events.append({"t": "12:00:03", "kind": "agent", "text": "## Итог\nСделано **всё** и `ok`.\n- пункт [док](https://example.com)\n```python\nprint(1)\n```"})
     hub._notify(sess)
@@ -892,6 +893,10 @@ def main():
     ui_feed_ = __import__("ui_feed")
     ui_feed_._copy_block(tx, cp[0])
     assert root.clipboard_get() == "print(1)" and app._sess_status.cget("text") == "Код скопирован"
+    assert app._sess_status.winfo_manager() == "place"                    # сообщение — поверх ленты, места не занимает
+    assert tx.index(tx.tag_ranges(cp[0])[0]) > tx.index(tx.tag_ranges("md_pre")[0])  # «Копировать» — под кодом
+    assert tx.tag_names()[-1] == "sel" or list(tx.tag_names()).index("sel") > list(tx.tag_names()).index("md_pre")
+    app._sess_say("")
     assert tx.tk.call(tx._w, "tag", "bind", cp[0], "<Button-1>"), "у «Копировать» нет щелчка"
     # вывод удачной команды свёрнут, щелчок по строке команды — развернуть
     sess.events.append({"t": "12:00:03", "kind": "tool", "text": "git status", "status": "completed", "exit": 0,
@@ -950,7 +955,8 @@ def main():
     binds = app._sess_input.bind()                                      # Enter — отправить, Shift+Enter — строка
     assert "<Key-Return>" in binds and "<Shift-Key-Return>" in binds, binds
     assert app._sess_send_btn.cget("text") == "➤" and app._sess_send_btn.cget("bg") == G.BLUE
-    assert app._sess_attach_btn.winfo_rootx() < app._sess_send_btn.winfo_rootx()
+    ab_, sb_ = app._sess_attach_btn, app._sess_send_btn                  # 📎 над ➤, одной ширины
+    assert ab_.winfo_rootx() == sb_.winfo_rootx() and ab_.winfo_rooty() < sb_.winfo_rooty() and ab_.winfo_width() == sb_.winfo_width()
     assert app._sess_send_btn.winfo_width() < 80, app._sess_send_btn.winfo_width()  # компактный значок
     app._sess_input.focus_force()
     app._sess_input.mark_set("insert", "end")
@@ -964,7 +970,7 @@ def main():
     # меню правой кнопки у сессии в списке (владелец 29.11.2026)
     assert "<Button-3>" in app._sess_rows[sid]["title"].bind()
     row_ = app._sess_rows[sid]                                            # агент и модель с уровнем (владелец, 1.7.2)
-    assert row_["agent"].cget("text") == "agy" and row_["model"].cget("text") == "·  gemini-4-neon · medium  ▾" \
+    assert row_["agent"].cget("text") == "agy" and row_["model"].cget("text") == "gemini-4-neon · medium ▾" \
         and row_["model"].cget("fg") == G.BLUE,         (row_["agent"].cget("text"), row_["model"].cget("text"))
     assert row_["agent"].winfo_rooty() == row_["model"].winfo_rooty() > row_["title"].winfo_rooty()  # своей строкой
     assert row_["agent"].winfo_rootx() < row_["model"].winfo_rootx()
@@ -1089,6 +1095,26 @@ def main():
     yield wait(0.5)
     assert sid not in app._sess_rows and app._sess_sel is None, list(app._sess_rows)
     assert app._sess_title.cget("text") == "Сессия не выбрана" and app._sess_count_lb.cget("text") == "Сессии"
+    # нет сессии — поле ввода, 📎 и ➤ неактивны (владелец 01.12.2026)
+    assert app._sess_input.cget("state") == "disabled" and app._sess_send_btn.cget("fg") == G.FAINT
+    assert app._sess_attach_btn.cget("cursor") == "arrow" and app._sess_send_btn.cget("bg") != G.BLUE
+    sent_before = len(calls)
+    app._sess_send_btn.event_generate("<Button-1>")
+    yield wait(0.2)
+    assert len(calls) == sent_before
+    # правая кнопка на группе «Закрытые» — «Удалить все закрытые» с подтверждением
+    pm = app._sess_closed_menu(300, 300)
+    yield wait(0.3)
+    item = [w for w in walk_all(pm) if isinstance(w, tk.Label) and w.cget("text") == "Удалить все закрытые"]
+    assert item, texts(pm)
+    deleted, real_delete = [], hub.delete
+    hub.delete = lambda s_id, who="владелец": deleted.append((s_id, who))
+    item[0].event_generate("<ButtonRelease-1>")
+    yield wait(1.0)
+    assert app.confirm_win is not None and "Удалить все закрытые сессии?" in texts(app.confirm_win)
+    app.confirm_win.event_generate("<Return>")
+    yield wait(1, lambda: deleted == [(sid, "владелец")], "«Удалить все закрытые» не дошло до сессий")
+    hub.delete = real_delete
     assert not app._sess_close_all_btn.winfo_manager() and not app._sess_cancel_btn.winfo_manager()
     assert app._sess_closed_hdr.winfo_ismapped() and app._sess_closed_hdr.cget("text") == "▸  Закрытые (1)"
     app._sess_closed_hdr.event_generate("<Button-1>")                       # раскрыть группу
@@ -1101,6 +1127,7 @@ def main():
                                       app._sess_cancel_btn) if b.winfo_manager()]
     assert shown == ["Возобновить", "Удалить"], shown
     assert app._sess_rows[sid]["name"].cget("fg") == G.FAINT
+    assert app._sess_input.cget("state") == "normal"                       # в закрытую можно написать — продолжится
     app._sess_closed_hdr.event_generate("<Button-1>")                       # свернуть — выбор снимается
     yield wait(0.3)
     assert sid not in app._sess_rows and app._sess_sel is None

@@ -50,13 +50,15 @@ def setup_tags(t):
     t.tag_configure("md_pre", foreground=CODE_FG, background=BG, font=(MONO, 9), lmargin1=10, lmargin2=10,
                     rmargin=10)
     t.tag_configure("md_prehead", foreground=FAINT, background=BG, font=(FONT, 8), lmargin1=10, lmargin2=10,
-                    spacing1=4)
+                    spacing3=4)
     t.tag_configure("md_copy", foreground=BLUE)
     t.tag_configure("md_rule", foreground=FAINT)
     t.tag_configure("md_link", foreground=BLUE, underline=True)
     for n, size in ((1, 14), (2, 12), (3, 11)):
         t.tag_configure(f"md_h{n}", font=(FONT_D, size, "bold"), foreground=FG, spacing1=6, spacing3=2)
     t._md_data = {}
+    # выделение — главнее фона кода: иначе выделенный в блоке кода текст не виден (владелец 01.12.2026)
+    t.tag_raise("sel")
 
 
 def _hand(t, tag, on_click):
@@ -129,7 +131,7 @@ def insert_markdown(t, text, base, key):
         line = lines[i]
         f = FENCE.match(line)
         if f:  # блок кода — до закрывающей ``` (пока ответ растёт, может не закрыться — тогда до конца)
-            fence, lang = f.group(1), f.group(2)
+            fence = f.group(1)
             j = i + 1
             while j < len(lines) and not lines[j].strip().startswith(fence):
                 j += 1
@@ -138,9 +140,9 @@ def insert_markdown(t, text, base, key):
             tag = f"md_cp{key}_{blocks}"
             t._md_data[tag] = code
             _hand(t, tag, lambda tg: _copy_block(t, tg))
-            t.insert("end", (lang or "code") + "    ", base + ("md_prehead",),
-                     "⧉ " + T("Копировать"), base + ("md_prehead", "md_copy", tag), "\n", base + ("md_prehead",))
             t.insert("end", code + "\n", base + ("md_pre",))
+            # «Копировать» — под кодом (владелец 01.12.2026)
+            t.insert("end", "⧉ " + T("Копировать"), base + ("md_prehead", "md_copy", tag), "\n", base + ("md_prehead",))
             i = j + 1
             continue
         h = HEAD.match(line)

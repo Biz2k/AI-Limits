@@ -27,6 +27,8 @@ STATE_VIEW = {  # состояние → (надпись, цвет); цвета 
 REFRESH_MS = 150
 PERM_LINES, PERM_CHARS = 5, 360  # длинный запрос (скрипт) в полосе разрешения — обрезается; целиком — в ленте
 SEND_HI = "#6f9cf2"
+GAP = 8           # отступы между частями окна сессий — одинаковые (владелец 01.12.2026)
+STATUS_MS = 6000  # сообщение внизу ленты — сколько держится
 
 AGENT_NAMES = {"acp": "agy", "codex": "Codex", "claude": "Claude Code"}
 
@@ -159,7 +161,7 @@ class SessionsMixin:
         right.pack(side="left", fill="both", expand=True)
         self._sess_build_head(right)
         body = tk.Frame(right, bg=BG)
-        body.pack(fill="both", expand=True, padx=16, pady=8)
+        body.pack(fill="both", expand=True, padx=16, pady=GAP)
         # высота 8 строк — запрос на место маленький, лента растягивается (иначе 24 строки по умолчанию вытесняли
         # полосу разрешения и поле ввода из окна)
         self._sess_text = tk.Text(body, height=8, bg=CARD, fg=FG, insertbackground=FG, relief="flat", wrap="word",
@@ -169,9 +171,11 @@ class SessionsMixin:
         self._sess_text.configure(yscrollcommand=sb.set)
         edit_support(self._sess_text, readonly=True,  # выделить и скопировать из ленты (Ctrl+C, правая кнопка)
                      extra=[(lambda: T("Цитировать"), self._sess_quote, True)])
-        self._sess_text.bind("<<Selection>>", lambda e: self._sess_quote_sync(), add="+")
         self._sess_feed = ui_feed.Feed(self._sess_text, who_text)
-        self._sess_text._md_on_copy = lambda: _set(self._sess_status, text=T("Код скопирован"), fg=FAINT)
+        self._sess_text._md_on_copy = lambda: self._sess_say(T("Код скопирован"))
+        # сообщения (сохранено, ошибка, скопировано) — поверх ленты справа внизу, места в окне не занимают
+        self._sess_status = tk.Label(body, text="", bg=CARD_HI, fg=FAINT, font=(FONT, 9), padx=8, pady=2)
+        self._sess_status_job = None
         # полоса запроса разрешения: текст слева, кнопки «Разрешить» и «Отклонить» столбиком справа
         self._sess_perm = tk.Frame(right, bg=BG)
         btns = tk.Frame(self._sess_perm, bg=BG)
@@ -184,8 +188,6 @@ class SessionsMixin:
                                       justify="left", wraplength=560, padx=12, pady=8)
         self._sess_perm_lb.pack(side="left", fill="both", expand=True, padx=(0, 8))
         self._sess_build_input(right)
-        self._sess_status = tk.Label(right, text="", bg=BG, fg=FAINT, font=(FONT, 9), anchor="w", padx=16)
-        self._sess_status.pack(fill="x", side="bottom")
         self._sess_rows, self._sess_rows_key = {}, None
         for wdg in (self._sess_input, self._sess_text):  # файлы из Проводника — путями в сообщение
             ui_feed.accept_files(wdg, self._sess_add_files)
@@ -224,6 +226,7 @@ class SessionsMixin:
         self._sess_closed_hdr = tk.Label(self._sess_list, bg=CARD, fg=MUTED, font=(FONT, 9, "bold"), anchor="w",
                                          padx=14, pady=8, cursor="hand2")
         self._sess_closed_hdr.bind("<Button-1>", lambda e: self._sess_toggle_closed())
+        self._sess_closed_hdr.bind("<Button-3>", lambda e: self._sess_closed_menu(e.x_root, e.y_root))
         self._sess_closed_hdr.bind("<MouseWheel>", self._sess_list_wheel)
         self._sess_closed_hdr.bind("<Enter>", lambda e: self._sess_closed_hdr.config(fg=FG))
         self._sess_closed_hdr.bind("<Leave>", lambda e: self._sess_closed_hdr.config(fg=MUTED))
@@ -235,7 +238,7 @@ class SessionsMixin:
         сессии; строка 2 — «агент · модель · уровень · режим ▾» (щелчок — выбор), папка, аккаунт · номер;
         строка 3 — навыки, MCP, правила — только если что-то есть."""
         head = self._sess_head = tk.Frame(right, bg=BG)
-        head.pack(fill="x", padx=16, pady=(12, 2))
+        head.pack(fill="x", padx=16, pady=(12, 0))
         self._sess_close_btn = FlatButton(head, T("Закрыть"), self._sess_do_close)
         Tooltip(self._sess_close_btn, lambda: T("Остановить агента; позже сессию можно продолжить сообщением"))
         self._sess_cancel_btn = FlatButton(head, T("Прервать"), self._sess_do_cancel)
@@ -253,37 +256,36 @@ class SessionsMixin:
                               lambda e: self._sess_sel and self._sess_rename(self._sess_sel, head=True))
         chips = self._sess_chips = tk.Frame(right, bg=BG)
         chips.pack(fill="x", padx=16)
+        # справа — агент и аккаунт · номер; слева ссылки: модель · уровень · режим ▾ (синим) и папка (жёлтым)
+        self._sess_who_lb = tk.Label(chips, bg=BG, fg=MUTED, font=(FONT, 9), anchor="e")
+        self._sess_who_lb.pack(side="right")
         self._sess_cfg_lb = tk.Label(chips, bg=BG, font=(FONT, 9), anchor="w")
         _link(self._sess_cfg_lb, BLUE, lambda e: self._sess_sel and self._sess_config_menu(
             self._sess_sel, e.widget.winfo_rootx(), e.widget.winfo_rooty() + e.widget.winfo_height() + 2),
             lambda: T("Модель, уровень размышлений и режим — щёлкните, чтобы сменить"))
         self._sess_cfg_lb.pack(side="left")
         self._sess_dir_lb = tk.Label(chips, bg=BG, font=(FONT, 9), anchor="w")
-        _link(self._sess_dir_lb, MUTED, lambda e: self._sess_open_folder(self._sess_cwd()),
+        _link(self._sess_dir_lb, YELLOW, lambda e: self._sess_open_folder(self._sess_cwd()),
               lambda: T("Открыть в Проводнике: {path}", path=self._sess_cwd()))
-        self._sess_acct_lb = tk.Label(chips, bg=BG, fg=MUTED, font=(FONT, 9), anchor="w")
         self._sess_extra = tk.Label(right, text="", bg=BG, fg=FAINT, font=(FONT, 8), anchor="w", padx=16)
         Tooltip(self._sess_extra, self._sess_extra_tip)
 
     def _sess_build_input(self, right):
         inp = tk.Frame(right, bg=BG)
-        inp.pack(fill="x", side="bottom", padx=16, pady=(0, 14))
+        inp.pack(fill="x", side="bottom", padx=16, pady=(0, 12))
         self._sess_inp_row = inp
-        side = tk.Frame(inp, bg=BG)  # справа столбиком: «Цитировать» (есть выделение в ленте), ниже 📎 и ➤
-        side.pack(side="right", anchor="s")
-        self._sess_quote_btn = FlatButton(side, T("Цитировать"), self._sess_quote)
-        Tooltip(self._sess_quote_btn, lambda: T("Вставить выделенный в ленте текст в сообщение как цитату"))
-        row = self._sess_btn_row = tk.Frame(side, bg=BG)
-        row.pack(fill="x")
-        self._sess_attach_btn = FlatButton(row, "📎", self._sess_attach)
+        # справа столбиком: 📎 над ➤ (владелец 01.12.2026; «Цитировать» — только в меню правой кнопки ленты)
+        side = tk.Frame(inp, bg=BG)
+        side.pack(side="right", fill="y")
+        self._sess_attach_btn = FlatButton(side, "📎", self._sess_attach)
         self._sess_attach_btn.config(font=(FONT, 12), padx=9, pady=2)
-        self._sess_attach_btn.pack(side="left")
+        self._sess_attach_btn.pack(side="top", fill="x")
         Tooltip(self._sess_attach_btn, lambda: T("Добавить файлы — агенту уйдут пути к ним (файлы можно и "
                                                  "перетащить в окно)"))
         # «Отправить» — компактный значок; подсказка про Enter — у него (владелец 01.12.2026)
-        self._sess_send_btn = FlatButton(row, "➤", self._sess_do_send, bg=BLUE, fg="white", hover=SEND_HI)
-        self._sess_send_btn.config(font=(FONT, 12), padx=11, pady=2)
-        self._sess_send_btn.pack(side="left", padx=(6, 0))
+        self._sess_send_btn = FlatButton(side, "➤", self._sess_do_send, bg=BLUE, fg="white", hover=SEND_HI)
+        self._sess_send_btn.config(font=(FONT, 12), padx=9, pady=2)
+        self._sess_send_btn.pack(side="bottom", fill="x")
         Tooltip(self._sess_send_btn, lambda: T("Отправить сообщение (Enter); Shift+Enter — новая строка"))
         self._sess_input = tk.Text(inp, height=3, bg=CARD, fg=FG, insertbackground=FG, relief="flat", wrap="word",
                                    font=(FONT, 10), padx=10, pady=6, highlightthickness=1,
@@ -295,6 +297,33 @@ class SessionsMixin:
         self._sess_input.bind("<Shift-Return>", lambda e: (self._sess_input.insert("insert", "\n"),
                                                            self._sess_input.see("insert"), "break")[2])
         edit_support(self._sess_input)  # Ctrl+C/V/X/A при любой раскладке и контекстное меню
+        self._sess_inp_on = None
+
+    def _sess_input_state(self, on):
+        """Поле ввода, 📎 и ➤ — неактивны, если сессия не выбрана (владелец 01.12.2026)."""
+        if self._sess_inp_on == on:
+            return
+        self._sess_inp_on = on
+        self._sess_input.config(state="normal" if on else "disabled", bg=CARD if on else BG,
+                                highlightcolor=BLUE if on else LINE, cursor="xterm" if on else "arrow")
+        for b, bg, fg, hover in ((self._sess_attach_btn, CARD_HI, FG, "#2a2f3a"),
+                                 (self._sess_send_btn, BLUE, "white", SEND_HI)):
+            b._bg, b._hover = (bg, hover) if on else (CARD, CARD)
+            b.config(bg=b._bg, fg=fg if on else FAINT, cursor="hand2" if on else "arrow")
+
+    def _sess_say(self, text, color=FAINT):
+        """Сообщение внизу ленты справа; через STATUS_MS — прячется."""
+        lb = self._sess_status
+        job, self._sess_status_job = self._sess_status_job, None
+        if job:
+            lb.after_cancel(job)
+        lb.config(text=text, fg=color)
+        if not text:
+            lb.place_forget()
+            return
+        lb.place(in_=self._sess_text, relx=1.0, rely=1.0, x=-14, y=-6, anchor="se")
+        tk.Misc.lift(lb)
+        self._sess_status_job = lb.after(STATUS_MS, lambda: self._sess_say(""))
 
     def close_sessions(self):
         w, self.sessions_win = self.sessions_win, None
@@ -322,6 +351,28 @@ class SessionsMixin:
         self.s["sessions_closed_open"] = not self.s.get("sessions_closed_open")
         self._sess_list_render()
         self._sess_view_render()
+
+    def _sess_closed_menu(self, x, y):
+        """Правая кнопка на группе «Закрытые» — «Удалить все закрытые» (владелец 01.12.2026)."""
+        return popup_menu(self._sess_list, x, y, [(T("Удалить все закрытые"), lambda: self.delete_closed_sessions(
+            near=(x, y)), True, lambda: T("Удалить все закрытые сессии вместе с их лентами"))])
+
+    def delete_closed_sessions(self, near=None):
+        ids = [s.id for s in H.HUB.all() if s.state == "closed"]
+        if not ids:
+            return
+
+        def go():
+            def work():
+                for sid in ids:
+                    try:
+                        H.HUB.delete(sid, "владелец")
+                    except Exception:
+                        pass
+            threading.Thread(target=work, name="sess-delete-closed", daemon=True).start()
+        self.confirm(None, T("Удалить все закрытые сессии?"),
+                     T("Закрытых сессий: {n}. Они будут удалены вместе с лентами — продолжить их будет нельзя.",
+                       n=len(ids)), go, near=near or self.root.winfo_pointerxy())
 
     def _sess_list_wheel(self, e):
         cv = self._sess_list_cv
@@ -383,11 +434,13 @@ class SessionsMixin:
         line.pack(fill="x")
         agent = tk.Label(line, bg=CARD, fg=MUTED, font=(FONT, 8), anchor="w")
         agent.pack(side="left")
+        dot = tk.Label(line, text="·", bg=CARD, fg=MUTED, font=(FONT, 8))
+        dot.pack(side="left", padx=4)
         model = tk.Label(line, bg=CARD, font=(FONT, 8), anchor="w")
-        model.pack(side="left", padx=(4, 0))
+        model.pack(side="left")
         owner = tk.Label(box, bg=CARD, fg=FAINT, font=(FONT, 8), anchor="w")
         owner.pack(fill="x")
-        parts = (row, box, top, name, st, title, line, agent, model, owner)
+        parts = (row, box, top, name, st, title, line, agent, dot, model, owner)
         for wdg in parts:
             wdg.bind("<Button-1>", lambda e, i=s.id: self._sess_select(i))
             wdg.bind("<Button-3>", lambda e, i=s.id: self._sess_menu(i, e.x_root, e.y_root))
@@ -414,7 +467,7 @@ class SessionsMixin:
         _set(r["name"], text=s.info["name"] + (f" · {num}" if num else ""), fg=FAINT if closed else FG)
         _set(r["st"], text=text, fg=color)
         _set(r["agent"], text=AGENT_NAMES.get(s.info.get("kind"), "agy"))
-        _set(r["model"], text="·  " + session_model(s) + "  ▾")
+        _set(r["model"], text=session_model(s) + " ▾")
         title = s.info.get("title") or T("без названия")
         _set(r["title"], text=title if len(title) <= 40 else title[:39] + "…", fg=FAINT if closed else MUTED)
         _set(r["owner"], text=T("запустил: {who}", who=s.info.get("owner") or "—") + "  ·  " + (s.info.get("started") or "")[5:16])
@@ -527,7 +580,7 @@ class SessionsMixin:
                 try:
                     s.rename(text)
                 except Exception as e:
-                    _set(self._sess_status, text=str(e), fg=RED)
+                    self._sess_say(str(e), RED)
             self._sess_list_render()
             self._sess_view_render()
         ent.bind("<Return>", lambda e: (done(True), "break")[1])
@@ -543,13 +596,13 @@ class SessionsMixin:
         try:
             os.startfile(cwd)
         except OSError as e:
-            _set(self._sess_status, text=str(e), fg=RED)
+            self._sess_say(str(e), RED)
 
     def _sess_copy_id(self, sid):
         w = self.sessions_win or self.root
         w.clipboard_clear()
         w.clipboard_append(sid)
-        _set(self._sess_status, text=T("ID сессии скопирован: {id}", id=sid), fg=FAINT)
+        self._sess_say(T("ID сессии скопирован: {id}", id=sid), FAINT)
 
     def _sess_select(self, sid):
         self._sess_sel = sid
@@ -596,8 +649,7 @@ class SessionsMixin:
     def _sess_view_render(self):
         s = self._sess_current()
         has = s is not None
-        for b in (self._sess_attach_btn,):
-            _set(b, fg=FG if has else FAINT)
+        self._sess_input_state(has)
         if not has:
             _set(self._sess_title, text=T("Сессия не выбрана"))
             self._sess_head_buttons(())  # сессий нет — прерывать и закрывать нечего
@@ -614,18 +666,15 @@ class SessionsMixin:
         else:
             self._sess_head_buttons(("close", "cancel") if s.state in ("working", "permission") else ("close",))
         # строка 2: агент · модель · уровень · режим ▾, папка, аккаунт · номер (модель — нынешняя, не модель запуска)
-        _set(self._sess_cfg_lb, text="  ·  ".join((AGENT_NAMES.get(s.info.get("kind"), "agy"), session_model(s),
-                                                    session_mode(s))) + "  ▾")
+        _set(self._sess_cfg_lb, text=session_model(s) + "  ·  " + session_mode(s) + " ▾")
+        _set(self._sess_who_lb, text=AGENT_NAMES.get(s.info.get("kind"), "agy") + "  ·  " + s.info["name"]
+             + (f" · {num}" if num else ""))
         cwd = snap.get("cwd") or ""
         _set(self._sess_dir_lb, text="📁 " + (os.path.basename(cwd.rstrip("\\/")) or cwd))
         if cwd and not self._sess_dir_lb.winfo_manager():
-            self._sess_dir_lb.pack(side="left", padx=(16, 0), before=self._sess_acct_lb if
-                                   self._sess_acct_lb.winfo_manager() else None)
+            self._sess_dir_lb.pack(side="left", padx=(16, 0))
         elif not cwd and self._sess_dir_lb.winfo_manager():
             self._sess_dir_lb.pack_forget()
-        _set(self._sess_acct_lb, text=s.info["name"] + (f" · {num}" if num else ""))
-        if not self._sess_acct_lb.winfo_manager():
-            self._sess_acct_lb.pack(side="left", padx=(16, 0))
         if not self._sess_chips.winfo_manager():
             self._sess_chips.pack(fill="x", padx=16, after=self._sess_head)
         # строка 3 — только если есть навыки, MCP-серверы или правила (подробно — в подсказке)
@@ -642,7 +691,7 @@ class SessionsMixin:
             p = snap["pending_permission"]
             _set(self._sess_perm_lb, text=T("Агент просит разрешения: {what}", what=short_request(p["title"])))
             if not self._sess_perm.winfo_ismapped():
-                self._sess_perm.pack(fill="x", padx=16, pady=(0, 8), before=self._sess_inp_row)
+                self._sess_perm.pack(fill="x", padx=16, pady=(0, GAP), before=self._sess_inp_row)
         else:
             self._sess_perm.pack_forget()
         with s.lock:
@@ -655,15 +704,6 @@ class SessionsMixin:
             return self._sess_text.get("sel.first", "sel.last").strip()
         except tk.TclError:
             return ""
-
-    def _sess_quote_sync(self):
-        """«Цитировать» видна, только пока в ленте что-то выделено."""
-        show = bool(self._sess_selected_text())
-        btn = self._sess_quote_btn
-        if show and not btn.winfo_ismapped():
-            btn.pack(fill="x", pady=(0, 6), before=self._sess_btn_row)
-        elif not show and btn.winfo_ismapped():
-            btn.pack_forget()
 
     def _sess_quote(self):
         """Выделенное в ленте — в поле ввода цитатой: строки с «> », после — новая строка для своего текста."""
@@ -679,6 +719,8 @@ class SessionsMixin:
         inp.focus_set()
 
     def _sess_attach(self):
+        if not self._sess_current():
+            return
         paths = filedialog.askopenfilenames(parent=self.sessions_win, title=T("Файлы для агента"))
         if paths:
             self._sess_add_files(list(paths))
@@ -686,7 +728,7 @@ class SessionsMixin:
     def _sess_add_files(self, paths):
         """Файлы (📎 или перетаскиванием) — их пути в поле ввода, каждый своей строкой; агент читает файлы сам."""
         text = ui_feed.paths_text(paths)
-        if not text or not self.sessions_win:
+        if not text or not self.sessions_win or not self._sess_current():
             return
         inp = self._sess_input
         cur = inp.get("1.0", "end-1c")
@@ -696,7 +738,7 @@ class SessionsMixin:
         inp.see("end")
         inp.mark_set("insert", "end")
         inp.focus_set()
-        _set(self._sess_status, text=T("Добавлено файлов: {n}", n=len(paths)), fg=FAINT)
+        self._sess_say(T("Добавлено файлов: {n}", n=len(paths)), FAINT)
 
     # ------------------------------------------------ действия владельца (в потоке: продолжение сессии ждёт agy)
     def _sess_run(self, fn, done_text=None):
@@ -711,10 +753,10 @@ class SessionsMixin:
             except Exception as e:
                 msg, color = str(e), RED
             try:
-                self.root.after(0, lambda: self.sessions_win and _set(self._sess_status, text=msg, fg=color))
+                self.root.after(0, lambda: self.sessions_win and self._sess_say(msg, color))
             except (RuntimeError, tk.TclError):
                 pass
-        _set(self._sess_status, text=T("…"), fg=FAINT)
+        self._sess_say(T("…"), FAINT)
         threading.Thread(target=work, name="sess-action", daemon=True).start()
 
     def _sess_do_send(self):

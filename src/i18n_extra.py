@@ -636,4 +636,8 @@ ROWS = {
     "Code copied": ("Code kopiert", "Code copié", "代码已复制"),
     "Files for the agent": ("Dateien für den Agenten", "Fichiers pour l’agent", "给智能体的文件"),
     "Files added: {n}": ("Dateien hinzugefügt: {n}", "Fichiers ajoutés : {n}", "已添加文件：{n}"),
+    "Delete all closed": ("Alle geschlossenen löschen", "Supprimer toutes les fermées", "删除所有已关闭"),
+    "Delete all closed sessions together with their feeds": ("Alle geschlossenen Sitzungen samt Verlauf löschen", "Supprimer toutes les sessions fermées avec leur fil", "删除所有已关闭的会话及其记录"),
+    "Delete all closed sessions?": ("Alle geschlossenen Sitzungen löschen?", "Supprimer toutes les sessions fermées ?", "删除所有已关闭的会话？"),
+    "Closed sessions: {n}. They will be deleted with their feeds — they can't be continued.": ("Geschlossene Sitzungen: {n}. Sie werden samt Verlauf gelöscht und lassen sich nicht fortsetzen.", "Sessions fermées : {n}. Elles seront supprimées avec leur fil — impossible de les reprendre.", "已关闭的会话：{n} 个。它们将连同记录一起删除，无法再继续。"),
 }
