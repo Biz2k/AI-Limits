@@ -66,15 +66,19 @@ class Links:
             return next((x for x in self.items.values() if x["state"] == "active" and sid in x["sessions"]), None)
 
     def busy(self, sess):
-        """Связанная сессия для wait_sessions «работает», пока связка идёт и никто не ждёт решения."""
+        """Связанная сессия для wait_sessions «работает», пока связка идёт и никто не ждёт решения.
+        «suspended» (процесса нет: перезапуск AI Limits, простой) — остановка только у той сессии, чьего ответа
+        связка ждёт; ждущую пересылки (проверяющий до первой пересылки) пересылка сама возобновит (send → start)
+        — замечание оркестратора 02.12.2026: wait_sessions на связку отдавал простаивающего проверяющего сразу."""
         link = self.active_for(sess.id)
         if not link:
             return False
         for sid in link["sessions"]:
             try:
-                if self.hub.get(sid).state in STOP_STATES:
-                    return False
+                st = self.hub.get(sid).state
             except S.SessionError:
+                return False
+            if st in STOP_STATES and (st != "suspended" or sid == link["expect"]):
                 return False
         return True
 

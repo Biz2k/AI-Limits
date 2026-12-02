@@ -655,6 +655,26 @@ def test_mcp_tools():
     check(li["state"] == "stopped" and "ручное" in li["reason"],
           "своё сообщение в связанную сессию после пересылок — связка остановлена")
     tool("cancel_turn", session=pair[1])
+    # проверяющий без процесса (suspended — перезапуск AI Limits) до первой пересылки — связка всё равно «работает»
+    # (замечание оркестратора 02.12.2026), пересылка его возобновляет; без процесса тот, чьего ответа ждут, — будит
+    tool("link_sessions", sessions=pair)
+    rr.stop(suspend=True)
+    tool("send_message", session=pair[0], text="SLOW", wait=False)
+    _, ws = tool("wait_sessions", sessions=pair, timeout_s=2)
+    check(rr.state == "suspended" and not ws["ready"] and sorted(ws["working"]) == sorted(pair),
+          f"связка: проверяющий suspended до первой пересылки — wait_sessions считает обе работающими ({ws})")
+    ra.stop(suspend=True)
+    _, ws = tool("wait_sessions", sessions=pair, timeout_s=5)
+    check(pair[0] in [x["session"] for x in ws["ready"]] and ra.snapshot()["link"]["state"] == "active",
+          f"связка: без процесса автор, чьего ответа ждут, — wait_sessions будит оркестратора ({ws})")
+    tool("unlink_sessions", link=pair[0])
+    tool("link_sessions", sessions=pair)
+    rr.stop(suspend=True)
+    tool("send_message", session=pair[0], text="write code", wait=False)
+    _, ws = tool("wait_sessions", sessions=pair, timeout_s=30)
+    li = rr.snapshot()["link"]
+    check(li["state"] == "done" and "[approved]" in li["reason"] and rr.state == "idle",
+          f"связка: пересылка возобновила проверяющего без процесса, связка дошла до [approved] ({li['reason']})")
     for s in pair:
         tool("close_session", session=s)
     # фоновые задачи MCP (новый протокол, только Claude Code; владелец 02.12.2026)
