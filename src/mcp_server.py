@@ -38,6 +38,18 @@ WAIT_S = 120          # сколько ждать ответа агента по
 
 SERVER = {"name": "ai-limits", "version": version.__version__}
 PROTOCOLS = ("2025-06-18", "2025-03-26", "2024-11-05")
+# Новый протокол MCP (без initialize, всё — в _meta запроса) с расширением фоновых задач (SEP-2663): только для
+# Claude Code (владелец 02.12.2026, опыт того же дня: Claude Code и приложение Claude заканчивают ход и сами будят
+# модель, когда задача готова). Codex и agy новый протокол знают, но фоновые задачи у них не проверены — им
+# server/discover отвечает «нет такого метода», и они работают по-старому (initialize).
+MODERN = "2026-07-28"
+TASKS_EXT = "io.modelcontextprotocol/tasks"
+META_CLIENT = "io.modelcontextprotocol/clientInfo"
+META_CAPS = "io.modelcontextprotocol/clientCapabilities"
+AGENT_TASK = "com.anthropic/agent-task"  # _meta задачи у Claude Code: что модель видит сразу
+TASK_WAIT_S = 6 * 3600   # сколько фоновое wait_sessions ждёт, если timeout_s не задан
+TASK_TTL_S = 24 * 3600   # сколько помнить задачу после создания
+TASK_POLL_MS = 2000
 INSTRUCTIONS = (
     "Runs sub-agents under the owner's saved accounts, several at once: Gemini and other models through the "
     "Antigravity CLI (agy) on Google accounts, Codex on ChatGPT accounts and Claude Code on Claude accounts — "
@@ -66,8 +78,9 @@ INSTRUCTIONS = (
     "(and allow rules). Before sending a session a task that changes files, check its mode and rules: a session in "
     "plan mode or told not to change anything cannot do it — change them first or start another session. Report a "
     "session's work to the owner only after its answer has come. Before splitting work across several "
-    "sessions read `orchestration_guide` (the same text is the MCP prompt `orchestrate`); wait for several sessions "
-    "at once with `wait_sessions`. An account marked `you_run_on_it` is most likely your own: its limits are shared "
+    "sessions read `orchestration_guide` (the same text is the MCP prompt `orchestrate`); wait for sessions with "
+    "`wait_sessions`, not with timers or repeated get_session — in Claude Code it runs in the background: start the "
+    "sessions with wait=false, call wait_sessions, end your turn, and the result arrives as a new message. An account marked `you_run_on_it` is most likely your own: its limits are shared "
     "with you — use it for sessions only with the owner's agreement. `move_session` moves a session to another account "
     "of the same agent and keeps its conversation.")
 
@@ -183,7 +196,10 @@ TOOLS = [
      "inputSchema": _obj({"all": {"type": "boolean", "default": False}}), "annotations": {"readOnlyHint": True}},
     {"name": "wait_sessions", "description": "Wait until any of the listed sessions stops working (answered, waits "
      "for a permission, error or closed) and return those sessions with their answers; the others are listed as "
-     "still working. Use it after starting several sessions with wait=false instead of polling each one.",
+     "still working. Use it after starting several sessions with wait=false instead of polling each one or setting "
+     "timers. In Claude Code it runs as a background task: call it, end your turn, and the result comes to you as a "
+     "new message when a session stops (default wait up to 6 hours); elsewhere it waits up to timeout_s.",
+     "execution": {"taskSupport": "optional"},
      "inputSchema": _obj({"sessions": {"type": "array", "items": {"type": "string"},
                                        "description": "Session ids to wait for (default: your open sessions)."},
                           "timeout_s": {"type": "integer", "default": WAIT_S, "description": "How long to wait, seconds."}}),
@@ -514,27 +530,113 @@ def tool_list_sessions(args):
                          for s in H.HUB.all(include_closed=bool(args.get("all")))]}
 
 
-def tool_wait_sessions(args):
-    """Ждать первую освободившуюся из сессий (аналог swarm_wait у роя Antigravity): как только хоть одна не
-    «работает» — вернуть такие со снимками, остальные — списком."""
+def _wait_targets(args):
     ids = args.get("sessions")
     if ids:
-        ss = [_mcp_session(i) for i in ids]
-    else:
-        me = _client()
-        ss = [s for s in H.HUB.all(include_closed=False) if s.info.get("owner") == me]
-        if not ss:
-            raise S.SessionError("открытых сессий нет — укажите sessions")
-    end = time.time() + max(0, args.get("timeout_s") or WAIT_S)
+        return [_mcp_session(i) for i in ids]
+    me = _client()
+    ss = [s for s in H.HUB.all(include_closed=False) if s.info.get("owner") == me]
+    if not ss:
+        raise S.SessionError("открытых сессий нет — укажите sessions")
+    return ss
+
+
+def tool_wait_sessions(args, ss=None, stop=None, default_wait=WAIT_S):
+    """Ждать первую освободившуюся из сессий (аналог swarm_wait у роя Antigravity): как только хоть одна не
+    «работает» — вернуть такие со снимками, остальные — списком. stop — threading.Event (отмена фоновой задачи)."""
+    ss = ss if ss is not None else _wait_targets(args)
+    end = time.time() + max(0, args.get("timeout_s") or default_wait)
     while True:
         ready = [s for s in ss if s.state not in ("starting", "working")]
-        if ready or time.time() >= end:
+        if ready or time.time() >= end or (stop is not None and stop.is_set()):
             break
         time.sleep(0.3)
     out = {"ready": [dict(s.snapshot(), mine=s.info.get("owner") == _client()) for s in ready],
            "working": [s.id for s in ss if s not in ready]}
     if not ready:
         out["note"] = "none finished yet — call wait_sessions again"
+    return out
+
+
+# ---------------------------------------------------------------- фоновые задачи MCP (SEP-2663, только Claude Code)
+TASKS = {}  # taskId → {"status", "created", "updated", "result", "stop", "client", "at"}
+_TASKS_LOCK = threading.Lock()
+
+
+def _iso(t):
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
+
+
+def _task_view(t):
+    return {"taskId": t["id"], "status": t["status"], "createdAt": _iso(t["at"]), "lastUpdatedAt": _iso(t["updated"]),
+            "ttlMs": TASK_TTL_S * 1000, "pollIntervalMs": TASK_POLL_MS}
+
+
+def _purge_tasks():
+    with _TASKS_LOCK:
+        for tid in [k for k, t in TASKS.items() if time.time() - t["at"] > TASK_TTL_S]:
+            t = TASKS.pop(tid)
+            t["stop"].set()
+
+
+def _wants_task(params):
+    """Клиент нового протокола объявил в этом вызове расширение фоновых задач (Claude Code — только там, где сам
+    умеет их вести: интерактивный терминал и приложение Claude; в -p и SDK — нет)."""
+    caps = ((params.get("_meta") or {}).get(META_CAPS) or {})
+    return TASKS_EXT in (caps.get("extensions") or {})
+
+
+def start_wait_task(args, client):
+    """wait_sessions фоновой задачей: сразу ответ-задача, ожидание — в потоке; результат забирает сам клиент
+    (tasks/get) и будит модель. Неверные сессии — ошибка сразу, без задачи."""
+    ss = _wait_targets(args)
+    _purge_tasks()
+    now = time.time()
+    t = {"id": secrets.token_hex(16), "status": "working", "at": now, "updated": now, "result": None,
+         "stop": threading.Event(), "client": client}
+    with _TASKS_LOCK:
+        TASKS[t["id"]] = t
+
+    def run():
+        _CTX.client = client
+        try:
+            res = _result(tool_wait_sessions(args, ss, t["stop"], TASK_WAIT_S))
+        except S.SessionError as e:
+            res = _result(f"ошибка: {e}", error=True)
+        except Exception as e:  # noqa: BLE001 — задача не должна оставаться «working» навсегда
+            res = _result(f"ошибка: {type(e).__name__}: {e}", error=True)
+        if t["status"] == "working":
+            t.update(result=res, status="completed", updated=time.time())
+
+    threading.Thread(target=run, name=f"mcp-task-{t['id'][:8]}", daemon=True).start()
+    names = ", ".join(s.info.get("title") or s.id for s in ss)
+    return dict(_task_view(t), resultType="task", _meta={AGENT_TASK: {"modelImmediateResponse": (
+        f"Waiting in the background for: {names}. End your turn now and do not poll or set timers: as soon as one "
+        "of them stops working (answers, asks for a permission, fails or is closed) its result is delivered to you "
+        "as a new message.")}})
+
+
+def task_request(method, params):
+    """tasks/get, tasks/result, tasks/cancel, tasks/list; None — задачи нет."""
+    if method == "tasks/list":
+        with _TASKS_LOCK:
+            return {"tasks": [_task_view(t) for t in TASKS.values()]}
+    with _TASKS_LOCK:
+        t = TASKS.get(params.get("taskId"))
+    if t is None:
+        return None
+    if method == "tasks/cancel":
+        if t["status"] == "working":
+            t["stop"].set()
+            t.update(status="cancelled", updated=time.time())
+        return _task_view(t)
+    if method == "tasks/result":
+        while t["status"] == "working":
+            time.sleep(0.3)
+        return t["result"] or _result("задача отменена", error=True)
+    out = dict(_task_view(t), resultType="task")  # tasks/get
+    if t["status"] == "completed":
+        out["result"] = t["result"]
     return out
 
 
@@ -573,12 +675,25 @@ def _result(obj, error=False):
 
 def handle(msg, client=None):
     """Один запрос JSON-RPC → ответ (или None для уведомлений). client — имя клиента MCP (кто запускает сессии)."""
-    _CTX.client = client
     mid, method, params = msg.get("id"), msg.get("method"), msg.get("params") or {}
+    meta_client = ((params.get("_meta") or {}).get(META_CLIENT) or {}).get("name") if isinstance(params, dict) else None
+    client = client or (str(meta_client)[:60] if meta_client else None)  # новый протокол: имя — в каждом запросе
+    _CTX.client = client
     if mid is None:  # уведомление (notifications/initialized и т. п.)
         return None
     try:
-        if method == "initialize":
+        if method == "server/discover":
+            if "claude" not in (client or "").lower():  # остальным — прежний протокол (initialize)
+                return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32601, "message": f"method not found: {method}"}}
+            result = {"supportedVersions": [MODERN], "serverInfo": SERVER, "instructions": INSTRUCTIONS,
+                      "capabilities": {"tools": {"listChanged": False}, "prompts": {"listChanged": False},
+                                       "extensions": {TASKS_EXT: {}}},
+                      "ttlMs": 0, "cacheScope": "private"}
+        elif method in ("tasks/get", "tasks/result", "tasks/cancel", "tasks/list"):
+            result = task_request(method, params)
+            if result is None:
+                return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32602, "message": "unknown task"}}
+        elif method == "initialize":
             v = params.get("protocolVersion")
             result = {"protocolVersion": v if v in PROTOCOLS else PROTOCOLS[0], "serverInfo": SERVER,
                       "capabilities": {"tools": {"listChanged": False}, "prompts": {"listChanged": False}},
@@ -607,7 +722,10 @@ def handle(msg, client=None):
                 if missing or unknown:
                     raise ValueError(", ".join((["нет: " + ", ".join(missing)] if missing else [])
                                                + (["лишние: " + ", ".join(unknown)] if unknown else [])))
-                result = _result(HANDLERS[name](args))
+                if name == "wait_sessions" and _wants_task(params):
+                    result = start_wait_task(args, client)
+                else:
+                    result = _result(HANDLERS[name](args))
             except S.SessionError as e:
                 result = _result(f"ошибка: {e}", error=True)
             except (KeyError, TypeError, ValueError) as e:

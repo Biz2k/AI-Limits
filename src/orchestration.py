@@ -117,7 +117,9 @@ requests, whatever the mode: approve them only when they are inside the brief.
 
 - Start the sessions without waiting (`start_session` with `prompt` and `wait: false`), then wait for them together
   with `wait_sessions` (it returns as soon as any of the listed sessions stops working). Do not poll each session in a
-  loop.
+  loop and do not set timers or scheduled wake-ups for it. In Claude Code `wait_sessions` runs as a background task:
+  call it and end your turn — you stay free for the owner, and the result arrives as a new message when a session
+  stops. Elsewhere it waits up to `timeout_s`; call it again if nothing finished yet.
 - When a session is ready, read its answer and decide: accept it, send it back with what is wrong (`send_message`),
   or pass the result on to the next session. Pass facts and file paths, not whole transcripts.
 - Hand an idle session its next piece by `send_message` instead of opening a new one: it keeps its context. If the

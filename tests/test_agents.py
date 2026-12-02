@@ -551,6 +551,53 @@ def test_mcp_tools():
     check(ws["ready"] and ws["ready"][0]["state"] != "working", "wait_sessions: после прерывания — готова")
     r, err = tool("wait_sessions", sessions=["nope"])
     check(r["isError"], "wait_sessions: неизвестная сессия — ошибка")
+    # фоновые задачи MCP (новый протокол, только Claude Code; владелец 02.12.2026)
+    meta = {M.META_CLIENT: {"name": "claude-code"}, M.META_CAPS: {"extensions": {M.TASKS_EXT: {}}}}
+    d = M.handle({"jsonrpc": "2.0", "id": "d1", "method": "server/discover", "params": {"_meta": meta}})["result"]
+    check(d["supportedVersions"] == [M.MODERN] and M.TASKS_EXT in d["capabilities"]["extensions"]
+          and "wait_sessions" in d["instructions"], "server/discover от Claude Code: новый протокол и фоновые задачи")
+    d = M.handle({"jsonrpc": "2.0", "id": "d2", "method": "server/discover",
+                  "params": {"_meta": {M.META_CLIENT: {"name": "codex-mcp-client"}}}})
+    check(d["error"]["code"] == -32601, "server/discover от Codex — «нет метода»: прежний протокол")
+    wt = next(t for t in call("tools/list")["result"]["tools"] if t["name"] == "wait_sessions")
+    check(wt["execution"] == {"taskSupport": "optional"}, "wait_sessions: объявлен как фоновая задача")
+    _, slow2 = tool("start_session", account="Alpha", cwd=WORK, title="slow2", prompt="SLOW", wait=False)
+    r = M.handle({"jsonrpc": "2.0", "id": 77, "method": "tools/call", "params": {
+        "name": "wait_sessions", "arguments": {"sessions": [slow2["session"]]}, "_meta": meta}})["result"]
+    tid = r["taskId"]
+    check(r["resultType"] == "task" and r["status"] == "working" and r["pollIntervalMs"] > 0
+          and "End your turn" in r["_meta"][M.AGENT_TASK]["modelImmediateResponse"],
+          "wait_sessions с расширением tasks: сразу ответ-задача, модели — «закончи ход»")
+    g = call("tasks/get", {"taskId": tid})["result"]
+    check(g["status"] == "working" and "result" not in g, "tasks/get: пока работает — без результата")
+    tool("cancel_turn", session=slow2["session"])
+    for _ in range(50):
+        g = call("tasks/get", {"taskId": tid})["result"]
+        if g["status"] != "working":
+            break
+        time.sleep(0.2)
+    body = json.loads(g["result"]["content"][0]["text"])
+    check(g["status"] == "completed" and body["ready"][0]["session"] == slow2["session"]
+          and body["ready"][0]["owner"] == "MCP" and not g["result"]["isError"],
+          "tasks/get: сессия остановилась — completed с результатом wait_sessions")
+    check(call("tasks/result", {"taskId": tid})["result"]["structuredContent"]["ready"]
+          and tid in [t["taskId"] for t in call("tasks/list")["result"]["tasks"]], "tasks/result и tasks/list")
+    tool("send_message", session=slow2["session"], text="SLOW", wait=False)
+    r2 = M.handle({"jsonrpc": "2.0", "id": 78, "method": "tools/call", "params": {
+        "name": "wait_sessions", "arguments": {"sessions": [slow2["session"]]}, "_meta": meta}})["result"]
+    c = call("tasks/cancel", {"taskId": r2["taskId"]})["result"]
+    check(c["status"] == "cancelled" and call("tasks/get", {"taskId": "nope"})["error"]["code"] == -32602,
+          "tasks/cancel; неизвестная задача — ошибка")
+    r3 = M.handle({"jsonrpc": "2.0", "id": 79, "method": "tools/call", "params": {
+        "name": "wait_sessions", "arguments": {"sessions": ["nope"]}, "_meta": meta}})["result"]
+    check(r3.get("isError") and "resultType" not in r3, "фоновое wait_sessions с неверной сессией — ошибка сразу")
+    r4 = M.handle({"jsonrpc": "2.0", "id": 80, "method": "tools/call", "params": {
+        "name": "wait_sessions", "arguments": {"sessions": [slow2["session"]], "timeout_s": 1},
+        "_meta": {M.META_CLIENT: {"name": "claude-code"}}}})["result"]
+    check("resultType" not in r4 and "again" in json.loads(r4["content"][0]["text"])["note"],
+          "без расширения tasks в вызове (claude -p, SDK) — обычное ожидание")
+    tool("cancel_turn", session=slow2["session"])
+    tool("close_session", session=slow2["session"])
     for x in (slow, fast):
         tool("close_session", session=x["session"])
     # move_session (владелец 01.12.2026): на другой аккаунт того же агента, разговор сохраняется (session/load)
@@ -612,7 +659,8 @@ def test_mcp_tools():
         r, err = tool("configure_session", session=sid, **bad)
         check(r["isError"] and words in err, f"configure_session: отказ {bad or 'без полей'} — {err}")
     _, ls = tool("list_sessions")
-    check([s["session"] for s in ls["sessions"]] == [sid], "list_sessions: открытые")
+    check([s["session"] for s in ls["sessions"]] == [sid],
+          f"list_sessions: открытые ({[(s['title'], s['state']) for s in ls['sessions']]})")
     _, st = tool("close_session", session=sid)
     check(st["state"] == "closed" and tool("list_sessions")[1]["sessions"] == [], "close_session")
     check(len(tool("list_sessions", all=True)[1]["sessions"]) >= 1, "list_sessions all — и закрытые")
