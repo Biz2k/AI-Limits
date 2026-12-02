@@ -603,7 +603,8 @@ def test_mcp_tools():
     _, rv = tool("start_session", account="b", cwd=WORK, title="reviewer")
     pair = [au["session"], rv["session"]]
     _, lk = tool("link_sessions", sessions=pair, max_rounds=3, forward_now=True)
-    check(lk["state"] == "active" and lk["sessions"] == pair and lk["until"] == "[approved]", "link_sessions: связка создана")
+    check(lk["state"] == "active" and lk["sessions"] == pair and lk["until"] == "[approved]"
+          and "wait_sessions" in lk["next"], "link_sessions: связка создана, в next — ждать через wait_sessions")
     _, ws = tool("wait_sessions", sessions=pair, timeout_s=30)
     ra, rr = H.HUB.get(pair[0]), H.HUB.get(pair[1])
     li = rr.snapshot()["link"]
@@ -701,6 +702,20 @@ def test_mcp_tools():
         "_meta": {M.META_CLIENT: {"name": "claude-code"}}}})["result"]
     check("resultType" not in r4 and "again" in json.loads(r4["content"][0]["text"])["note"],
           "без расширения tasks в вызове (claude -p, SDK) — обычное ожидание")
+    # подсказка, как ждать (владелец 02.12.2026: оркестратор ставил фоновый sleep): фон — только Claude Code
+    r5 = M.handle({"jsonrpc": "2.0", "id": 81, "method": "tools/call", "params": {
+        "name": "send_message", "arguments": {"session": slow2["session"], "text": "more", "wait": False},
+        "_meta": meta}})["result"]["structuredContent"]
+    _, r6 = tool("send_message", session=slow2["session"], text="more", wait=False)
+    _, r7 = tool("get_session", session=slow2["session"])
+    check(r5["next"] == M.WAIT_BG and "end your turn" in r5["next"] and "sleep" in r5["next"]
+          and r6["next"] == M.WAIT_FG and "only in Claude Code" in r6["next"] and "note" not in r5
+          and "next" not in r7 and "wait_sessions" in r7["note"],
+          "send_message wait=false: в next — как ждать; фон — только с расширением tasks (Claude Code), иначе — "
+          "повторять wait_sessions")
+    check("Only in Claude Code" in M.INSTRUCTIONS and "Codex, Antigravity" in M.INSTRUCTIONS
+          and "Claude Code only" in M.orchestration.GUIDE and "a background sleep in a shell is a timer too" in wt["description"],
+          "инструкции, навык и описание wait_sessions: фон — только Claude Code, sleep — тоже таймер")
     tool("cancel_turn", session=slow2["session"])
     tool("close_session", session=slow2["session"])
     for x in (slow, fast):

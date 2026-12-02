@@ -80,8 +80,10 @@ INSTRUCTIONS = (
     "plan mode or told not to change anything cannot do it — change them first or start another session. Report a "
     "session's work to the owner only after its answer has come. Before splitting work across several "
     "sessions read `orchestration_guide` (the same text is the MCP prompt `orchestrate`); wait for sessions with "
-    "`wait_sessions`, not with timers or repeated get_session — in Claude Code it runs in the background: start the "
-    "sessions with wait=false, call wait_sessions, end your turn, and the result arrives as a new message. Do not "
+    "`wait_sessions`, not with sleep, background shell commands, timers or repeated get_session. Only in Claude Code "
+    "(interactive terminal and the Claude app) it runs in the background: start the sessions with wait=false, call "
+    "wait_sessions, end your turn, and the result arrives as a new message. In Codex, Antigravity and other clients "
+    "it waits up to timeout_s — call it again while sessions are still working. Do not "
     "relay answers between sessions yourself: chain them with `link_sessions` (author → reviewer and back until "
     "[approved]) or pass them with send_message include_answers. An account marked `you_run_on_it` is most likely your own: its limits are shared "
     "with you — use it for sessions only with the owner's agreement. `move_session` moves a session to another account "
@@ -236,8 +238,11 @@ TOOLS = [
     {"name": "wait_sessions", "description": "Wait until any of the listed sessions stops working (answered, waits "
      "for a permission, error or closed) and return those sessions with their answers; the others are listed as "
      "still working. Use it after starting several sessions with wait=false instead of polling each one or setting "
-     "timers. In Claude Code it runs as a background task: call it, end your turn, and the result comes to you as a "
-     "new message when a session stops (default wait up to 6 hours); elsewhere it waits up to timeout_s.",
+     "timers (a background sleep in a shell is a timer too). Only in Claude Code (interactive terminal and the Claude "
+     "app) it runs as a background task: call it, end your turn, and the result comes to you as a new message when "
+     "a session stops (default wait up to 6 hours). In Codex, Antigravity and other clients it waits up to "
+     "timeout_s (keep it below your client's tool-call time limit) — call it again while sessions are still "
+     "working.",
      "execution": {"taskSupport": "optional"},
      "inputSchema": _obj({"sessions": {"type": "array", "items": {"type": "string"},
                                        "description": "Session ids to wait for (default: your open sessions)."},
@@ -264,6 +269,22 @@ CLIENTS = {}              # Mcp-Session-Id → имя клиента из initia
 
 def _client():
     return getattr(_CTX, "client", None) or "MCP"
+
+
+WAIT_BG = ("Now call wait_sessions for these sessions and end your turn: in your client it runs as a background task "
+           "and the result arrives as a new message when a session stops. Do not wait with sleep, background shell "
+           "commands, scheduled wake-ups, timers or repeated get_session — a background sleep is a timer too. Notes "
+           "of yours saying that wait_sessions times out are outdated.")
+WAIT_FG = ("Wait with wait_sessions: in your client it waits up to timeout_s (keep it below your client's time limit "
+           "for a tool call) and returns 'none finished yet' if no session stopped — then call it again. Background "
+           "waiting that wakes you by itself works only in Claude Code (interactive terminal and the Claude app), not "
+           "in your client. Do not use sleep or timers instead of wait_sessions.")
+
+
+def _wait_hint():
+    """Что делать дальше, пока сессии работают (владелец 02.12.2026: оркестратор ставил фоновый sleep вместо
+    wait_sessions). Фон — только у клиента, объявившего в этом вызове расширение задач (Claude Code)."""
+    return WAIT_BG if getattr(_CTX, "bg", False) else WAIT_FG
 
 
 def _ns(args, **extra):
@@ -349,7 +370,7 @@ def _snap(sess, wait, timeout, events=0):
         snap = sess.snapshot(events)
     snap["mine"] = sess.info.get("owner") == _client()
     if snap["state"] == "working":
-        snap["note"] = "still working — call get_session with wait_s"
+        snap["note"] = "still working — wait for it with wait_sessions (not sleep, timers or repeated get_session)"
     return snap
 
 
@@ -530,8 +551,16 @@ def tool_start_session(args):
     sess = _start(args)
     if args.get("prompt"):
         sess.send(args["prompt"], _client())
-    return _own_warning(sess, _with_worktree(sess, _snap(sess, args.get("wait", True) and bool(args.get("prompt")),
-                                                         args.get("timeout_s") or WAIT_S)))
+    snap = _snap(sess, args.get("wait", True) and bool(args.get("prompt")), args.get("timeout_s") or WAIT_S)
+    return _own_warning(sess, _with_worktree(sess, _working_hint(snap)))
+
+
+def _working_hint(snap):
+    """Сессия ещё работает — в ответ подсказку, как ждать (wait_sessions, а не таймеры)."""
+    if snap.get("state") in ("starting", "working"):
+        snap.pop("note", None)  # «ждать» объясняет next
+        snap["next"] = _wait_hint()
+    return snap
 
 
 def tool_send_message(args):
@@ -542,14 +571,14 @@ def tool_send_message(args):
         ans = (other.last_response or "").strip() or "(no answer yet)"
         text += f"\n\n--- Answer of session «{other.info.get('title') or other.id}» ({other.id}) ---\n{ans}"
     sess.send(text, _client())
-    return _snap(sess, args.get("wait", True), args.get("timeout_s") or WAIT_S)
+    return _working_hint(_snap(sess, args.get("wait", True), args.get("timeout_s") or WAIT_S))
 
 
 def tool_link_sessions(args):
     x = H.HUB.links.link([_mcp_session(s).id for s in args["sessions"]], args.get("back", True), args.get("until"),
                          args.get("max_rounds") or 3, args.get("note") or "", owner=_client(),
                          forward_now=bool(args.get("forward_now")))
-    return H.HUB.links.info(x["sessions"][0]) | {"started": True}
+    return H.HUB.links.info(x["sessions"][0]) | {"started": True, "next": _wait_hint()}
 
 
 def tool_unlink_sessions(args):
@@ -651,7 +680,7 @@ def tool_wait_sessions(args, ss=None, stop=None, default_wait=WAIT_S):
     out = {"ready": [dict(s.snapshot(), mine=s.info.get("owner") == _client()) for s in ready],
            "working": [s.id for s in ss if s not in ready]}
     if not ready:
-        out["note"] = "none finished yet — call wait_sessions again"
+        out["note"] = "none finished yet — call wait_sessions again (not sleep or timers)"
     return out
 
 
@@ -816,6 +845,7 @@ def handle(msg, client=None):
             schema = next(t["inputSchema"] for t in TOOLS if t["name"] == name)
             missing = [k for k in schema["required"] if args.get(k) in (None, "")]
             unknown = [k for k in args if k not in schema["properties"]]
+            _CTX.bg = _wants_task(params)
             try:
                 if missing or unknown:
                     raise ValueError(", ".join((["нет: " + ", ".join(missing)] if missing else [])

@@ -120,9 +120,15 @@ requests, whatever the mode: approve them only when they are inside the brief.
 
 - Start the sessions without waiting (`start_session` with `prompt` and `wait: false`), then wait for them together
   with `wait_sessions` (it returns as soon as any of the listed sessions stops working). Do not poll each session in a
-  loop and do not set timers or scheduled wake-ups for it. In Claude Code `wait_sessions` runs as a background task:
-  call it and end your turn — you stay free for the owner, and the result arrives as a new message when a session
-  stops. Elsewhere it waits up to `timeout_s`; call it again if nothing finished yet.
+  loop and do not set timers or scheduled wake-ups for it — a `sleep` run in the background of a shell is a timer
+  too. How `wait_sessions` waits depends on your client:
+  - **Claude Code only** (interactive terminal and the Claude app): it runs as a background task — call it and end
+    your turn; you stay free for the owner, and the result arrives as a new message when a session stops. Notes of
+    yours from before this saying that it times out are outdated.
+  - **Codex, Antigravity and other clients:** there is no background waiting yet. It waits up to `timeout_s` (keep it
+    below your client's time limit for a tool call) and answers "none finished yet" if no session stopped — call it
+    again.
+  The answers of `start_session`, `send_message` and `link_sessions` say in `next` how to wait in your client.
 - When a session is ready, read its answer and decide: accept it, send it back with what is wrong (`send_message`),
   or pass the result on to the next session. Pass facts and file paths, not whole transcripts.
 - Do not be the postman. For an author–reviewer loop, chain the sessions once with `link_sessions` (sessions:
