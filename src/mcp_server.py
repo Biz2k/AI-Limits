@@ -61,8 +61,11 @@ INSTRUCTIONS = (
     "your app restarts, `list_sessions` shows your open sessions. Never ask a sub-agent to run /logout. "
     "The sub-agents' 'agents' are agy models: `list_models` gives an account's models and their thinking levels "
     "(agy --agent profiles are not used in sessions) — do not ask a sub-agent to run agy commands for that; "
-    "start_session and get_session show the model, level and mode the session really has (`config`); "
-    "`configure_session` changes them (and allow rules) in an open session. Before splitting work across several "
+    "start_session and get_session show the model, level and mode the session really has (`config`, with "
+    "`mode_means` — what the mode allows) and its standing instructions (`rules`); `configure_session` changes them "
+    "(and allow rules). Before sending a session a task that changes files, check its mode and rules: a session in "
+    "plan mode or told not to change anything cannot do it — change them first or start another session. Report a "
+    "session's work to the owner only after its answer has come. Before splitting work across several "
     "sessions read `orchestration_guide` (the same text is the MCP prompt `orchestrate`); wait for several sessions "
     "at once with `wait_sessions`. An account marked `you_run_on_it` is most likely your own: its limits are shared "
     "with you — use it for sessions only with the owner's agreement. `move_session` moves a session to another account "
@@ -148,11 +151,15 @@ TOOLS = [
      "inputSchema": _obj(dict(_SID, wait_s={"type": "integer", "default": 0},
                               events={"type": "integer", "default": 20, "description": "How many recent events."}),
                          ["session"]), "annotations": {"readOnlyHint": True}},
-    {"name": "configure_session", "description": "Change an open session's model, thinking level, permission mode "
-     "or allow rules (only the fields you pass). Checked like start_session; allow rules apply at once, the rest "
-     "from the next message — a running turn is not interrupted. A new model without effort keeps the level if the "
-     "model has it. Returns the session with its `config`.",
-     "inputSchema": _obj(dict(_SID, **{k: _SET[k] for k in ("model", "effort", "mode", "allow")}), ["session"])},
+    {"name": "configure_session", "description": "Change a session's model, thinking level, permission mode, allow "
+     "rules or standing instructions (`rules`; \"\" withdraws them) — only the fields you pass. Checked like "
+     "start_session; allow rules apply at once, the rest from the next message — a running turn is not interrupted "
+     "(new instructions restart Codex and Claude Code with the conversation kept). The agent is told about a new mode "
+     "or new instructions at the start of its next message. A new model without effort keeps the level if the model "
+     "has it. Returns the session with its `config` and `rules`. Before giving a session work of another kind (for "
+     "example fixes after a review), check that its mode and rules allow it.",
+     "inputSchema": _obj(dict(_SID, **{k: _SET[k] for k in ("model", "effort", "mode", "allow", "rules")}),
+                         ["session"])},
     {"name": "move_session", "description": "Move a session to another account of the same agent, keeping its "
      "conversation (for example when the account's limits run low): the agent is restarted under the new account and "
      "continues where it was. Not while the agent is working. If the new account lacks the session's model, pass "
@@ -465,7 +472,7 @@ def tool_configure_session(args):
     sess = _mcp_session(args["session"])
     if args.get("effort") == "ultra" and sess.snapshot().get("agent") != "codex":
         raise S.SessionError("уровень ultra — только у Codex")
-    sess.reconfigure(_client(), **{k: args.get(k) for k in ("model", "effort", "mode", "allow")})
+    sess.reconfigure(_client(), **{k: args.get(k) for k in ("model", "effort", "mode", "allow", "rules")})
     return _snap(sess, False, 0)
 
 

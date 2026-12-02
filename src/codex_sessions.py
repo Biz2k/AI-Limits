@@ -316,6 +316,7 @@ def inner_command(cmd):
 
 class CodexSession(H.AcpSession):
     """Сессия Codex: тот же список, лента, разрешения и действия, что у сессии agy, но протокол app-server."""
+    MODE_TEXT = MODE_TEXT
 
     def __init__(self, hub, info, home=None, probe=False):
         self.probe = probe
@@ -575,6 +576,11 @@ class CodexSession(H.AcpSession):
     def _prompt(self, text, who, queued=False):
         if not queued:  # из очереди — в ленте оно уже есть (с пометкой queued), второй раз не писать (тестировщик)
             self._event("user", text, who=who)
+        if "rules" in self.cfg_dirty and self.proc and self.proc.poll() is None:
+            # инструкции разработчика Codex задаются только в thread/start / thread/resume — перезапуск с продолжением
+            if not self._restart():
+                return
+            self._event("note", "Codex перезапущен с новыми инструкциями")
         _, model, effort = self._choose()
         with self.lock:
             self.rid += 1
@@ -591,7 +597,7 @@ class CodexSession(H.AcpSession):
             # протокола thread/compact/start (проверено опытом 02.12.2026): ход сжатия, элемент contextCompaction
             self._send({"id": rid, "method": "thread/compact/start", "params": {"threadId": self.info["thread"]}})
             return
-        params = {"threadId": self.info["thread"], "input": [{"type": "text", "text": text}]}
+        params = {"threadId": self.info["thread"], "input": [{"type": "text", "text": self._with_note(text)}]}
         if effort:
             params["effort"] = effort
         if self.spec.get("model"):
@@ -600,6 +606,26 @@ class CodexSession(H.AcpSession):
             sandbox = MODES[self.spec.get("mode") or "default"][1]
             params["sandboxPolicy"] = {"type": "readOnly" if sandbox == "read-only" else "workspaceWrite"}
         self._send({"id": rid, "method": "turn/start", "params": params})
+
+    def _restart(self):
+        """Перезапуск app-server с thread/resume (разговор сохраняется) — для новых инструкций разработчика. Прежний
+        процесс уходит молча (self.proc = None до остановки — поток чтения не приостанавливает сессию)."""
+        with self.lock:
+            proc, self.proc = self.proc, None
+        if proc and proc.poll() is None:
+            try:
+                proc.stdin.close()
+                proc.wait(3)
+            except Exception:
+                pass
+            if proc.poll() is None:
+                subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], capture_output=True,
+                               creationflags=S.NO_WINDOW)
+        try:
+            self.start(resume=True)
+        except Exception:
+            return False
+        return True
 
     def _check_model(self, model, effort):
         check_model(self._account_info(), model, effort)

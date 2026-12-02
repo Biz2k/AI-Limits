@@ -269,7 +269,8 @@ def test_hub():
     conf = {r["config"]: r["value"] for r in acp_reports("session/set_config_option")}
     check(conf == {"model": "gemini-4-neon", "thought_level": "low", "mode": "plan"}, "модель, уровень, режим")
     check(sess.snapshot()["config"] == {"model": "gemini-4-neon", "thought_level": "low", "mode": "plan",
-                                        "thought_levels": ["low", "medium", "high", "xhigh"]},
+                                        "thought_levels": ["low", "medium", "high", "xhigh"],
+                                        "mode_means": H.MODE_TEXT["plan"]},
           "config: что agy выставил в сессии и уровни её модели")
     ms = H.load_models("a@example.com")
     check([m["model"] for m in ms["models"]] == ["gemini-4-neon", "gemini-4-carbon", "gemini-pro-orchestrator",
@@ -563,9 +564,24 @@ def test_mcp_tools():
     _, st = tool("send_message", session=sid, text="after cfg")
     time.sleep(0.3)
     rep = [(x["config"], x["value"]) for x in acp_reports("session/set_config_option")[n_cfg:]]
-    check(rep == [("model", "gemini-4-carbon"), ("mode", "plan")] and st["last_response"] == "echo: after cfg"
+    check(rep == [("model", "gemini-4-carbon"), ("mode", "plan")] and st["last_response"].startswith("echo: [AI Limits")
+          and "'plan' — read-only" in st["last_response"] and st["last_response"].endswith("after cfg")
           and H.HUB.get(sid).config()["model"] == "gemini-4-carbon" and H.HUB.get(sid).config()["thought_level"] == "medium",
-          "agy: set_config_option перед ходом — модель и режим; уровень agy оставил свой (medium)")
+          "agy: set_config_option перед ходом — модель и режим; уровень agy оставил свой (medium); агенту — заметка о режиме")
+    check(st["config"]["mode_means"].startswith("read-only"), "снимок: config.mode_means — что значит режим")
+    _, st = tool("send_message", session=sid, text="after note")
+    check(st["last_response"] == "echo: after note", "заметка — один раз")
+    _, st = tool("configure_session", session=sid, rules="Только чтение, ничего не меняй.")
+    md = os.path.join(H.HUB.get(sid).home, ".gemini", "GEMINI.md")
+    check(open(md, encoding="utf-8").read() == "Только чтение, ничего не меняй." and st["rules"].startswith("Только чтение")
+          and "инструкции заменены" in H.HUB.get(sid).events[-1]["text"], "configure_session rules (agy): GEMINI.md сразу, rules в снимке")
+    _, st = tool("send_message", session=sid, text="after rules")
+    check('replaced with: "Только чтение, ничего не меняй."' in st["last_response"] and st["last_response"].endswith("after rules"),
+          "agy: агенту — заметка с новыми инструкциями")
+    _, st = tool("configure_session", session=sid, rules="")
+    check("rules" not in st and "rules" not in H.HUB.get(sid).spec, "rules \"\" — инструкции сняты")
+    _, st = tool("send_message", session=sid, text="after drop")
+    check("withdrawn" in st["last_response"], "агенту — заметка: инструкции сняты")
     n_cfg = len(acp_reports("session/set_config_option"))
     tool("configure_session", session=sid, model="gemini-4-neon", effort="low")
     _, st = tool("send_message", session=sid, text="after cfg 2")
@@ -772,8 +788,9 @@ def test_codex():
     sid = st["session"]
     check(st["state"] == "idle" and st["last_response"] == "echo: hi" and st["agent"] == "codex" and st["number"] == 1
           and st["config"] == {"model": "gpt-6.1-terra", "thought_level": "medium", "mode": "default",
-                               "thought_levels": ["low", "medium", "high", "xhigh", "max", "ultra"]},
-          "сессия Codex: ответ, модель по умолчанию, уровень medium")
+                               "thought_levels": ["low", "medium", "high", "xhigh", "max", "ultra"],
+                               "mode_means": C.MODE_TEXT["default"]} and st["rules"] == "be brief",
+          "сессия Codex: ответ, модель по умолчанию, уровень medium; rules в снимке")
     login = cx_reports("account/login/start")[-1]
     check(login["type"] == "chatgptAuthTokens" and login["token"] == prof_tok[-6:] and login["account"] == "acc-prof"
           and "refreshToken" not in " ".join(login["keys"]) and not cx_reports() == [] and
@@ -844,7 +861,8 @@ def test_codex():
     _, st = tool("send_message", session=sid, text="cfg")
     ts = cx_reports("turn/start")[-1]
     check(ts["model"] == "gpt-6-luna" and ts["effort"] == "high" and ts["sandbox"] == {"type": "readOnly"}
-          and st["last_response"] == "echo: cfg", "Codex: модель, уровень и песочница plan — в следующем ходе")
+          and "'plan' — read-only sandbox" in st["last_response"] and st["last_response"].endswith("cfg"),
+          "Codex: модель, уровень и песочница plan — в следующем ходе; агенту — заметка о режиме")
     _, st = tool("send_message", session=sid, text="cfg2")
     ts = cx_reports("turn/start")[-1]
     check(ts["model"] == "gpt-6-luna" and ts["effort"] == "high" and ts["sandbox"] is None, "и дальше — те же (песочница — один раз)")
@@ -853,6 +871,19 @@ def test_codex():
     tool("configure_session", session=sid, mode="default")
     tool("send_message", session=sid, text="cfg3")
     check(cx_reports("turn/start")[-1]["sandbox"] == {"type": "workspaceWrite"}, "режим default — песочница снова на запись")
+    n_res = len(cx_reports("thread/resume"))
+    _, st = tool("configure_session", session=sid, rules="Исправь находки сам.")
+    check(len(cx_reports("thread/resume")) == n_res and st["rules"] == "Исправь находки сам.",
+          "configure_session rules (Codex): без перезапуска до сообщения")
+    _, st = tool("send_message", session=sid, text="fix")
+    res = cx_reports("thread/resume")
+    check(len(res) == n_res + 1 and res[-1]["developerInstructions"] == "Исправь находки сам."
+          and res[-1]["sandbox"] == "workspace-write" and 'replaced with: "Исправь находки сам."' in st["last_response"]
+          and st["last_response"].endswith("fix") and any(e["kind"] == "note" and "новыми инструкциями" in e["text"]
+                                                          for e in sess.events),
+          "Codex: новые инструкции — перезапуск с thread/resume, агенту — заметка")
+    _, st = tool("send_message", session=sid, text="fix2")
+    check(len(cx_reports("thread/resume")) == n_res + 1 and st["last_response"] == "echo: fix2", "дальше без перезапуска и заметки")
     n_ts = len(cx_reports("turn/start"))
     _, st = tool("send_message", session=sid, text="/compact")
     check(st["state"] == "idle" and len(cx_reports("thread/compact/start")) == 1
@@ -1095,11 +1126,18 @@ def test_claude():
         _, st = tool("send_message", session=sid, text="cfg")
         a = cc_reports("start")[-1]["argv"]
         check(len(cc_reports("start")) == n + 1 and a[a.index("--model") + 1] == "opus" and a[a.index("--effort") + 1] == "high"
-              and a[a.index("--permission-mode") + 1] == "plan" and "--resume" in a and st["last_response"] == "echo: cfg"
+              and a[a.index("--permission-mode") + 1] == "plan" and "--resume" in a
+              and "'plan' — plans only" in st["last_response"] and st["last_response"].endswith("cfg")
               and any(e["kind"] == "note" and "перезапущен" in e["text"] for e in sess.events),
-              "Claude Code: перезапуск с --resume и новыми флагами перед сообщением")
+              "Claude Code: перезапуск с --resume и новыми флагами перед сообщением; агенту — заметка о режиме")
         _, st = tool("send_message", session=sid, text="cfg2")
-        check(len(cc_reports("start")) == n + 1, "дальше без перезапуска")
+        check(len(cc_reports("start")) == n + 1 and st["last_response"] == "echo: cfg2", "дальше без перезапуска и заметки")
+        tool("configure_session", session=sid, rules="Пиши тесты.")
+        _, st = tool("send_message", session=sid, text="go")
+        a = cc_reports("start")[-1]["argv"]
+        check(len(cc_reports("start")) == n + 2 and a[a.index("--append-system-prompt") + 1] == "Пиши тесты."
+              and "--resume" in a and 'replaced with: "Пиши тесты."' in st["last_response"],
+              "Claude Code: новые инструкции — перезапуск с --append-system-prompt, агенту — заметка")
         r, err = tool("configure_session", session=sid, model="haiku", effort="max")
         check(r["isError"] and "low, medium, high" in err, f"у haiku нет max — отказ ({err})")
         tool("configure_session", session=sid, effort="max")

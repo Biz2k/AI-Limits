@@ -117,7 +117,12 @@ does not stall on permissions; a `mode` (plan for read-only work); `rules` for s
   loop.
 - When a session is ready, read its answer and decide: accept it, send it back with what is wrong (`send_message`),
   or pass the result on to the next session. Pass facts and file paths, not whole transcripts.
-- Hand an idle session its next piece by `send_message` instead of opening a new one: it keeps its context.
+- Hand an idle session its next piece by `send_message` instead of opening a new one: it keeps its context. If the
+  next piece needs other rights (fixes after a review), check the session's `config.mode_means` and `rules` first:
+  a plan-mode session or one told "change nothing" cannot do it. Change both with `configure_session` (the agent is
+  told about the change in its next message), or start a session with a set made for the work.
+- Tell the owner what a session did only after its answer has come — not "it is fixing it now" when you have only
+  sent the message.
 - State `permission`: the session waits for an approval. Approve with `answer_permission` if the action is inside its
   brief; anything destructive or outside the plan — leave it to the owner and tell them. Whoever answers first wins.
 - State `error` or a reply about quota or rate limits: check `get_limits`, then move the session to another account

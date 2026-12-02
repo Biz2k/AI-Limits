@@ -288,6 +288,7 @@ def tool_view(name, inp):
 
 class ClaudeSession(H.AcpSession):
     """Сессия Claude Code: тот же список, лента, разрешения и действия, что у сессий agy и Codex."""
+    MODE_TEXT = MODE_TEXT
 
     def __init__(self, hub, info, home=None, probe=False):
         self.probe = probe
@@ -582,6 +583,7 @@ class ClaudeSession(H.AcpSession):
             if not self._restart():
                 return
             self._event("note", "Claude Code перезапущен с новыми настройками")
+        text = self._with_note(text)
         with self.lock:
             self.rid += 1
             self.turn = {"rid": f"turn-{self.rid}", "who": who, "text": [], "prompt": text}

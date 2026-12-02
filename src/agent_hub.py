@@ -241,8 +241,20 @@ def rule_allows(rules, tool):
     return False
 
 
+# Что режим значит на деле — в снимке сессии (`config.mode_means`) и в заметке агенту о смене режима (владелец
+# 02.12.2026: оркестратор не понял, что сессия в «плане» и править не может). У Codex и Claude Code — свои.
+MODE_TEXT = {
+    "default": "asks before file edits and commands that the allow rules do not cover",
+    "accept-edits": "file edits without asking, commands ask",
+    "auto": "file edits and safe commands without asking",
+    "plan": "read-only: plans and reads, makes no changes",
+}
+RULES_SHOWN = 400  # сколько знаков инструкций сессии показывать в снимке
+
+
 class AcpSession:
     """Одна сессия: процесс agy acp, лента событий, очередь сообщений, ожидающее разрешение."""
+    MODE_TEXT = MODE_TEXT
 
     def __init__(self, hub, info, home=None):
         self.hub, self.info, self.home = hub, info, home
@@ -577,20 +589,27 @@ class AcpSession:
             rid = self.rid
         self._set_state("working")
         self._send({"jsonrpc": "2.0", "id": rid, "method": "session/prompt", "params": {
-            "sessionId": self.info["acp_session"], "prompt": [{"type": "text", "text": text}]}})
+            "sessionId": self.info["acp_session"], "prompt": [{"type": "text", "text": self._with_note(text)}]}})
 
     # ---------------- смена модели, уровня, режима и правил открытой сессии (владелец 30.11.2026)
     def _check_model(self, model, effort):
         """Есть ли у аккаунта модель и уровень (agy; у Codex и Claude Code — своё)."""
         check_model(self.info["email"], model, effort)
 
-    def reconfigure(self, who, model=None, effort=None, mode=None, allow=None):
-        """Новые модель / уровень размышлений / режим разрешений / правила allow. Проверка — как при открытии сессии;
-        набор (session.json) меняется сразу, правила действуют сразу, остальное агент получает перед следующим ходом —
-        идущий ход не прерывается. Новая модель без уровня: прежний уровень остаётся, если он у неё есть."""
-        ch = {k: v for k, v in (("model", model), ("effort", effort), ("mode", mode), ("allow", allow)) if v is not None}
+    def reconfigure(self, who, model=None, effort=None, mode=None, allow=None, rules=None):
+        """Новые модель / уровень размышлений / режим разрешений / правила allow / инструкции (rules). Проверка — как
+        при открытии сессии; набор (session.json) меняется сразу, правила allow действуют сразу, остальное агент
+        получает перед следующим ходом — идущий ход не прерывается. Новая модель без уровня: прежний уровень остаётся,
+        если он у неё есть. О новом режиме и новых инструкциях агенту говорит заметка в начале следующего сообщения
+        (`_with_note`): сам он смену не видит (владелец 02.12.2026 — Codex после «Авто» держался прежнего «Ничего не
+        меняй» и песочницы только для чтения). Инструкции: agy — GEMINI.md сразу, Codex и Claude Code — перезапуск с
+        продолжением разговора перед следующим ходом."""
+        ch = {k: v for k, v in (("model", model), ("effort", effort), ("mode", mode), ("allow", allow),
+                                ("rules", rules)) if v is not None}
         if not ch:
-            raise S.SessionError("нечего менять: укажите model, effort, mode или allow")
+            raise S.SessionError("нечего менять: укажите model, effort, mode, allow или rules")
+        if "rules" in ch:
+            ch["rules"] = str(ch["rules"]).strip()
         if "mode" in ch and ch["mode"] not in S.MODES:
             raise S.SessionError(f"режим — один из: {', '.join(S.MODES)}")
         if "allow" in ch:
@@ -609,9 +628,15 @@ class AcpSession:
                     drop_effort = True
         with self.lock:
             self.spec.update(ch)
+            if "rules" in ch and not ch["rules"]:
+                self.spec.pop("rules", None)
             if drop_effort:
                 self.spec.pop("effort", None)
             self.cfg_dirty |= set(ch) - {"allow"}
+            note = dict(self.info.get("agent_note") or {})
+            note.update({k: True for k in ("mode", "rules") if k in ch})
+            if note:
+                self.info["agent_note"] = note
             cfg = dict(self.info.get("config") or {})
             for key, name in (("model", "model"), ("effort", "thought_level"), ("mode", "mode")):
                 if key in ch:
@@ -619,12 +644,66 @@ class AcpSession:
             if drop_effort:
                 cfg.pop("thought_level", None)
             self.info["config"] = cfg
+        if "rules" in ch:
+            self._write_rules()
         self._save()
-        parts = [f"{k} {v}" for k, v in ch.items() if k != "allow"] + (["allow: " + (", ".join(ch["allow"]) or "—")]
-                                                                       if "allow" in ch else [])
+        parts = [f"{k} {v}" for k, v in ch.items() if k not in ("allow", "rules")] + \
+            (["allow: " + (", ".join(ch["allow"]) or "—")] if "allow" in ch else []) + \
+            (["инструкции заменены" if ch["rules"] else "инструкции сняты"] if "rules" in ch else [])
         self._event("note", "настройки: " + "; ".join(parts) + ("" if ch.keys() == {"allow"} else
                                                                  " — со следующего сообщения"), who=who)
         return self.snapshot()
+
+    def _rules_text(self):
+        """Инструкции сессии: текст или содержимое файла, путь к которому указан в rules."""
+        r = self.spec.get("rules") or ""
+        if r and os.path.isfile(r):
+            try:
+                with open(r, encoding="utf-8-sig") as f:
+                    return f.read()
+            except OSError:
+                return r
+        return r
+
+    def _write_rules(self):
+        """agy: инструкции — GEMINI.md дома сессии (как при открытии: нет своих — GEMINI.md владельца)."""
+        if not self.home:
+            return
+        md = os.path.join(self.home, ".gemini", "GEMINI.md")
+        text = self._rules_text()
+        try:
+            os.makedirs(os.path.dirname(md), exist_ok=True)
+            own = os.path.join(S.REAL_HOME, ".gemini", "GEMINI.md")
+            if text:
+                with open(md, "w", encoding="utf-8") as f:
+                    f.write(text)
+            elif os.path.isfile(own):
+                with open(own, encoding="utf-8") as src, open(md, "w", encoding="utf-8") as f:
+                    f.write(src.read())
+            elif os.path.isfile(md):
+                os.remove(md)
+        except OSError as e:
+            self._event("error", f"GEMINI.md: {e}")
+
+    def _with_note(self, text):
+        """Текст хода с заметкой о сменённых режиме и инструкциях (один раз, перед первым ходом после смены)."""
+        with self.lock:
+            note = self.info.pop("agent_note", None)
+        if not note:
+            return text
+        parts = []
+        if note.get("mode"):
+            mode = self.spec.get("mode") or "default"
+            parts.append(f"the permission mode is now '{mode}' — {self.MODE_TEXT.get(mode, '')}")
+        if note.get("rules"):
+            rules = self._rules_text()
+            parts.append("your standing instructions are replaced with: \"" + rules + "\"" if rules else
+                         "your earlier standing instructions are withdrawn")
+        self._save()
+        self._event("note", "агенту сообщено о новых настройках")
+        return ("[AI Limits: the orchestrator changed this session's settings: " + "; ".join(parts) +
+                ". This replaces what you were told before about the mode, the sandbox and your instructions.]\n\n"
+                + text)
 
     def _apply_config(self):
         """agy: сменённые модель / уровень / режим — session/set_config_option по одному, с ожиданием ответа (как при
@@ -797,7 +876,13 @@ class AcpSession:
                     "last_response": self.last_response, "queued": len(self.queue), "agent": "agy"}
             cfg = self.config()
             if cfg:
+                mode = self.spec.get("mode") or cfg.get("mode") or "default"
+                if self.MODE_TEXT.get(mode):
+                    cfg["mode_means"] = self.MODE_TEXT[mode]
                 snap["config"] = cfg
+            rules = self._rules_text()
+            if rules:
+                snap["rules"] = rules if len(rules) <= RULES_SHOWN else rules[:RULES_SHOWN] + "…"
             if self.pending:
                 snap["pending_permission"] = {"title": self.pending["title"], "kind": self.pending["tool"].get("kind")}
             if events:
