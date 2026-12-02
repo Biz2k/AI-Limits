@@ -388,6 +388,16 @@ def test_hub():
           and H.inside(["x\\y.txt", "D:\\work\\z"], "D:\\work") and not H.inside(["..\\y"], "D:\\work")
           and H.dangerous("Stop-Service x") and H.dangerous("reg add HKCU\\x") and not H.dangerous("git status"),
           "безопасные команды (только чтение) и стоп-список")
+    # кусок файла по строкам, как читает Codex (замечание оркестратора 02.12.2026): чтение, а не «скобки»
+    check(H.safe_command("(Get-Content src\\Big.cs)[2280..2540]")
+          and H.safe_command('(Get-Content -Encoding UTF8 "D:\\x y\\F.cs")[10..80] | Select-String foo')
+          and H.safe_command("(gc a.txt)[5]")
+          and H.rule_allows(["command(Get-Content *)"], ex("(Get-Content src\\Big.cs)[1..50]"))
+          and not H.safe_command("(Get-Content $(Remove-Item x))[1..2]")
+          and not H.safe_command("(Get-Content a.cs; Remove-Item b)[1..2]")
+          and not H.safe_command("(Remove-Item a)[1..2]") and not H.safe_command("(Get-Content a.cs)[$i..3]")
+          and not H.safe_command("(Get-Content a.cs)[1..2]; Set-Content b x"),
+          "(Get-Content файл)[a..b] — чтение: «Авто» и правило Get-Content; подстановки и другие команды — нет")
     check(H.rule_allows(["command(dotnet *)"], {"kind": "execute", "rawInput": {"CommandLine": "dotnet build"}})
           and not H.rule_allows(["command(git)"], {"kind": "execute", "rawInput": {"CommandLine": "gitx"}})
           and H.rule_allows(["mcp(siemens-toolkit/*)"], {"name": "siemens-toolkit__tia_read"})
@@ -658,6 +668,9 @@ def test_mcp_tools():
     # проверяющий без процесса (suspended — перезапуск AI Limits) до первой пересылки — связка всё равно «работает»
     # (замечание оркестратора 02.12.2026), пересылка его возобновляет; без процесса тот, чьего ответа ждут, — будит
     tool("link_sessions", sessions=pair)
+    tool("configure_session", session=pair[1], rules="read files with rg -n", allow=["command(rg *)"])
+    check(rr.snapshot()["link"]["state"] == "active",
+          "configure_session у связанной сессии (правила, allow) связку не останавливает")
     rr.stop(suspend=True)
     tool("send_message", session=pair[0], text="SLOW", wait=False)
     _, ws = tool("wait_sessions", sessions=pair, timeout_s=2)

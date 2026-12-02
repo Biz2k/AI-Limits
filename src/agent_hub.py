@@ -250,12 +250,23 @@ DANGER = [re.compile(p, re.I) for p in (
     r"\b(stop-process|taskkill|kill)\b", r"\b(cipher)\s+/w",
 )]
 _DELETE = re.compile(r"^\s*(remove-item|rm|del|erase|rd|rmdir|ri)\b", re.I)
+# Кусок файла по строкам — так читает Codex: (Get-Content файл)[10..80] — только чтение (замечание оркестратора
+# 02.12.2026: со скобками команда не проходила ни «Авто», ни allow, каждое чтение ждало ручного разрешения).
+# Внутри скобок — одна команда чтения без переменных, подстановок и разделителей; индекс — числа.
+_READ_SLICE = re.compile(r"\(\s*((?:get-content|gc|cat|type)(?:\.exe)?\s+(?:\"[^\"$`]*\"|'[^']*'|[^()\[\]{}$`;|&<>@\"'\s]+|\s+)+?)"
+                         r"\s*\)\s*\[\s*-?\d+\s*(?:\.\.\s*-?\d+\s*)?\]", re.I)
+
+
+def unwrap_reads(cmd):
+    """(Get-Content файл)[a..b] → Get-Content файл: для разбора и правил это обычное чтение файла."""
+    return _READ_SLICE.sub(lambda m: m.group(1).strip(), cmd or "")
 
 
 def split_command(cmd):
     """Части команды по ; | && || и переводам строк (кавычки учитываются). None — в команде есть то, что может
-    выполнить скрытый код или писать в файл: $( ), ( ), { }, `, @( ), &, перенаправление > кроме >$null и 2>&1."""
-    parts, cur, q, i, s = [], [], None, 0, cmd or ""
+    выполнить скрытый код или писать в файл: $( ), ( ), { }, `, @( ), &, перенаправление > кроме >$null и 2>&1.
+    Чтение куска файла (Get-Content файл)[a..b] — не скобки, а обычный Get-Content (unwrap_reads)."""
+    parts, cur, q, i, s = [], [], None, 0, unwrap_reads(cmd)
     while i < len(s):
         c = s[i]
         if q:

@@ -188,7 +188,8 @@ TOOLS = [
      "owner's own message to a linked session, cancel or close) — see the session's `link` (state, reason, history). "
      "The chain starts with the first session's next answer: give it its task with send_message after linking "
      "(allowed before the first forward), or pass forward_now=true to forward the answer it already has. Tell the "
-     "reviewer in its brief what to check.",
+     "reviewer in its brief what to check. To steer a linked session without stopping the chain, use "
+     "configure_session: allow rules apply at once, new rules reach the agent with its next forwarded message.",
      "inputSchema": _obj({"sessions": {"type": "array", "items": {"type": "string"},
                                        "description": "Session ids in order, at least two: author first."},
                           "back": {"type": "boolean", "default": True,

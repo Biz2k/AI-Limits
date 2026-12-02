@@ -137,7 +137,9 @@ requests, whatever the mode: approve them only when they are inside the brief.
   approves, the rounds run out, someone answers `[blocked]` or a permission is needed. Brief the reviewer what to
   check and to start its answer with `[approved]` when nothing needs fixing. For a one-way pipeline (writer →
   tester) use back: false. To hand one session's result to another yourself, use `send_message` with
-  `include_answers` instead of retyping it. Writing into a linked session yourself stops the chain.
+  `include_answers` instead of retyping it. Writing into a linked session yourself stops the chain; to steer
+  one without stopping it (another way to run a command, a point to check), use `configure_session` — `allow`
+  rules apply at once, new `rules` reach the agent with its next forwarded message.
 - Hand an idle session its next piece by `send_message` instead of opening a new one: it keeps its context. If the
   next piece needs other rights (fixes after a review), check the session's `config.mode_means` and `rules` first:
   a plan-mode session or one told "change nothing" cannot do it. Change both with `configure_session` (the agent is
