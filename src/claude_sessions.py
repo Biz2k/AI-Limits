@@ -495,7 +495,7 @@ class ClaudeSession(H.AcpSession):
             return
         name, inp = req.get("tool_name") or "", req.get("input") or {}
         title, tool = tool_view(name, inp)
-        if H.rule_allows(self.spec.get("allow") or [], tool):
+        if H.rule_allows(self.spec.get("allow") or [], tool, self.spec.get("cwd")):
             self._answer_tool(rid, inp, True)
             self._event("permission", title, decision="allow", who="правило")
             return

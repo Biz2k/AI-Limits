@@ -80,17 +80,22 @@ _SET = {  # общая схема набора сессии
               "description": "Approved without asking in this session: command(git), command(dotnet *), "
                              "mcp(siemens-toolkit/*), read_file(D:\\\\Work), write_file(D:\\\\Work). Anything else waits "
                              "for answer_permission or the owner. unsandboxed(...) is refused. Codex: a command is "
-                             "matched without its PowerShell wrapper (Write-Output x, not pwsh -Command ...)."},
+                             "matched without its PowerShell wrapper (Write-Output x, not pwsh -Command ...). A "
+                             "compound command (; | && ||) is approved only when every part matches a rule; commands "
+                             "with $( ), ( ), { }, & or a redirect to a file never match; dangerous ones always ask."},
     "model": {"type": "string", "description": "Model id from list_models: agy, e.g. gemini-4-neon; Codex, e.g. "
               "gpt-6.1-terra; Claude Code, e.g. opus or sonnet (default — list_accounts)."},
     "effort": {"type": "string", "enum": list(S.EFFORTS) + ["ultra"],
                "description": "Thinking level; the levels of each model — list_models (agy: max is the same as "
                               "xhigh; ultra — Codex only)."},
     "mode": {"type": "string", "enum": list(S.MODES),
-             "description": "default = ask per permissions; accept-edits; auto = edits and safe commands; plan = no "
-                            "changes. Codex: default asks for every command and edit, accept-edits approves edits, auto "
-                            "approves edits and commands (AI Limits approves them; Codex sessions have no Windows "
-                            "sandbox), plan is read-only."},
+             "description": "Default auto. auto = edits and safe commands without asking (agy and Claude Code decide "
+                            "themselves; Codex: AI Limits approves edits inside the working folder and read-only "
+                            "commands, builds and tests from a list — the rest asks); default = ask per permissions; "
+                            "accept-edits = edits without asking; plan = read-only, no changes. Dangerous commands "
+                            "(recursive or outside-folder delete, git push/reset --hard, registry, services, …) always "
+                            "ask when the request reaches AI Limits, even with allow rules. Give authors auto, "
+                            "reviewers plan."},
     "rules": {"type": "string", "description": "Instructions for the session (agy — GEMINI.md, Codex — developer "
                                              "instructions, Claude Code — appended system prompt): text or a file "
                                              "path."},

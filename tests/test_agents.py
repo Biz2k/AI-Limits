@@ -370,6 +370,24 @@ def test_hub():
           and acp_reports("session/load")[-1]["token_email"] == "a@example.com",
           "send_message после close_session — продолжает сессию (вход записан заново)")
     again.close("Orch")
+    ex = lambda c: {"kind": "execute", "rawInput": {"command": c}}
+    check(H.rule_allows(["command(git *)", "command(Get-Content *)"], ex("git status; Get-Content a | rg x")) is False
+          and H.rule_allows(["command(git *)", "command(Get-Content *)", "command(rg *)"], ex("git status; Get-Content a | rg x"))
+          and not H.rule_allows(["command(git *)"], ex("git status; Remove-Item -Recurse D:\\x"))
+          and not H.rule_allows(["command(git *)"], ex("git push origin main"))
+          and not H.rule_allows(["command(Get-Content *)"], ex("Get-Content $(Remove-Item x)"))
+          and not H.rule_allows(["command(Remove-Item *)"], ex("Remove-Item D:\\other\\f.txt"), "D:\\work")
+          and H.rule_allows(["command(Remove-Item *)"], ex("Remove-Item D:\\work\\f.txt"), "D:\\work"),
+          "правила allow: составная — каждая часть под правило; опасное и скрытый код — никогда; удаление вне папки — нет")
+    check(H.safe_command("git log --oneline -3; Get-Content a.txt | Select-String 'x|y' 2>&1")
+          and H.safe_command("$c = Get-Content f; $c[3]") and H.safe_command("dotnet test -c Release")
+          and not H.safe_command("Get-Content a > b") and not H.safe_command("rg --pre cat x")
+          and not H.safe_command("git -c core.pager=x log") and not H.safe_command("for($i=0;$i -lt 3;$i++){ $c[$i] }")
+          and not H.safe_command("git commit -m x") and not H.safe_command("Set-Content a b")
+          and H.split_command("rg -n \"a;b|c\" f") == ["rg -n \"a;b|c\" f"]
+          and H.inside(["x\\y.txt", "D:\\work\\z"], "D:\\work") and not H.inside(["..\\y"], "D:\\work")
+          and H.dangerous("Stop-Service x") and H.dangerous("reg add HKCU\\x") and not H.dangerous("git status"),
+          "безопасные команды (только чтение) и стоп-список")
     check(H.rule_allows(["command(dotnet *)"], {"kind": "execute", "rawInput": {"CommandLine": "dotnet build"}})
           and not H.rule_allows(["command(git)"], {"kind": "execute", "rawInput": {"CommandLine": "gitx"}})
           and H.rule_allows(["mcp(siemens-toolkit/*)"], {"name": "siemens-toolkit__tia_read"})
@@ -787,10 +805,10 @@ def test_codex():
                  allow=["command(git)"], rules="be brief")
     sid = st["session"]
     check(st["state"] == "idle" and st["last_response"] == "echo: hi" and st["agent"] == "codex" and st["number"] == 1
-          and st["config"] == {"model": "gpt-6.1-terra", "thought_level": "medium", "mode": "default",
+          and st["config"] == {"model": "gpt-6.1-terra", "thought_level": "medium", "mode": "auto",
                                "thought_levels": ["low", "medium", "high", "xhigh", "max", "ultra"],
-                               "mode_means": C.MODE_TEXT["default"]} and st["rules"] == "be brief",
-          "сессия Codex: ответ, модель по умолчанию, уровень medium; rules в снимке")
+                               "mode_means": C.MODE_TEXT["auto"]} and st["rules"] == "be brief",
+          "сессия Codex: ответ, модель по умолчанию, уровень medium, режим по умолчанию auto; rules в снимке")
     login = cx_reports("account/login/start")[-1]
     check(login["type"] == "chatgptAuthTokens" and login["token"] == prof_tok[-6:] and login["account"] == "acc-prof"
           and "refreshToken" not in " ".join(login["keys"]) and not cx_reports() == [] and
@@ -921,18 +939,28 @@ def test_codex():
     check(lm["source"] == "asked codex now" and len(cx_reports("account/login/start")) == n_login + 1
           and set(os.listdir(root)) == dirs and not [d for d in os.listdir(S.DATA) if d.startswith("probe-")],
           "list_models refresh: спросил Codex без сессии и папки")
-    _, sa = tool("start_session", account="p", cwd=WORK, mode="auto", skills=["cs2"], prompt="PERM Remove-Item z")
+    _, sa = tool("start_session", account="p", cwd=WORK, mode="auto", skills=["cs2"],
+                 prompt="PERM git log --oneline -3; Get-Content a.txt | Select-String x")
     sauto = H.HUB.get(sa["session"])
     md = open(os.path.join(S.session_dir(sa["session"]), "home", "skills", "cs2", "SKILL.md"), "rb").read()
     check(md.startswith(b"---") and cx_reports("thread/start")[-1]["approvalPolicy"] == "untrusted"
           and sa["last_response"] == "allowed" and cx_reports("approval")[-1]["decision"] == "accept"
           and any(e["kind"] == "permission" and e.get("who") == "режим" for e in sauto.events),
-          "режим auto: Codex спрашивает, AI Limits разрешает сам; навык — без BOM (иначе Codex его не видит)")
+          "режим auto: составная команда только для чтения — AI Limits разрешает сам; навык — без BOM")
+    for cmd, why in (("Remove-Item z", "изменяющая команда"), ("git push origin main", "опасная (стоп-список)"),
+                     ("Get-Content a.txt > b.txt", "перенаправление в файл"),
+                     ("git status; Remove-Item -Recurse src", "составная с опасной частью")):
+        _, st4 = tool("send_message", session=sa["session"], text="PERM " + cmd)
+        check(st4["state"] == "permission", f"режим auto: {why} — ждёт решения")
+        tool("answer_permission", session=sa["session"], allow=False)
+    _, st4 = tool("send_message", session=sa["session"], text="EDIT " + os.path.join(WORK, "y.txt"))
+    check(st4["last_response"] == "allowed", "режим auto: правка внутри рабочей папки — сама")
     _, st4 = tool("send_message", session=sa["session"], text="EDIT D:\\y.txt")
-    check(st4["last_response"] == "allowed", "режим auto: правка — тоже сама")
+    check(st4["state"] == "permission", "режим auto: правка вне рабочей папки — ждёт решения")
+    tool("answer_permission", session=sa["session"], allow=False)
     tool("close_session", session=sa["session"])
-    _, se = tool("start_session", account="p", cwd=WORK, mode="accept-edits", prompt="EDIT D:\\z.txt")
-    check(se["last_response"] == "allowed", "accept-edits: правка разрешена сама")
+    _, se = tool("start_session", account="p", cwd=WORK, mode="accept-edits", prompt="EDIT sub\\z.txt")
+    check(se["last_response"] == "allowed", "accept-edits: правка в рабочей папке (относительный путь) разрешена сама")
     _, se = tool("send_message", session=se["session"], text="PERM Remove-Item q")
     check(se["state"] == "permission", "accept-edits: команда — ждёт решения")
     tool("answer_permission", session=se["session"], allow=False)

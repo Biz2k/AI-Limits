@@ -45,7 +45,9 @@ DEFAULT_EFFORT = "medium"  # владелец 29.11.2026
 # Режим набора → (approvalPolicy, sandbox) Codex. Песочница Windows у сессий не настроена (windowsSandbox/readiness —
 # notConfigured; настройка — на CODEX_HOME владельца), и без вопроса Codex команды отклоняет («rejected by policy» —
 # замечание тестировщика 29.11.2026, режим auto был approval never). Поэтому Codex всегда спрашивает, а режим решает
-# AI Limits (`AUTO_APPROVE`): accept-edits — правки сам, auto — правки и команды сам; правила allow — во всех режимах.
+# AI Limits (`AUTO_APPROVE`, `_mode_allows`): accept-edits — правки внутри рабочей папки сам, auto — ещё команды
+# только для чтения и сборки / тесты из списка (владелец 02.12.2026: не «одобрять всё» — песочницы нет); остальное
+# спрашивает; правила allow — во всех режимах; опасное (стоп-список) — всегда вопрос.
 MODES = {
     "default": ("untrusted", "workspace-write"),
     "accept-edits": ("untrusted", "workspace-write"),
@@ -55,8 +57,10 @@ MODES = {
 AUTO_APPROVE = {"accept-edits": ("edit",), "auto": ("edit", "execute")}
 MODE_TEXT = {  # для list_models: как режим ведёт себя на деле (замечание тестировщика 29.11.2026)
     "default": "asks for every command and file edit — the owner or the orchestrator answers; allow rules apply",
-    "accept-edits": "file edits are approved by AI Limits, commands ask; allow rules apply",
-    "auto": "file edits and commands are approved by AI Limits (Codex sessions have no Windows sandbox)",
+    "accept-edits": "file edits inside the working folder are approved by AI Limits, commands ask; allow rules apply",
+    "auto": "AI Limits approves file edits inside the working folder and read-only commands (reading, searching, "
+            "git status/log/diff/show, builds and tests from a list); other commands ask; allow rules apply "
+            "(Codex sessions have no Windows sandbox)",
     "plan": "read-only sandbox: no changes",
 }
 _PWSH = re.compile(r'^\s*"?[^"]*?(?:pwsh|powershell)(?:\.exe)?"?\s+(?:-NoProfile\s+)?-Command\s+(.*)$', re.I | re.S)
@@ -532,12 +536,13 @@ class CodexSession(H.AcpSession):
         if tool is None:
             self._send({"id": rid, "error": {"code": -32601, "message": "not supported"}})
             return
-        if tool["kind"] in ("execute", "edit") and H.rule_allows(self.spec.get("allow") or [], tool):
+        cwd = self.spec.get("cwd")
+        if tool["kind"] in ("execute", "edit") and H.rule_allows(self.spec.get("allow") or [], tool, cwd):
             self._send({"id": rid, "result": self._decision(method, params, True)})
             self._event("permission", title, decision="allow", who="правило")
             return
         mode = self.spec.get("mode") or "default"
-        if tool["kind"] in AUTO_APPROVE.get(mode, ()):
+        if self._mode_allows(mode, tool, cwd):
             self._send({"id": rid, "result": self._decision(method, params, True)})
             self._event("permission", title, decision="allow", who="режим")
             return
@@ -547,6 +552,20 @@ class CodexSession(H.AcpSession):
                             "params": params}
         self._event("permission", title, decision=None, tool_kind=tool["kind"])
         self._set_state("permission")
+
+    @staticmethod
+    def _mode_allows(mode, tool, cwd):
+        """Одобряет ли режим сам (песочницы Windows у сессий нет — поэтому не «всё подряд»): accept-edits и auto —
+        правки внутри рабочей папки; auto — ещё команды только для чтения и сборки / тесты из списка
+        (`agent_hub.safe_command`). Опасное (`agent_hub.dangerous`) — никогда."""
+        kinds = AUTO_APPROVE.get(mode, ())
+        raw = tool.get("rawInput") or {}
+        if tool["kind"] == "edit" and "edit" in kinds:
+            return H.inside([v for v in raw.values() if isinstance(v, str)], cwd)
+        if tool["kind"] == "execute" and "execute" in kinds:
+            cmd = str(raw.get("command") or "")
+            return H.safe_command(cmd) and not H.dangerous(cmd, cwd)
+        return False
 
     @staticmethod
     def _decision(method, params, allow):

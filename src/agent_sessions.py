@@ -59,6 +59,7 @@ CONFIG = os.path.join(".gemini", "config")
 TOKEN_FILE = os.path.join(CLI, "antigravity-oauth-token")
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
 MODES = ("default", "accept-edits", "auto", "plan")
+DEFAULT_MODE = "auto"  # сессия без заданного режима (владелец 02.12.2026); у Codex «Авто» — не «всё подряд»
 DEFAULTS = {"model": "gemini-4-neon", "effort": "medium"}  # уровень по умолчанию — medium (владелец 29.11.2026)
 # из настоящей папки agy в дом сессии — настройки (без разрешений), а не вход и не диалоги;
 # onboarding.json — пройдена ли первоначальная настройка (иначе новый дом показывает выбор цветовой схемы)

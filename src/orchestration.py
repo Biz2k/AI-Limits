@@ -108,7 +108,10 @@ A session starts fresh: it has not seen this conversation, the owner's request o
 
 Also pass: a `title` the owner will recognise; `cwd`; only the skills, MCP servers and plugins the piece needs
 (`catalog`); `allow` rules for routine commands it will run (for example `command(git)`, `command(dotnet *)`) so it
-does not stall on permissions; a `mode` (plan for read-only work); `rules` for standing instructions.
+does not stall on permissions; a `mode` — sessions start in `auto` unless you say otherwise: keep it for
+authors, give reviewers and readers `plan`; `rules` for standing instructions. Dangerous commands (recursive or
+outside-folder deletes, git push or reset --hard, registry, services) always come to you or the owner as permission
+requests, whatever the mode: approve them only when they are inside the brief.
 
 ## 5. Run the sessions
 

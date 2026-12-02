@@ -21,6 +21,7 @@ import datetime as dt
 import fnmatch
 import json
 import os
+import re
 import subprocess
 import threading
 import time
@@ -218,19 +219,168 @@ def model_options(spec, email):
     return model, EFFORT_ACP.get(effort) if effort else None
 
 
-def rule_allows(rules, tool):
+# ---------------- разбор команд: безопасные (только чтение) и опасные (владелец 02.12.2026)
+# Команды, которые только читают: в режиме «Авто» у Codex AI Limits одобряет их сам (у agy и Claude Code «Авто»
+# решают они сами). Имена — без регистра; у git — только перечисленные подкоманды.
+SAFE_COMMANDS = {
+    "get-content", "gc", "cat", "type", "select-string", "sls", "rg", "grep", "findstr", "get-childitem", "gci", "ls",
+    "dir", "get-item", "gi", "test-path", "resolve-path", "split-path", "join-path", "get-location", "pwd",
+    "get-date", "get-filehash", "get-command", "measure-object", "select-object", "sort-object", "format-table",
+    "format-list", "out-string", "out-null", "write-output", "echo", "write-host", "wc", "head", "tail", "where.exe",
+}
+GIT_SAFE = {"status", "log", "diff", "show", "rev-parse", "ls-files", "grep", "blame", "describe", "shortlog",
+            "cat-file"}
+BUILD_SAFE = (("dotnet", "build"), ("dotnet", "test"), ("pytest",), ("python", "-m", "pytest"), ("npm", "test"),
+              ("cargo", "build"), ("cargo", "test"), ("go", "build"), ("go", "test"), ("go", "vet"))
+UNSAFE_ARGS = re.compile(r"^(--output|--pre\b|--pre=|--open-files-in-pager)", re.I)  # пишут в файл / запускают
+# Опасное — всегда вопрос владельцу или оркестратору, даже в «Авто» и при подходящем правиле allow.
+DANGER = [re.compile(p, re.I) for p in (
+    r"\b(remove-item|rm|del|erase|rd|rmdir|ri)\b[^;|]*(\s-r\b|\s-recurse|\s/s\b|\s-rf\b|\s-fr\b)",
+    r"\bgit\s+(push|clean|rebase|filter-branch|update-ref|restore|reset\s+--hard|checkout\s+--|branch\s+-[dDmM]|"
+    r"stash\s+(drop|clear)|reflog\s+expire|gc\b)",
+    r"\b(format|diskpart|bcdedit|shutdown|restart-computer|stop-computer|vssadmin)\b",
+    r"\breg(\.exe)?\s+(add|delete|import|load|unload|restore)\b",
+    r"\b(set|new|remove|rename)-itemproperty\b", r"\b(hklm|hkcu|hkey_local_machine|hkey_current_user)\b",
+    r"\b(stop-service|set-service|new-service|remove-service|restart-service)\b",
+    r"\bsc(\.exe)?\s+(config|delete|stop|create|failure)\b",
+    r"\b(takeown|icacls|cacls|set-acl|set-executionpolicy|schtasks|register-scheduledtask|"
+    r"unregister-scheduledtask)\b",
+    r"\b(invoke-expression|iex)\b", r"\bnet(\.exe)?\s+(user|localgroup|share)\b",
+    r"\b(stop-process|taskkill|kill)\b", r"\b(cipher)\s+/w",
+)]
+_DELETE = re.compile(r"^\s*(remove-item|rm|del|erase|rd|rmdir|ri)\b", re.I)
+
+
+def split_command(cmd):
+    """Части команды по ; | && || и переводам строк (кавычки учитываются). None — в команде есть то, что может
+    выполнить скрытый код или писать в файл: $( ), ( ), { }, `, @( ), &, перенаправление > кроме >$null и 2>&1."""
+    parts, cur, q, i, s = [], [], None, 0, cmd or ""
+    while i < len(s):
+        c = s[i]
+        if q:
+            if c == q:
+                q = None
+            elif c == "$" and q == '"' and s[i + 1:i + 2] == "(":
+                return None
+            cur.append(c)
+        elif c in "'\"":
+            q = c
+            cur.append(c)
+        elif c in "`{}()" or (c == "@" and s[i + 1:i + 2] == "("):
+            return None
+        elif c in ";\n" or (c == "|" and s[i + 1:i + 2] != "|") or s[i:i + 2] in ("&&", "||"):
+            parts.append("".join(cur))
+            cur = []
+            i += 2 if s[i:i + 2] in ("&&", "||") else 1
+            continue
+        elif c == ">":
+            rest = s[i + 1:].lstrip()
+            m = re.match(r"(\$null|&1)", rest, re.I)
+            if not m:
+                return None
+            cur.append(c + rest[:m.end()])
+            i = len(s) - len(rest) + m.end()
+            continue
+        elif c == "&":
+            return None
+        else:
+            cur.append(c)
+        i += 1
+    if q:
+        return None
+    parts.append("".join(cur))
+    return [p.strip() for p in parts if p.strip()]
+
+
+def _words(part):
+    """Слова части команды (кавычки снимаются); присваивание «$x = …» — только правая часть."""
+    part = re.sub(r"^\$[\w:]+\s*=\s*", "", part.strip())
+    return [w.strip("'\"") for w in re.findall(r"\"[^\"]*\"|'[^']*'|\S+", part)]
+
+
+def _safe_part(part):
+    if re.fullmatch(r"\$[\w:]+(\[[^\]]*\])*", part.strip()):  # просто вывести переменную
+        return True
+    w = _words(part)
+    if not w:
+        return True
+    name = w[0].lower()
+    if name.endswith(".exe") and name != "where.exe":
+        name = name[:-4]
+    if any(UNSAFE_ARGS.match(x) for x in w[1:]):
+        return False
+    if name in SAFE_COMMANDS:
+        return True
+    if name == "git":
+        rest = w[1:]
+        if "-c" in rest:  # git -c core.pager=… / alias — запуск произвольной команды
+            return False
+        while rest and rest[0].lower() in ("--no-pager", "-p"):
+            rest = rest[1:]
+        if len(rest) >= 2 and rest[0] == "-C":
+            rest = rest[2:]
+        return bool(rest) and rest[0].lower() in GIT_SAFE
+    low = [x.lower() for x in w]
+    return any(tuple(low[:len(b)]) == b for b in BUILD_SAFE)
+
+
+def safe_command(cmd):
+    """Команда только читает (или собирает / тестирует из списка): каждая её часть безопасна, опасного нет."""
+    parts = split_command(cmd)
+    return bool(parts) and not dangerous(cmd) and all(_safe_part(p) for p in parts)
+
+
+def dangerous(cmd, cwd=None):
+    """Опасная команда — всегда спрашивать: по списку DANGER или удаление пути вне рабочей папки (cwd)."""
+    if any(r.search(cmd or "") for r in DANGER):
+        return True
+    if cwd:
+        base = os.path.normcase(os.path.abspath(cwd))
+        for part in split_command(cmd) or [cmd or ""]:
+            if _DELETE.match(part):
+                for w in _words(part)[1:]:
+                    if w.startswith("-"):
+                        continue
+                    if ".." in w.replace("\\", "/").split("/") or \
+                            (os.path.isabs(w) and not os.path.normcase(os.path.abspath(w)).startswith(base)):
+                        return True
+    return False
+
+
+def inside(paths, cwd):
+    """Все пути — внутри рабочей папки (относительные считаются от неё)."""
+    if not paths or not cwd:
+        return False
+    base = os.path.normcase(os.path.abspath(cwd)).rstrip("\\/") + os.sep
+    return all(os.path.normcase(os.path.abspath(os.path.join(cwd, p))).startswith(base) for p in paths)
+
+
+def _rule_command(cmd, arg):
+    return fnmatch.fnmatchcase(cmd, arg) or cmd == arg or cmd.startswith(arg + " ")
+
+
+def rule_allows(rules, tool, cwd=None):
     """Разрешает ли правило набора (--allow) вызов инструмента toolCall: command(…), read_file(…), write_file(…),
-    mcp(сервер/инструмент). Сомнение — не разрешает (решат владелец или оркестратор)."""
+    mcp(сервер/инструмент). Сомнение — не разрешает (решат владелец или оркестратор). Команда: составная — каждая
+    часть под своё правило («command(git *)» не одобряет «git status; Remove-Item …»); опасная — никогда."""
     raw = tool.get("rawInput") or tool.get("args") or {}
     kind, name = tool.get("kind") or "", tool.get("name") or ""
     cmd = str(raw.get("CommandLine") or raw.get("command") or "").strip()
     paths = [str(v) for k, v in raw.items() if isinstance(v, str) and ("path" in k.lower() or "file" in k.lower())]
+    if cmd and kind == "execute":
+        if dangerous(cmd, cwd):
+            return False
+        cmd_rules = [r.split("(", 1)[1][:-1].strip() for r in rules if r.split("(", 1)[0] == "command"]
+        parts = split_command(cmd)
+        if cmd_rules and parts and all(any(_rule_command(p, a) for a in cmd_rules) for p in parts):
+            return True
+        if cmd_rules and any(cmd == a for a in cmd_rules):  # точно та же строка, что в правиле
+            return True
     for r in rules:
         what, arg = r.split("(", 1)
         arg = arg[:-1].strip()
-        if what == "command" and cmd and kind == "execute":
-            if fnmatch.fnmatchcase(cmd, arg) or cmd == arg or cmd.startswith(arg + " "):
-                return True
+        if what == "command":
+            continue
         elif what in ("read_file", "write_file") and paths:
             ok_kind = kind in ("read", "search") if what == "read_file" else kind in ("edit", "delete", "move", "read")
             base = os.path.normcase(os.path.abspath(arg))
@@ -451,7 +601,7 @@ class AcpSession:
         tool = params.get("toolCall") or {}
         options = params.get("options") or []
         title = tool.get("title") or tool.get("name") or "?"
-        if rule_allows(self.spec.get("allow") or [], tool):
+        if rule_allows(self.spec.get("allow") or [], tool, self.spec.get("cwd")):
             opt = next((o for o in options if o.get("kind") == "allow_once"), None) or \
                 next((o for o in options if str(o.get("kind", "")).startswith("allow")), None)
             if opt:
@@ -996,10 +1146,18 @@ class Hub:
         remove_dir(S.session_dir(sid))
         self._notify(sess)
 
+    @staticmethod
+    def _new_info(info, owner, title):
+        """Общее для новых сессий: кто запустил, название; режим не задан ни оркестратором, ни профилем — «Авто»
+        (`S.DEFAULT_MODE`, владелец 02.12.2026)."""
+        info.update(owner=owner, title=title or "", title_set=bool(title))
+        if not (info.get("spec") or {}).get("mode"):
+            info["spec"]["mode"] = S.DEFAULT_MODE
+
     def start(self, args, owner=None, title=None):
         """Новая сессия: args — как у agent_sessions (account, skills, mcp, …, cwd)."""
         info, home, _ = S.open_session(args, "acp")
-        info.update(owner=owner, title=title or "", title_set=bool(title))
+        self._new_info(info, owner, title)
         sess = AcpSession(self, info, home)
         with self.lock:
             self.sessions[sess.id] = sess
@@ -1010,7 +1168,7 @@ class Hub:
         """Новая сессия Codex под аккаунтом ChatGPT (codex_sessions.accounts())."""
         import codex_sessions as C
         info, home = C.open_session(acc, args)
-        info.update(owner=owner, title=title or "", title_set=bool(title))
+        self._new_info(info, owner, title)
         sess = C.CodexSession(self, info, home)
         with self.lock:
             self.sessions[sess.id] = sess
@@ -1021,7 +1179,7 @@ class Hub:
         """Новая сессия Claude Code под аккаунтом Claude (claude_sessions.accounts())."""
         import claude_sessions as CL
         info, home = CL.open_session(acc, args)
-        info.update(owner=owner, title=title or "", title_set=bool(title))
+        self._new_info(info, owner, title)
         sess = CL.ClaudeSession(self, info, home)
         with self.lock:
             self.sessions[sess.id] = sess
