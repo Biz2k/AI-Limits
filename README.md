@@ -1,4 +1,4 @@
-# AI Limits — Claude Code, Codex & Antigravity Usage Tracker for Windows
+# AI Limits — Claude Code, Codex & Antigravity Usage Tracker
 
 🌐 **🇬🇧 English** | [🇩🇪 Deutsch](README.de.md) | [🇫🇷 Français](README.fr.md) | [🇺🇦 Українська](README.ua.md) | [🇨🇳 中文](README.zh.md) | [🇷🇺 Русский](README.ru.md)
 
