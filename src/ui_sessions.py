@@ -232,8 +232,7 @@ class SessionsMixin:
         self._sess_closed_hdr.bind("<MouseWheel>", self._sess_list_wheel)
         self._sess_closed_hdr.bind("<Enter>", lambda e: self._sess_closed_hdr.config(fg=FG))
         self._sess_closed_hdr.bind("<Leave>", lambda e: self._sess_closed_hdr.config(fg=MUTED))
-        Tooltip(self._sess_closed_hdr, lambda: T("Закрытые сессии: их можно возобновить (или просто написать в "
-                                                 "них) или удалить; через 7 дней они удаляются сами"))
+        Tooltip(self._sess_closed_hdr, lambda: T("Закрытые сессии можно возобновить или удалить; через 7 дней они удаляются сами"))
 
     def _sess_build_head(self, right):
         """Шапка над лентой (владелец 01.12.2026): строка 1 — название (двойной щелчок — переименовать) и кнопки
@@ -246,11 +245,10 @@ class SessionsMixin:
         self._sess_cancel_btn = FlatButton(head, T("Прервать"), self._sess_do_cancel)
         Tooltip(self._sess_cancel_btn, lambda: T("Остановить текущий ход агента"))
         self._sess_resume_btn = FlatButton(head, T("Возобновить"), self._sess_do_resume)
-        Tooltip(self._sess_resume_btn, lambda: T("Снова запустить агента в этой сессии — он помнит прежний разговор"))
+        Tooltip(self._sess_resume_btn, lambda: T("Запустить сессию снова — агент помнит разговор"))
         self._sess_delete_btn = FlatButton(head, T("Удалить"), lambda: self._sess_sel and self.delete_session(
             self._sess_sel), fg=RED)
-        Tooltip(self._sess_delete_btn, lambda: T("Закрыть сессию и удалить её вместе с лентой — продолжить её будет "
-                                                 "нельзя"))
+        Tooltip(self._sess_delete_btn, lambda: T("Удалить сессию с лентой — продолжить её будет нельзя"))
         self._sess_head_shown = ()
         self._sess_title = tk.Label(head, text="", bg=BG, fg=FG, font=(FONT_D, 13, "bold"), anchor="w")
         self._sess_title.pack(fill="x")
@@ -264,7 +262,7 @@ class SessionsMixin:
         self._sess_cfg_lb = tk.Label(chips, bg=BG, font=(FONT, 9), anchor="w")
         _link(self._sess_cfg_lb, BLUE, lambda e: self._sess_sel and self._sess_config_menu(
             self._sess_sel, e.widget.winfo_rootx(), e.widget.winfo_rooty() + e.widget.winfo_height() + 2),
-            lambda: T("Модель, уровень размышлений и режим — щёлкните, чтобы сменить"))
+            lambda: T("Сменить модель, уровень размышлений и режим"))
         self._sess_cfg_lb.pack(side="left")
         self._sess_dir_lb = tk.Label(chips, bg=BG, font=(FONT, 9), anchor="w")
         _link(self._sess_dir_lb, YELLOW, lambda e: self._sess_open_folder(self._sess_cwd()),
@@ -282,8 +280,7 @@ class SessionsMixin:
         self._sess_attach_btn = FlatButton(side, "📎", self._sess_attach)
         self._sess_attach_btn.config(font=(FONT, 12), padx=9, pady=2)
         self._sess_attach_btn.pack(side="top", fill="x")
-        Tooltip(self._sess_attach_btn, lambda: T("Добавить файлы — агенту уйдут пути к ним (файлы можно и "
-                                                 "перетащить в окно)"))
+        Tooltip(self._sess_attach_btn, lambda: T("Добавить файлы (можно и перетащить в окно)"))
         # «Отправить» — компактный значок; подсказка про Enter — у него (владелец 01.12.2026)
         self._sess_send_btn = FlatButton(side, "➤", self._sess_do_send, bg=BLUE, fg="white", hover=SEND_HI)
         self._sess_send_btn.config(font=(FONT, 12), padx=9, pady=2)
@@ -450,7 +447,7 @@ class SessionsMixin:
         # «модель · уровень ▾» — синим, как ссылка «Скопировать промт»: щелчок — выбор модели, уровня и режима
         # (владелец 30.11.2026, вид — 01.12.2026)
         _link(model, BLUE, lambda e, i=s.id: self._sess_config_menu(i, e.x_root, e.y_root),
-              lambda: T("Модель, уровень размышлений и режим — щёлкните, чтобы сменить"))
+              lambda: T("Сменить модель, уровень размышлений и режим"))
         return {"row": row, "strip": strip, "parts": parts, "name": name, "agent": agent, "st": st, "title": title,
                 "line": line, "model": model, "owner": owner}
 
@@ -487,7 +484,7 @@ class SessionsMixin:
                  (T("Закрыть сессию"), self._sess_do_close, st != "closed",
                   lambda: T("Остановить агента; позже сессию можно продолжить сообщением")),
                  (T("Возобновить"), self._sess_do_resume, st in ("suspended", "closed"),
-                  lambda: T("Снова запустить агента в этой сессии — он помнит прежний разговор")),
+                  lambda: T("Запустить сессию снова — агент помнит разговор")),
                  None,
                  (T("Разрешить"), lambda: self._sess_do_answer(True), st == "permission",
                   lambda: T("Разрешить действие, о котором просит агент")),
@@ -506,7 +503,7 @@ class SessionsMixin:
                   lambda: T("Скопировать ID сессии — по нему оркестратор продолжает работу в ней")),
                  None,
                  (T("Удалить"), lambda: self.delete_session(sid), True,
-                  lambda: T("Закрыть сессию и удалить её вместе с лентой — продолжить её будет нельзя"))]
+                  lambda: T("Удалить сессию с лентой — продолжить её будет нельзя"))]
         return popup_menu(self._sess_list, x, y, items)
 
     def _sess_config_menu(self, sid, x, y):
