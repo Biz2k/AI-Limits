@@ -551,6 +551,53 @@ def test_mcp_tools():
     check(ws["ready"] and ws["ready"][0]["state"] != "working", "wait_sessions: после прерывания — готова")
     r, err = tool("wait_sessions", sessions=["nope"])
     check(r["isError"], "wait_sessions: неизвестная сессия — ошибка")
+    # рабочая папка на git worktree (владелец 02.12.2026)
+    import subprocess as sp
+    repo = os.path.join(TMP, "wtrepo")
+    os.makedirs(os.path.join(repo, "sub"), exist_ok=True)
+    g = lambda *a, cwd=repo: sp.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *a], cwd=cwd,
+                                    capture_output=True, text=True).stdout.strip()
+    g("init", "-q")
+    write(os.path.join(repo, "sub", "a.txt"), "a")
+    g("add", ".")
+    g("commit", "-qm", "init")
+    _, ws1 = tool("start_session", account="Alpha", cwd=os.path.join(repo, "sub"), title="Author One",
+                  workspace="worktree", prompt="hi")
+    wt = ws1["worktree"]
+    s1 = H.HUB.get(ws1["session"])
+    check(wt["branch"] == "ai/author-one" and wt["path"] == repo + ".worktrees" + os.sep + "author-one"
+          and os.path.isfile(os.path.join(wt["path"], "sub", "a.txt")) and s1.spec["cwd"] == os.path.join(wt["path"], "sub")
+          and wt["commits"] == 0 and wt["uncommitted"] == 0 and ws1["last_response"] == "echo: hi"
+          and acp_reports("session/new")[-1]["cwd"] == os.path.join(wt["path"], "sub"),
+          "workspace worktree: ветка ai/<название>, папка рядом с репозиторием, сессия — в той же подпапке")
+    write(os.path.join(wt["path"], "sub", "b.txt"), "b")
+    g("add", ".", cwd=wt["path"])
+    g("commit", "-qm", "b", cwd=wt["path"])
+    write(os.path.join(wt["path"], "sub", "c.txt"), "c")
+    _, gs = tool("get_session", session=ws1["session"])
+    check(gs["worktree"]["commits"] == 1 and gs["worktree"]["uncommitted"] == 1, "get_session: коммиты и несохранённые правки worktree")
+    _, cl = tool("close_session", session=ws1["session"])
+    check(cl["state"] == "closed" and "1 commit" in cl["worktree_note"] and "uncommitted" in cl["worktree_note"]
+          and "ai/author-one" in cl["worktree_note"], "close_session: напоминание — что осталось в worktree и ветка")
+    r, err = tool("close_session", session=ws1["session"], remove_worktree=True)
+    check(r["isError"] and "несохранённых" in err and os.path.isdir(wt["path"]), "удалить worktree с несохранёнными правками — отказ")
+    os.remove(os.path.join(wt["path"], "sub", "c.txt"))
+    _, cl = tool("close_session", session=ws1["session"], remove_worktree=True)
+    check(cl["worktree"]["removed"] and not os.path.isdir(wt["path"]) and "ai/author-one" in g("branch", "--list", "ai/*"),
+          "remove_worktree: папка удалена, ветка осталась")
+    _, ws2 = tool("start_session", account="Alpha", cwd=repo, title="Author One", workspace="worktree", base="HEAD")
+    check(ws2["worktree"]["branch"] == "ai/author-one-2" and H.HUB.get(ws2["session"]).spec["cwd"] == ws2["worktree"]["path"],
+          "второй worktree с тем же названием — ветка с номером")
+    tool("close_session", session=ws2["session"], remove_worktree=True)
+    import tempfile
+    nogit = tempfile.mkdtemp(prefix="ail-nogit-")  # вне репозитория AI Limits (TMP проверок лежит внутри него)
+    n_sess = len(H.HUB.all())
+    res = call("tools/call", {"name": "start_session", "arguments": {"account": "Alpha", "cwd": nogit,
+                                                                     "workspace": "worktree"}})
+    check("result" in res and res["result"]["isError"] and "git" in res["result"]["content"][0]["text"]
+          and len(H.HUB.all()) == n_sess and not os.path.exists(nogit + ".worktrees"),
+          f"workspace worktree вне git-репозитория — отказ, сессии нет ({res})")
+    shutil.rmtree(nogit, ignore_errors=True)
     # связки сессий — цепочка без оркестратора (владелец 02.12.2026)
     _, au = tool("start_session", account="Alpha", cwd=WORK, title="author", prompt="write code")
     _, rv = tool("start_session", account="b", cwd=WORK, title="reviewer")

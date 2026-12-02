@@ -26,6 +26,7 @@ import urllib.parse
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import agent_hub as H  # noqa: E402
 import agent_sessions as S  # noqa: E402
+import agent_worktree as W  # noqa: E402
 import cloud  # noqa: E402
 import claude_sessions as CL  # noqa: E402
 import codex_sessions as C  # noqa: E402
@@ -116,6 +117,13 @@ _SET = {  # общая схема набора сессии
                                              "path."},
 }
 _CWD = {"cwd": {"type": "string", "description": "Absolute working folder; it is trusted automatically."}}
+_WT = {"workspace": {"type": "string", "enum": ["folder", "worktree"], "default": "folder",
+                     "description": "worktree = AI Limits creates a git worktree of the repository that holds cwd, on "
+                                    "its own branch ai/<title>, next to the repository (<repo>.worktrees\\<title>), "
+                                    "and the session works there — give it to authors who edit or build at the same "
+                                    "time as others. The session shows `worktree` (path, branch, commits, uncommitted "
+                                    "changes); merge the branch when the work is accepted."},
+       "base": {"type": "string", "description": "workspace worktree: branch or commit to start from (default HEAD)."}}
 _WAIT = {"wait": {"type": "boolean", "default": True, "description": "Wait for the agent's answer."},
          "timeout_s": {"type": "integer", "default": WAIT_S, "description": "How long to wait, seconds."}}
 _SID = {"session": {"type": "string", "description": "Session id."}}
@@ -162,7 +170,7 @@ TOOLS = [
      "inputSchema": _obj(dict({"account": {"type": "string", "description": "Account name from list_accounts."},
                                "title": {"type": "string", "description": "Short name shown to the owner."},
                                "prompt": {"type": "string", "description": "First message (optional)."}},
-                              **_SET, **_CWD, **_WAIT), ["account", "cwd"])},
+                              **_SET, **_CWD, **_WT, **_WAIT), ["account", "cwd"])},
     {"name": "send_message", "description": "Send a message to a session (it is resumed if it was closed). While the "
      "agent is busy the message is queued. include_answers: session ids whose last answers AI Limits appends to "
      "your text itself — pass results between sessions without retyping them.",
@@ -218,7 +226,10 @@ TOOLS = [
     {"name": "cancel_turn", "description": "Stop the agent's current turn (queued messages are dropped).",
      "inputSchema": _obj(_SID, ["session"])},
     {"name": "close_session", "description": "Close a session: stops the agent; it can still be continued later "
-     "with send_message.", "inputSchema": _obj(_SID, ["session"])},
+     "with send_message. A session in a worktree: the answer shows its commits and uncommitted changes and what to "
+     "do with the branch; remove_worktree=true deletes the worktree folder (refused while it has uncommitted "
+     "changes; the branch stays).",
+     "inputSchema": _obj(dict(_SID, remove_worktree={"type": "boolean", "default": False}), ["session"])},
     {"name": "list_sessions", "description": "Sessions in AI Limits with their state and who started them; "
      "`mine` marks yours. Closed ones only with all=true.",
      "inputSchema": _obj({"all": {"type": "boolean", "default": False}}), "annotations": {"readOnlyHint": True}},
@@ -239,7 +250,7 @@ TOOLS = [
      "waits for a permission or the time runs out, the session stays open — continue with get_session.",
      "inputSchema": _obj(dict({"account": {"type": "string"}, "prompt": {"type": "string"},
                                "title": {"type": "string"}},
-                              **_SET, **_CWD, timeout_s=_WAIT["timeout_s"]), ["account", "prompt", "cwd"])},
+                              **_SET, **_CWD, **_WT, timeout_s=_WAIT["timeout_s"]), ["account", "prompt", "cwd"])},
 ]
 PROGRAMS = {"google": "Antigravity", "chatgpt": "Codex", "claude": "Claude Code"}  # вид плитки → программа
 OWN_NOTE = ("This is most likely the account you yourself run on: its five-hour and weekly limits are shared with "
@@ -476,7 +487,24 @@ def tool_save_profile(args):
 
 
 def _start(args):
-    """Новая сессия под аккаунтом: Google — agy, ChatGPT — Codex."""
+    """Новая сессия; workspace worktree — сначала git worktree (agent_worktree), сессия работает в нём."""
+    if (args.get("workspace") or "folder") != "worktree":
+        return _start_session(args)
+    acc = _mcp_account(args["account"])  # аккаунт проверить до создания worktree
+    wt = W.create(args["cwd"], args.get("title") or acc["name"], args.get("base"))
+    try:
+        sess = _start_session(dict(args, cwd=wt["cwd"]))
+    except Exception:
+        W.discard(wt)
+        raise
+    sess.info["worktree"] = wt
+    sess._event("note", f"рабочая папка — git worktree {wt['path']} (ветка {wt['branch']} от {wt['base']})")
+    sess._save()
+    return sess
+
+
+def _start_session(args):
+    """Новая сессия под аккаунтом: Google — agy, ChatGPT — Codex, Claude — Claude Code."""
     acc = _mcp_account(args["account"])
     if acc["kind"] == C.KIND:
         C.check_model(acc, args.get("model"), args.get("effort"))
@@ -502,8 +530,8 @@ def tool_start_session(args):
     sess = _start(args)
     if args.get("prompt"):
         sess.send(args["prompt"], _client())
-    return _own_warning(sess, _snap(sess, args.get("wait", True) and bool(args.get("prompt")),
-                                    args.get("timeout_s") or WAIT_S))
+    return _own_warning(sess, _with_worktree(sess, _snap(sess, args.get("wait", True) and bool(args.get("prompt")),
+                                                         args.get("timeout_s") or WAIT_S)))
 
 
 def tool_send_message(args):
@@ -529,9 +557,20 @@ def tool_unlink_sessions(args):
     return H.HUB.links.info(x["sessions"][0])
 
 
+def _with_worktree(sess, snap):
+    """В снимок — состояние worktree сессии (коммиты, несохранённые правки), если она в нём."""
+    wt = sess.info.get("worktree")
+    if wt:
+        st = W.status(wt)
+        snap["worktree"] = {k: st.get(k) for k in ("path", "branch", "base", "repo", "exists", "commits", "uncommitted")
+                            if k in st}
+    return snap
+
+
 def tool_get_session(args):
     sess = H.HUB.get(args["session"])
-    return _snap(sess, bool(args.get("wait_s")), args.get("wait_s") or 0, events=int(args.get("events", 20) or 0))
+    return _with_worktree(sess, _snap(sess, bool(args.get("wait_s")), args.get("wait_s") or 0,
+                                      events=int(args.get("events", 20) or 0)))
 
 
 def tool_configure_session(args):
@@ -565,8 +604,21 @@ def tool_cancel_turn(args):
 
 def tool_close_session(args):
     sess = H.HUB.get(args["session"])
-    sess.close(_client())
-    return sess.snapshot()
+    wt = sess.info.get("worktree")
+    if args.get("remove_worktree") and not wt:
+        raise S.SessionError("у сессии нет worktree")
+    if sess.state != "closed":
+        sess.close(_client())
+    snap = _with_worktree(sess, sess.snapshot())
+    if wt and args.get("remove_worktree"):
+        st = W.remove(wt)
+        sess._event("note", f"worktree {wt['path']} удалён (ветка {wt['branch']} осталась)", who=_client())
+        snap["worktree"] = dict(snap["worktree"], exists=False, removed=st.get("removed", False))
+    elif wt:
+        note = W.reminder(W.status(wt))
+        if note:
+            snap["worktree_note"] = note
+    return snap
 
 
 def tool_list_sessions(args):

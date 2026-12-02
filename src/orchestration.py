@@ -26,8 +26,11 @@ requests too.
 - Split the work into pieces that can go on at the same time without touching each other: one owner per file, folder,
   module or question. Say who owns what before anything starts. Two sessions editing the same files is the failure to
   design out, not to manage.
-- Give each author its own working folder (`cwd`) when they edit or build at the same time: a separate subfolder,
-  a copy or a git worktree. Readers and reviewers may share the main folder.
+- Give each author its own working folder when they edit or build at the same time: in a git repository start the
+  session with `workspace: "worktree"` — AI Limits creates a worktree on its own branch `ai/<title>` next to the
+  repository and the session works there. Readers and reviewers may share the main folder (or the author's worktree
+  path, to review its changes). When an author's work is accepted, merge its branch (or ask the owner to), then
+  `close_session` with `remove_worktree: true`; closing tells you what is left in the worktree.
 - Stay lean: each session costs limits whether or not it is busy. Count the pieces that are really independent and
   start that many. A change behind one interface is one piece.
 - For code changes add a reviewer for every two to four authors: it reads the diff, runs the tests, tries the thing

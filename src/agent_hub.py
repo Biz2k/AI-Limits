@@ -1058,6 +1058,9 @@ class AcpSession:
         link = links.info(self.id) if links is not None else None
         if link:
             snap["link"] = link
+        wt = self.info.get("worktree")
+        if wt:  # рабочая папка — git worktree (agent_worktree); состояние — в get_session / close_session
+            snap["worktree"] = {"path": wt.get("path"), "branch": wt.get("branch"), "base": wt.get("base")}
         return snap
 
 
