@@ -1,18 +1,25 @@
 """Расположение карточек: порядок (перетаскивание мышью за цветную полоску слева) и одна или две колонки.
-Порядок общий для окна, мини-окна трея, подсказки иконки и списка «Убрать Google-аккаунт» в меню ⚙."""
-import time
 
-from ui_theme import LINE, MUTED
+Одна колонка — общий порядок `order` (его же повторяют мини-окно трея, подсказка иконки и «Управление
+аккаунтами»). Две колонки (владелец 01.12.2026) — два независимых столбца, у каждого своя стопка: высота карточки —
+по содержимому, свёрнутая не тянет соседнюю, высота окна — по более длинному столбцу. Расположение в две колонки
+хранится отдельно — `cols2` {"left": [...], "right": [...]}; карточка, которой там нет (новая), встаёт в конец
+более короткого столбца; при первом включении — нечётные слева, чётные справа (ничего не переезжает)."""
+import time
+import tkinter as tk
+
+from ui_theme import BG, LINE, MUTED
 
 DRAG_START = 6     # сдвиг мыши в пикселях, после которого начинается перетаскивание
 ANIM_MS = 320      # сколько едет плитка на новое место (как ярлыки в Android/iOS)
 FRAME_MS = 15      # шаг анимации
+GAP = 12           # между карточками по вертикали (pady 6 сверху и снизу)
 NO_ACCOUNTS = "\0none"  # карточка «Аккаунтов нет» — не перетаскивается и в порядке не хранится
 
 
 class LayoutMixin:
-    """Часть класса App (limits_gui.pyw). Настройки в gui.json: order — порядок ключей карточек
-    ("claude" и email аккаунтов), two_columns — карточки в две колонки."""
+    """Часть класса App (limits_gui.pyw). Настройки в gui.json: order — порядок ключей карточек в одну колонку,
+    cols2 — столбцы в две колонки, two_columns — карточки в две колонки."""
 
     def ordered(self, keys):
         """Ключи в сохранённом порядке; неизвестные (новый аккаунт) — в конце, в прежнем порядке."""
@@ -22,25 +29,79 @@ class LayoutMixin:
     def columns(self):
         return 2 if self.s.get("two_columns") else 1
 
+    # ------------------------------------------------ столбцы в две колонки
+    def col_layout(self, save=True):
+        """([ключи слева], [ключи справа]) для нынешних карточек. Сохранённое место — из cols2; новая карточка — в
+        конец более короткого столбца; cols2 ещё нет — нечётные слева, чётные справа. save — дописать новые в
+        cols2 (иначе новая карточка переезжала бы, пока плитки грузятся и меняют высоту)."""
+        keys = [k for k in self.card_order]
+        saved = self.s.get("cols2")
+        if not isinstance(saved, dict):
+            left, right = keys[0::2], keys[1::2]
+        else:
+            left = [k for k in saved.get("left") or [] if k in keys]
+            right = [k for k in saved.get("right") or [] if k in keys and k not in left]
+            for k in keys:
+                if k in left or k in right:
+                    continue
+                (left if self._col_height(left) <= self._col_height(right) else right).append(k)
+        real = lambda ks: [k for k in ks if k != NO_ACCOUNTS]  # noqa: E731
+        new = {"left": real(left), "right": real(right)}
+        if save and keys and new != saved:
+            self.s["cols2"] = new
+            self.persist()
+        return left, right
+
+    def _col_height(self, keys):
+        return sum(self.cards[k].outer.winfo_reqheight() + GAP for k in keys if k in self.cards)
+
+    def _col_frames(self):
+        """Два столбца внутри body (создаются один раз; ниже карточек, чтобы не закрывать их)."""
+        if not getattr(self, "col_frames", None):
+            self.col_frames = (tk.Frame(self.body, bg=BG), tk.Frame(self.body, bg=BG))
+            for f in self.col_frames:
+                f.lower()
+        return self.col_frames
+
     def layout_cards(self):
-        """Раскладывает карточки по self.card_order в одну или две колонки."""
-        if getattr(self, "_dnd", None):  # идёт перетаскивание — сетку вернёт его окончание
+        """Раскладывает карточки по self.card_order в одну колонку или по столбцам в две."""
+        if getattr(self, "_dnd", None):  # идёт перетаскивание — раскладку вернёт его окончание
             return
         cols = self.columns()
         for c in (0, 1):
             self.body.columnconfigure(c, weight=1 if c < cols else 0, uniform="cards" if c < cols else "")
-        for i, k in enumerate(self.card_order):
-            col = i % cols
-            padx = (20, 20) if cols == 1 else ((20, 6) if col == 0 else (6, 20))
-            self.cards[k].outer.grid(row=i // cols, column=col, sticky=self._card_sticky(k), padx=padx, pady=6)
+        self.body.rowconfigure(0, weight=0)
+        if cols == 1:
+            for f in getattr(self, "col_frames", None) or ():
+                f.grid_remove()
+            for i, k in enumerate(self.card_order):
+                outer = self.cards[k].outer
+                if outer.winfo_manager() == "pack":
+                    outer.pack_forget()
+                outer.grid(row=i, column=0, sticky=self._card_sticky(k), padx=(20, 20), pady=6)
+            return
+        frames = self._col_frames()
+        for c, f in enumerate(frames):
+            f.grid(row=0, column=c, sticky="new")
+        for c, keys in enumerate(self.col_layout()):
+            for k in keys:  # заново по порядку: pack ставит в конец
+                outer = self.cards[k].outer
+                if outer.winfo_manager() == "grid":
+                    outer.grid_forget()
+                elif outer.winfo_manager() == "pack":
+                    outer.pack_forget()
+            for k in keys:
+                self.cards[k].outer.pack(in_=frames[c], side="top", fill="x", pady=6,
+                                         padx=(20, 6) if c == 0 else (6, 20))
+                self.cards[k].outer.lift()
 
     def _card_sticky(self, k):
-        """В две колонки развёрнутые плитки одной строки — одной высоты; свёрнутая не тянется под соседнюю, а
-        остаётся одной строкой вверху (1.7.1, владелец)."""
+        """Одна колонка: свёрнутая плитка — одной строкой вверху своей ячейки."""
         return "new" if getattr(self.cards[k], "folded", False) else "nsew"
 
     def sync_card_sticky(self):
-        """После сворачивания/разворачивания: растяжение плиток по высоте — заново (сетку не пересобирать)."""
+        """После сворачивания/разворачивания в одну колонку: растяжение плиток заново (сетку не пересобирать). В
+        две колонки столбцы независимы — карточка всегда по своему содержимому."""
         if getattr(self, "_dnd", None):
             return
         for k in self.card_order:
@@ -74,7 +135,8 @@ class LayoutMixin:
     # ------------------------------------------------ перетаскивание
     # Пока плитку тащат, все плитки размещаются place() по координатам: перетаскиваемая
     # едет за мышью поверх остальных, остальные плавно (ANIM_MS) съезжают на свои новые места. После отпускания
-    # плитка доезжает до своего места, и раскладка возвращается в сетку (layout_cards).
+    # плитка доезжает до своего места, и раскладка возвращается (layout_cards). В одну колонку меняется общий
+    # порядок (self.card_order, order), в две — столбцы (self._cols, cols2): в любой столбец и на любое место.
     def bind_drag(self, card, handle):
         """Ручка перетаскивания — цветная полоска карточки."""
         handle.bind("<ButtonPress-1>", lambda e, c=card: self._drag_press(e, c))
@@ -86,20 +148,27 @@ class LayoutMixin:
             return
         self._drag = {"card": card, "x": e.x_root, "y": e.y_root, "on": False}
 
-    def _slots(self, order):
-        """Места плиток при порядке order — как их расставит сетка: {ключ: (x, y, ширина, высота)} внутри body."""
-        cols, bw = self.columns(), self.body.winfo_width()
-        out, y = {}, 0
-        for r in range(0, len(order), cols):
-            row = order[r:r + cols]
-            h = max(self.cards[k].outer.winfo_reqheight() for k in row)
-            for c, k in enumerate(row):
-                if cols == 1:
-                    out[k] = (20, y + 6, bw - 40, h)
-                else:
-                    half = bw / 2
-                    out[k] = (round(20 if c == 0 else half + 6), y + 6, round(half - 26), h)
-            y += h + 12
+    def _arrangement(self):
+        """Нынешнее расположение для перетаскивания: порядок (одна колонка) или (левый, правый) — две."""
+        return list(self.card_order) if self.columns() == 1 else self._cols
+
+    def _slots(self, arr):
+        """Места плиток при расположении arr — как их расставит раскладка: {ключ: (x, y, ширина, высота)} в body."""
+        bw, out = self.body.winfo_width(), {}
+        if self.columns() == 1:
+            y = 0
+            for k in arr:
+                h = self.cards[k].outer.winfo_reqheight()
+                out[k] = (20, y + 6, bw - 40, h)
+                y += h + GAP
+            return out
+        half = bw / 2
+        for c, keys in enumerate(arr):
+            y = 0
+            for k in keys:
+                h = self.cards[k].outer.winfo_reqheight()
+                out[k] = (round(20 if c == 0 else half + 6), y + 6, round(half - 26), h)
+                y += h + GAP
         return out
 
     def _drag_start(self, card, e):
@@ -108,19 +177,23 @@ class LayoutMixin:
         self.close_menu()
         self.cv.itemconfig(self.body_id, height=self.body.winfo_height())  # высота body не меняется, пока тащат
         self._dnd = {"anim": {}, "pos": {}, "drop": False}
+        self._cols = tuple(list(x) for x in self.col_layout()) if self.columns() == 2 else None
         widgets = [(k, self.cards[k].outer) for k in self.card_order]
         geo = {k: (w.winfo_x(), w.winfo_y(), w.winfo_width(), w.winfo_height()) for k, w in widgets}
         for k, w in widgets:
             x, y, ww, hh = geo[k]
-            w.grid_forget()
-            w.place(x=x, y=y, width=ww, height=hh)
+            if w.winfo_manager() == "pack":
+                w.pack_forget()
+            else:
+                w.grid_forget()
+            w.place(in_=self.body, x=x, y=y, width=ww, height=hh)
             self._dnd["pos"][k] = (x, y)
         card.outer.lift()
         d["dx"], d["dy"] = d["x"] - card.outer.winfo_rootx(), d["y"] - card.outer.winfo_rooty()
         card.frame.config(highlightbackground=MUTED)  # перетаскиваемая плитка — светлой рамкой
         card.strip_hover(True)
         self.root.config(cursor="fleur")
-        self._slot = self._slots(self.card_order)
+        self._slot = self._slots(self._arrangement())
         self._tick()
 
     def _drag_motion(self, e):
@@ -140,27 +213,30 @@ class LayoutMixin:
         self._dnd["pos"][card.key] = (x, y)
         card.outer.place_configure(x=x, y=y)
         new = self.drop_order(card.key, e.x_root - bx, e.y_root - by)
-        if new != self.card_order:
-            self.card_order = new
+        if new != self._arrangement():
+            if self.columns() == 1:
+                self.card_order = new
+            else:
+                self._cols = new
             self._retarget(skip=card.key)
 
     def drop_order(self, key, px, py):
-        """Порядок плиток, если отпустить плитку key в точке (px, py) внутри body (места — из self._slot)."""
-        cols = self.columns()
-        others = [k for k in self.card_order if k != key]
-        before = 0
-        for k in others:
-            x0, y0, w, h = self._slot[k]
-            x1, y1 = x0 + w, y0 + h
-            if cols == 1:
-                before += py > (y0 + y1) / 2
-            else:  # по строкам сетки: строка выше целиком, в той же строке — по середине плитки
-                before += py > y1 or (y0 <= py <= y1 and px > (x0 + x1) / 2)
-        return others[:before] + [key] + others[before:]
+        """Расположение, если отпустить плитку key в точке (px, py) внутри body (места — из self._slot): в одну
+        колонку — порядок; в две — (левый, правый): столбец — по половине body, место — по серединам плиток."""
+        def place(keys):
+            before = sum(py > self._slot[k][1] + self._slot[k][3] / 2 for k in keys)
+            return keys[:before] + [key] + keys[before:]
+
+        if self.columns() == 1:
+            return place([k for k in self.card_order if k != key])
+        left, right = ([k for k in col if k != key] for col in self._cols)
+        if px < self.body.winfo_width() / 2:
+            return (place(left), right)
+        return (left, place(right))
 
     def _retarget(self, skip=None):
-        """Новые места плиток после смены порядка: каждая плавно едет со своего нынешнего места."""
-        self._slot = self._slots(self.card_order)
+        """Новые места плиток после смены расположения: каждая плавно едет со своего нынешнего места."""
+        self._slot = self._slots(self._arrangement())
         now = time.time()
         for k, (x, y, w, h) in self._slot.items():
             if k == skip:
@@ -207,13 +283,18 @@ class LayoutMixin:
         self._dnd = None
         for k in self.card_order:
             self.cards[k].outer.place_forget()
+        if self.columns() == 1:
+            self.s["order"] = [k for k in self.card_order if k != NO_ACCOUNTS]
+        else:  # две колонки — только столбцы; общий порядок (одна колонка, трей, меню) не меняется
+            self.s["cols2"] = {"left": [k for k in self._cols[0] if k != NO_ACCOUNTS],
+                               "right": [k for k in self._cols[1] if k != NO_ACCOUNTS]}
         self.layout_cards()
         self.cv.itemconfig(self.body_id, height=0)  # высота body снова по содержимому
         card.frame.config(highlightbackground=LINE)
         card.strip_hover(False)
-        self.s["order"] = [k for k in self.card_order if k != NO_ACCOUNTS]
         self.persist()
         if getattr(self, "popup", None):
             self.show_popup()
         if self.data:
             self.update_tray_tip(self.data)
+        self.root.after_idle(self.autofit)  # другой столбец стал длиннее — подогнать окно

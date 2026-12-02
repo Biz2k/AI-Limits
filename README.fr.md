@@ -81,7 +81,7 @@ sont déjà connectées et permet de gérer et de changer les comptes des trois 
 **Fenêtre**
 - Les cartes peuvent être repliées (une carte repliée montre ce qu’il reste de la limite hebdomadaire), réordonnées en
   faisant glisser la bande colorée à gauche (les autres cartes se décalent) et disposées sur deux colonnes (⚙ → Cartes
-  sur deux colonnes).
+  sur deux colonnes). Chaque colonne est une pile indépendante : une carte a la hauteur de son contenu et peut être déplacée dans l’une ou l’autre colonne.
 - Mémorise la taille et la position de la fenêtre ; affiche une fine barre de défilement dans le style de
   l’application quand les cartes ou le menu ⚙ ne tiennent pas à l’écran.
 - Actualisation automatique (1 / 5 / 15 min), toujours au premier plan. Les cartes et le menu ⚙ se mettent à jour sur

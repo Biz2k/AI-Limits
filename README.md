@@ -76,7 +76,7 @@ window.
 
 **Window**
 - Cards can be collapsed (a collapsed card shows how much of its weekly limit is left), reordered by dragging the
-  colored strip on their left (the other cards slide aside), and laid out in two columns (⚙ → Cards in two columns).
+  colored strip on their left (the other cards slide aside), and laid out in two columns (⚙ → Cards in two columns). Each column is a stack of its own: a card is as tall as its content, and a card can be dragged into either column.
 - Remembers window size and position; shows a thin scrollbar in the app's style when the cards or the ⚙ settings menu do not fit on screen.
 - Auto refresh (1 / 5 / 15 min), always-on-top. Cards and the ⚙ settings menu update in place without flicker.
 - Tray icon with a mini window on hover (same card order), a dark context menu, minimize/close to tray, start with

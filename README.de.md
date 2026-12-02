@@ -81,7 +81,7 @@ angemeldet sind, und verwaltet und wechselt die Konten aller drei Programme in e
 **Fenster**
 - Karten lassen sich zuklappen (eine zugeklappte Karte zeigt, wie viel vom Wochenlimit übrig ist), durch Ziehen am
   farbigen Streifen links umsortieren (die anderen Karten weichen aus) und in zwei Spalten anordnen (⚙ → Karten in
-  zwei Spalten).
+  zwei Spalten). Jede Spalte ist ein eigener Stapel: Eine Karte ist so hoch wie ihr Inhalt und lässt sich in jede der beiden Spalten ziehen.
 - Merkt sich Größe und Position des Fensters; zeigt eine schmale Bildlaufleiste im Stil der App, wenn die Karten
   oder das ⚙-Menü nicht auf den Bildschirm passen.
 - Automatische Aktualisierung (1 / 5 / 15 Min), immer im Vordergrund. Karten und ⚙-Menü werden ohne Flackern an Ort

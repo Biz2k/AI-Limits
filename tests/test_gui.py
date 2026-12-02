@@ -646,18 +646,41 @@ def main():
     assert frames and all(abs(x + w - right0) <= 2 for x, w in frames), ("окно моргнуло: правый край сдвигался", right0, frames)
     assert SAVED[-1]["two_columns"] and root.winfo_width() > w0 * 1.5, (w0, root.winfo_width())
     assert abs(root.winfo_x() + root.winfo_width() - right0) <= 2, "окно в две колонки расширилось не влево"
-    pos = {k: (int(app.cards[k].outer.grid_info()["row"]), int(app.cards[k].outer.grid_info()["column"]))
-           for k in app.card_order}
-    assert pos == {"a@example.com": (0, 0), "claude": (0, 1), "b@example.com": (1, 0)}, pos
-    assert cb.outer.winfo_height() == cl.outer.winfo_height()           # карточки одной строки — одной высоты
+    # две колонки — независимые столбцы (владелец 01.12.2026): при первом включении нечётные слева, чётные справа
+    fl, fr = app.col_frames
+    col = lambda c: str(c.outer.pack_info()["in"])                     # noqa: E731
+    assert SAVED[-1]["cols2"] == {"left": ["a@example.com", "b@example.com"], "right": ["claude"]}, SAVED[-1].get("cols2")
+    assert col(ca) == col(cb) == str(fl) and col(cl) == str(fr)
     assert cb.outer.winfo_rootx() < cl.outer.winfo_rootx()
+    assert all(abs(c.outer.winfo_height() - c.outer.winfo_reqheight()) <= 1 for c in (ca, cb, cl))  # высота — своя
+    # (здесь ca — плитка b@example.com, cb — a@example.com) a сверху, b под ней — стопкой, без строк сетки
+    assert ca.outer.winfo_y() == cb.outer.winfo_y() + cb.outer.winfo_height() + 12, (
+        "столбец не стопкой", cb.outer.winfo_y(), cb.outer.winfo_height(), ca.outer.winfo_y())
+    assert app._slots(app.col_layout(save=False))["b@example.com"][1] == ca.outer.winfo_y()  # расчёт мест = раскладка
+    assert abs(app.body.winfo_reqheight() - max(fl.winfo_reqheight(), fr.winfo_reqheight())) <= 1  # по длинному
+    h_a = ca.outer.winfo_height()
+    app.toggle("claude")                                                # свёрнутая не тянет соседнюю
+    yield wait(0.3)
+    assert cl.outer.winfo_height() < h_a / 2 and ca.outer.winfo_height() == h_a, (cl.outer.winfo_height(), h_a)
+    app.toggle("claude")
+    yield wait(0.3)
     ax, ay = ca.strip.winfo_rootx() + 5, ca.strip.winfo_rooty() + 20
-    app._drag_press(E(x_root=ax, y_root=ay), ca)
-    app._drag_motion(E(x_root=cb.outer.winfo_rootx() + 10, y_root=cb.outer.winfo_rooty() + 10))
+    app._drag_press(E(x_root=ax, y_root=ay), ca)                        # b — в правый столбец под Claude
+    app._drag_motion(E(x_root=cl.outer.winfo_rootx() + 20, y_root=cl.outer.winfo_rooty() + cl.outer.winfo_height() + 5))
+    assert app._cols == (["a@example.com"], ["claude", "b@example.com"]), app._cols
     app._drag_release(E(x_root=0, y_root=0))
-    assert app.card_order == ["b@example.com", "a@example.com", "claude"], app.card_order
     yield wait(1, lambda: app._dnd is None, "плитка не доехала до места")
-    assert int(cl.outer.grid_info()["row"]) == 1
+    assert SAVED[-1]["cols2"] == {"left": ["a@example.com"], "right": ["claude", "b@example.com"]}, SAVED[-1]["cols2"]
+    assert SAVED[-1]["order"] == ["a@example.com", "claude", "b@example.com"]  # порядок в одну колонку — свой
+    assert col(ca) == str(fr) and ca.outer.winfo_y() > cl.outer.winfo_y() and col(cb) == str(fl)
+    saved = app.s["cols2"]
+    app.s["cols2"] = {"left": ["a@example.com", "b@example.com"], "right": []}  # Claude — «новая» карточка
+    assert app.col_layout(save=False) == (["a@example.com", "b@example.com"], ["claude"])  # — в короткий столбец
+    app.s["cols2"] = saved
+    app.layout_cards()
+    yield wait(0.2)
+    step("две колонки: независимые столбцы, высота по содержимому, свёрнутая не тянет соседнюю, перетаскивание в "
+         "другой столбец, своё расположение, новая — в короткий столбец")
     app._show_menu(False)
     yield wait()
     item = next(w for w in app._menu["box"].winfo_children()
@@ -1259,7 +1282,7 @@ def main():
     app.render(app.data)
     yield wait()
     assert app.card_order == ["claude", "a@example.com", "b@example.com"]
-    step("две колонки: окно расширяется, перетаскивание по сетке, возврат в одну колонку; меню ⚙ следует за кнопкой")
+    step("две колонки: окно расширяется, возврат в одну колонку — прежний порядок; меню ⚙ следует за кнопкой")
 
     cl.title.event_generate("<ButtonPress-1>")                         # щелчок по названию не сворачивает
     cl.title.event_generate("<ButtonRelease-1>")
