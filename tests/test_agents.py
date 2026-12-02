@@ -402,10 +402,10 @@ def test_mcp_tools():
     check(M.handle({"jsonrpc": "2.0", "method": "notifications/initialized"}) is None, "уведомление — без ответа")
     names = [t["name"] for t in call("tools/list")["result"]["tools"]]
     check(names == ["catalog", "list_accounts", "get_limits", "list_models", "list_profiles", "save_profile",
-                    "start_session", "send_message", "get_session", "configure_session", "move_session",
-                    "answer_permission",
+                    "start_session", "send_message", "link_sessions", "unlink_sessions", "get_session",
+                    "configure_session", "move_session", "answer_permission",
                     "cancel_turn", "close_session", "list_sessions", "wait_sessions", "orchestration_guide", "run_task"],
-          "tools/list: 18 инструментов")
+          "tools/list: 20 инструментов")
     # навык оркестратора (01.12.2026): промт orchestrate и инструмент orchestration_guide
     check("prompts" in r["capabilities"], "initialize: сервер объявляет промты")
     pr = call("prompts/list")["result"]["prompts"]
@@ -551,6 +551,64 @@ def test_mcp_tools():
     check(ws["ready"] and ws["ready"][0]["state"] != "working", "wait_sessions: после прерывания — готова")
     r, err = tool("wait_sessions", sessions=["nope"])
     check(r["isError"], "wait_sessions: неизвестная сессия — ошибка")
+    # связки сессий — цепочка без оркестратора (владелец 02.12.2026)
+    _, au = tool("start_session", account="Alpha", cwd=WORK, title="author", prompt="write code")
+    _, rv = tool("start_session", account="b", cwd=WORK, title="reviewer")
+    pair = [au["session"], rv["session"]]
+    _, lk = tool("link_sessions", sessions=pair, max_rounds=3, forward_now=True)
+    check(lk["state"] == "active" and lk["sessions"] == pair and lk["until"] == "[approved]", "link_sessions: связка создана")
+    _, ws = tool("wait_sessions", sessions=pair, timeout_s=30)
+    ra, rr = H.HUB.get(pair[0]), H.HUB.get(pair[1])
+    li = rr.snapshot()["link"]
+    check(li["state"] == "done" and "[approved]" in li["reason"] and li["round"] == 2 and li["forwarded"] == 3
+          and [(h["from"], h["to"]) for h in li["history"]] == [(pair[0], pair[1]), (pair[1], pair[0]), (pair[0], pair[1])]
+          and rr.last_response == "[approved] looks good" and ra.last_response == "fixed 1" and len(ws["ready"]) == 2,
+          f"связка: автор → проверяющий → автор → проверяющий, [approved] на 2-м круге, оркестратор разбужен один раз ({li})")
+    fw = [e for e in rr.events if e["kind"] == "user" and e.get("who") == "связка"]
+    check(len(fw) == 2 and fw[0]["text"].startswith("[AI Limits: the answer of session «author»")
+          and "echo: write code" in fw[0]["text"] and "[approved]" in fw[0]["text"],
+          "пересланное сообщение: шапка, ответ автора, подсказка про [approved]; в ленте — от «связка»")
+    _, st = tool("send_message", session=pair[1], text="compare", include_answers=[pair[0]])
+    check("--- Answer of session «author»" in st["last_response"] and "fixed 1" in st["last_response"],
+          "send_message include_answers: ответ другой сессии вставил сервер")
+    tool("link_sessions", sessions=pair)
+    tool("send_message", session=pair[0], text="BLOCKME please", wait=False)  # задание до первой пересылки — можно
+    tool("wait_sessions", sessions=pair, timeout_s=30)
+    li = ra.snapshot()["link"]
+    check(li["state"] == "stopped" and "[blocked]" in li["reason"], f"связка: [blocked] — остановлена ({li['reason']})")
+    tool("link_sessions", sessions=pair, max_rounds=2)
+    tool("send_message", session=pair[0], text="NEVERFIX task", wait=False)
+    tool("wait_sessions", sessions=pair, timeout_s=30)
+    li = ra.snapshot()["link"]
+    check(li["state"] == "stopped" and "круги" in li["reason"] and li["round"] == 2,
+          f"связка: кончились круги — остановлена, нужен оркестратор ({li['reason']})")
+    tool("link_sessions", sessions=pair)
+    tool("send_message", session=pair[0], text="SLOW", wait=False)
+    _, ul = tool("unlink_sessions", link=pair[1])
+    check(ul["state"] == "stopped" and "снята" in ul["reason"], "unlink_sessions: связка снята")
+    tool("cancel_turn", session=pair[0])
+    tool("link_sessions", sessions=pair)
+    tool("send_message", session=pair[0], text="SLOW", wait=False)
+    tool("cancel_turn", session=pair[0])
+    li = ra.snapshot()["link"]
+    check(li["state"] == "stopped" and "отмена" in li["reason"], "отмена хода в связке — связка остановлена")
+    r, err = tool("link_sessions", sessions=[pair[0]])
+    check(r["isError"] and "две" in err, "связка из одной сессии — отказ")
+    tool("send_message", session=pair[1], text="SLOW", wait=False)  # проверяющий занят — пересланное ждёт в очереди
+    tool("link_sessions", sessions=pair, forward_now=True)
+    r, err = tool("link_sessions", sessions=pair)
+    check(r["isError"] and "уже в связке" in err, "сессия уже в связке — отказ")
+    for _ in range(50):
+        if H.HUB.links.info(pair[0])["forwarded"]:
+            break
+        time.sleep(0.1)
+    tool("send_message", session=pair[0], text="manual", wait=False)
+    li = ra.snapshot()["link"]
+    check(li["state"] == "stopped" and "ручное" in li["reason"],
+          "своё сообщение в связанную сессию после пересылок — связка остановлена")
+    tool("cancel_turn", session=pair[1])
+    for s in pair:
+        tool("close_session", session=s)
     # фоновые задачи MCP (новый протокол, только Claude Code; владелец 02.12.2026)
     meta = {M.META_CLIENT: {"name": "claude-code"}, M.META_CAPS: {"extensions": {M.TASKS_EXT: {}}}}
     d = M.handle({"jsonrpc": "2.0", "id": "d1", "method": "server/discover", "params": {"_meta": meta}})["result"]

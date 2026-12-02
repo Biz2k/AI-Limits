@@ -603,6 +603,7 @@ class ClaudeSession(H.AcpSession):
     def cancel(self, who):
         if self.turn is None:
             raise S.SessionError("агент сейчас не работает")
+        self._link_stop(who, force=True)
         with self.lock:
             self.queue.clear()
             p, self.pending = self.pending, None

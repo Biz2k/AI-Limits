@@ -122,6 +122,13 @@ requests, whatever the mode: approve them only when they are inside the brief.
   stops. Elsewhere it waits up to `timeout_s`; call it again if nothing finished yet.
 - When a session is ready, read its answer and decide: accept it, send it back with what is wrong (`send_message`),
   or pass the result on to the next session. Pass facts and file paths, not whole transcripts.
+- Do not be the postman. For an author–reviewer loop, chain the sessions once with `link_sessions` (sessions:
+  [author, reviewer], back: true, until: "[approved]", max_rounds: 2–3): AI Limits forwards the author's report to the
+  reviewer and the reviewer's findings back to the author by itself, and you wake up once — when the reviewer
+  approves, the rounds run out, someone answers `[blocked]` or a permission is needed. Brief the reviewer what to
+  check and to start its answer with `[approved]` when nothing needs fixing. For a one-way pipeline (writer →
+  tester) use back: false. To hand one session's result to another yourself, use `send_message` with
+  `include_answers` instead of retyping it. Writing into a linked session yourself stops the chain.
 - Hand an idle session its next piece by `send_message` instead of opening a new one: it keeps its context. If the
   next piece needs other rights (fixes after a review), check the session's `config.mode_means` and `rules` first:
   a plan-mode session or one told "change nothing" cannot do it. Change both with `configure_session` (the agent is

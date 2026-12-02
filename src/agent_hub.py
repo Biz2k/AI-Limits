@@ -27,6 +27,7 @@ import threading
 import time
 import types
 
+import agent_links as L
 import agent_sessions as S
 
 STATES = ("starting", "working", "permission", "idle", "error", "suspended", "closed")
@@ -635,6 +636,18 @@ class AcpSession:
             self._prompt(*nxt, queued=True)
         else:
             self._set_state(st)
+            links = getattr(self.hub, "links", None)
+            if links is not None:  # связка сессий: переслать ответ дальше (agent_links)
+                try:
+                    links.turn_ended(self, st)
+                except Exception as e:  # noqa: BLE001 — сбой связки не роняет сессию
+                    self._event("error", f"связка: {type(e).__name__}: {e}")
+
+    def _link_stop(self, who, force=False):
+        """Ручное сообщение / отмена / закрытие связанной сессии — связка останавливается (agent_links.manual)."""
+        links = getattr(self.hub, "links", None)
+        if links is not None and who != L.LINK_WHO:
+            links.manual(self, who, force)
 
     # ---------------- действия
     def start(self, resume=False, configure=True):
@@ -714,6 +727,7 @@ class AcpSession:
         text = (text or "").strip()
         if not text:
             raise S.SessionError("пустое сообщение")
+        self._link_stop(who)
         if self.state in ("suspended", "closed") or not self.proc or self.proc.poll() is not None:
             self.start(resume=True)
         with self.lock:
@@ -891,6 +905,7 @@ class AcpSession:
     def cancel(self, who):
         if self.turn is None:
             raise S.SessionError("агент сейчас не работает")
+        self._link_stop(who, force=True)
         with self.lock:
             self.queue.clear()
             if self.pending:
@@ -1005,6 +1020,7 @@ class AcpSession:
         return self.snapshot()
 
     def close(self, who):
+        self._link_stop(who, force=True)
         self._seal()
         self._event("note", "сессия закрыта", who=who)
         self.stop()
@@ -1038,6 +1054,10 @@ class AcpSession:
             if events:
                 snap["events"] = [{k: e[k] for k in ("t", "kind", "text", "who", "decision", "status", "exit", "output")
                                    if k in e} for e in self.events[-events:]]
+        links = getattr(self.hub, "links", None)
+        link = links.info(self.id) if links is not None else None
+        if link:
+            snap["link"] = link
         return snap
 
 
@@ -1074,6 +1094,7 @@ class Hub:
     def __init__(self):
         self.sessions, self.listeners, self.lock = {}, [], threading.RLock()
         self.loaded, self.purged = False, 0.0
+        self.links = L.Links(self)  # связки сессий — цепочка без оркестратора (agent_links)
 
     def _notify(self, sess):
         for f in list(self.listeners):

@@ -1,6 +1,8 @@
 """Поддельный `agy acp` для проверок (протокол ACP по stdio, JSON-RPC построчно).
 
 Сообщения: «PERM <команда>» — вызов инструмента с запросом разрешения; «SLOW» — долгий ход (до session/cancel);
+пересланное связкой «[AI Limits: … forwarded …]» — автор отвечает «fixed N», проверяющий: «please fix X», после
+«fixed» — «[approved] looks good», при BLOCKME — «[blocked] …», при NEVERFIX не одобряет никогда;
 иначе — размышление и ответ «echo: <текст>» двумя кусками. В FAKE_AGY_OUT пишется, что пришло (без токенов)."""
 import json
 import os
@@ -10,6 +12,8 @@ import threading
 import time
 
 OUT = os.environ.get("FAKE_AGY_OUT")
+fixes = [0]  # связка: сколько пересланных сообщений пришло этой сессии
+never = [False]  # связка: автору приходило NEVERFIX — «исправляет» не до конца
 inbox = queue.Queue()
 lock = threading.Lock()
 home = os.environ.get("USERPROFILE", "")
@@ -95,6 +99,8 @@ def wait_for(pred, sec=30):
 
 def prompt(mid, sid, text, first):
     cancelled.clear()
+    if "NEVERFIX" in text and not text.startswith("[AI Limits:"):
+        never[0] = True
     if text.startswith("PERM "):
         cmd = text[5:]
         tool = {"toolCallId": "call_1", "name": "run_command", "kind": "execute", "title": cmd,
@@ -117,6 +123,18 @@ def prompt(mid, sid, text, first):
         update(sid, sessionUpdate="tool_call_update", toolCallId="call_1", status="completed" if ok else "failed",
                **({"rawOutput": {"output": out, "exit_code": code}} if ok else {}))
         chunk(sid, "agent_message_chunk", "allowed" if ok else "denied")
+    elif text.startswith("[AI Limits:") and "forwarded" in text:  # связка сессий: автор исправляет, проверяющий судит
+        body = text.split("]", 1)[1]
+        fixes[0] += 1
+        if "found things to fix" in text:  # автор получил замечания
+            ans = f"fixed {fixes[0]}" + (" NEVERFIX" if never[0] else "")
+        elif "BLOCKME" in body:
+            ans = "[blocked] need access"
+        elif "fixed" in body and "NEVERFIX" not in body:
+            ans = "[approved] looks good"
+        else:
+            ans = "please fix X"
+        chunk(sid, "agent_message_chunk", ans)
     elif text == "SLOW":
         chunk(sid, "agent_message_chunk", "working")
         if wait_for(lambda m: False, 20) is None and cancelled.is_set():

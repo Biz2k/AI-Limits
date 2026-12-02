@@ -80,7 +80,9 @@ INSTRUCTIONS = (
     "session's work to the owner only after its answer has come. Before splitting work across several "
     "sessions read `orchestration_guide` (the same text is the MCP prompt `orchestrate`); wait for sessions with "
     "`wait_sessions`, not with timers or repeated get_session — in Claude Code it runs in the background: start the "
-    "sessions with wait=false, call wait_sessions, end your turn, and the result arrives as a new message. An account marked `you_run_on_it` is most likely your own: its limits are shared "
+    "sessions with wait=false, call wait_sessions, end your turn, and the result arrives as a new message. Do not "
+    "relay answers between sessions yourself: chain them with `link_sessions` (author → reviewer and back until "
+    "[approved]) or pass them with send_message include_answers. An account marked `you_run_on_it` is most likely your own: its limits are shared "
     "with you — use it for sessions only with the owner's agreement. `move_session` moves a session to another account "
     "of the same agent and keeps its conversation.")
 
@@ -162,8 +164,34 @@ TOOLS = [
                                "prompt": {"type": "string", "description": "First message (optional)."}},
                               **_SET, **_CWD, **_WAIT), ["account", "cwd"])},
     {"name": "send_message", "description": "Send a message to a session (it is resumed if it was closed). While the "
-     "agent is busy the message is queued.",
-     "inputSchema": _obj(dict(_SID, text={"type": "string"}, **_WAIT), ["session", "text"])},
+     "agent is busy the message is queued. include_answers: session ids whose last answers AI Limits appends to "
+     "your text itself — pass results between sessions without retyping them.",
+     "inputSchema": _obj(dict(_SID, text={"type": "string"},
+                              include_answers={"type": "array", "items": {"type": "string"},
+                                               "description": "Sessions whose last answer to append (in this order)."},
+                              **_WAIT), ["session", "text"])},
+    {"name": "link_sessions", "description": "Chain sessions so AI Limits passes answers between them itself, without "
+     "you: when a session ends its turn, its answer goes to the next one in `sessions` (author → reviewer → …); with "
+     "back=true the last one's answer goes back to the first (a round), until the last answers starting with `until` "
+     "(default [approved]) or max_rounds run out. While the chain runs, wait_sessions treats its sessions as working; "
+     "it returns when the chain is done or stopped ([blocked], error, a permission request, max rounds, your or the "
+     "owner's own message to a linked session, cancel or close) — see the session's `link` (state, reason, history). "
+     "The chain starts with the first session's next answer: give it its task with send_message after linking "
+     "(allowed before the first forward), or pass forward_now=true to forward the answer it already has. Tell the "
+     "reviewer in its brief what to check.",
+     "inputSchema": _obj({"sessions": {"type": "array", "items": {"type": "string"},
+                                       "description": "Session ids in order, at least two: author first."},
+                          "back": {"type": "boolean", "default": True,
+                                   "description": "Send the last one's answer back to the first (rounds)."},
+                          "until": {"type": "string", "default": "[approved]",
+                                    "description": "Mark that ends the chain when the last session's answer has it."},
+                          "max_rounds": {"type": "integer", "default": 3, "description": "1–10."},
+                          "note": {"type": "string", "description": "Short note added to every forwarded message."},
+                          "forward_now": {"type": "boolean", "default": False,
+                                          "description": "Forward the first session's current answer at once."}},
+                         ["sessions"])},
+    {"name": "unlink_sessions", "description": "Stop a chain of sessions (link id or one of its session ids).",
+     "inputSchema": _obj({"link": {"type": "string"}}, ["link"])},
     {"name": "get_session", "description": "State of a session: working / permission / idle / error / suspended / "
      "closed, the last answer, a pending permission, recent events. wait_s waits until the agent stops.",
      "inputSchema": _obj(dict(_SID, wait_s={"type": "integer", "default": 0},
@@ -480,8 +508,25 @@ def tool_start_session(args):
 
 def tool_send_message(args):
     sess = _mcp_session(args["session"])
-    sess.send(args["text"], _client())
+    text = args["text"]
+    for sid in args.get("include_answers") or []:  # ответ другой сессии вставляет сервер (оркестратор не перепечатывает)
+        other = H.HUB.get(sid)
+        ans = (other.last_response or "").strip() or "(no answer yet)"
+        text += f"\n\n--- Answer of session «{other.info.get('title') or other.id}» ({other.id}) ---\n{ans}"
+    sess.send(text, _client())
     return _snap(sess, args.get("wait", True), args.get("timeout_s") or WAIT_S)
+
+
+def tool_link_sessions(args):
+    x = H.HUB.links.link([_mcp_session(s).id for s in args["sessions"]], args.get("back", True), args.get("until"),
+                         args.get("max_rounds") or 3, args.get("note") or "", owner=_client(),
+                         forward_now=bool(args.get("forward_now")))
+    return H.HUB.links.info(x["sessions"][0]) | {"started": True}
+
+
+def tool_unlink_sessions(args):
+    x = H.HUB.links.unlink(args["link"], _client())
+    return H.HUB.links.info(x["sessions"][0])
 
 
 def tool_get_session(args):
@@ -546,8 +591,8 @@ def tool_wait_sessions(args, ss=None, stop=None, default_wait=WAIT_S):
     «работает» — вернуть такие со снимками, остальные — списком. stop — threading.Event (отмена фоновой задачи)."""
     ss = ss if ss is not None else _wait_targets(args)
     end = time.time() + max(0, args.get("timeout_s") or default_wait)
-    while True:
-        ready = [s for s in ss if s.state not in ("starting", "working")]
+    while True:  # сессия в идущей связке «работает», пока связка не ждёт решения (agent_links.busy)
+        ready = [s for s in ss if s.state not in ("starting", "working") and not H.HUB.links.busy(s)]
         if ready or time.time() >= end or (stop is not None and stop.is_set()):
             break
         time.sleep(0.3)
@@ -662,7 +707,8 @@ HANDLERS = {"catalog": tool_catalog, "list_accounts": tool_list_accounts, "get_l
             "configure_session": tool_configure_session, "move_session": tool_move_session,
             "answer_permission": tool_answer_permission, "cancel_turn": tool_cancel_turn,
             "close_session": tool_close_session, "list_sessions": tool_list_sessions, "run_task": tool_run_task,
-            "wait_sessions": tool_wait_sessions, "orchestration_guide": tool_orchestration_guide}
+            "wait_sessions": tool_wait_sessions, "orchestration_guide": tool_orchestration_guide,
+            "link_sessions": tool_link_sessions, "unlink_sessions": tool_unlink_sessions}
 
 
 def _result(obj, error=False):
