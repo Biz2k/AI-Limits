@@ -2,7 +2,7 @@
 
 🌐 **🇬🇧 English** | [🇩🇪 Deutsch](README.de.md) | [🇫🇷 Français](README.fr.md) | [🇺🇦 Українська](README.ua.md) | [🇨🇳 中文](README.zh.md) | [🇷🇺 Русский](README.ru.md)
 
-[![Version](https://img.shields.io/badge/version-v1.7.8-2f7de1.svg)](https://github.com/Biz2k/AI-Limits/releases/tag/v1.7.8)
+[![Version](https://img.shields.io/badge/version-v1.7.9-2f7de1.svg)](https://github.com/Biz2k/AI-Limits/releases/tag/v1.7.9)
 [![License: AGPL-3.0](https://img.shields.io/badge/License-AGPL--3.0-blue.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/platform-Windows%2011-0078D6.svg)](https://github.com/Biz2k/AI-Limits)
 [![Python](https://img.shields.io/badge/Python-3.13-orange.svg)](https://www.python.org)
