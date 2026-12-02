@@ -3,14 +3,30 @@ setlocal
 rem Сборка "AI Limits.exe" в папку на уровень выше этого скрипта (рядом с папкой Source_code).
 rem Пути относительные - папку проекта можно переносить куда угодно.
 rem Нужен PyInstaller:  python -m pip install --user pyinstaller
+rem Параметр - папка вывода (промежуточная сборка, например ..\build): exe и .sha256 туда, старые заменяются без
+rem вопроса, запущенная программа не трогается, без паузы в конце; папкой рабочего exe быть не может.
 
+rem папка вывода - от текущей папки вызова (до перехода в папку скрипта)
+set "STAGE="
+if not "%~1"=="" for %%I in ("%~1\.") do set "STAGE=%%~fI"
 set "SRC=%~dp0"
 set "SRC=%SRC:~0,-1%"
 cd /d "%SRC%"
 for %%I in ("%SRC%\..\..") do set "OUT=%%~fI"
 set "EXE=%OUT%\AI Limits.exe"
 set "TMPBUILD=%TEMP%\ai-limits-build"
+set "PYTHONIOENCODING=utf-8"
+set "RC=1"
 
+if not defined STAGE goto :tests
+if /I "%STAGE%"=="%OUT%" goto :badstage
+set "EXE=%STAGE%\AI Limits.exe"
+set "TMPBUILD=%TEMP%\ai-limits-build-stage"
+if not exist "%STAGE%" mkdir "%STAGE%"
+if not exist "%EXE%" goto :tests
+2>nul (>>"%EXE%" call ) || goto :locked
+
+:tests
 echo Проверки (окно программы откроется на несколько секунд)...
 python "%SRC%\..\tests\run_tests.py"
 if errorlevel 1 (
@@ -18,6 +34,7 @@ if errorlevel 1 (
   goto :end
 )
 
+if defined STAGE goto :build
 if exist "%EXE%" (
   echo Файл уже существует: "%EXE%"
   choice /C YN /M "Перезаписать"
@@ -38,6 +55,7 @@ if exist "%EXE%" (
   )
 )
 
+:build
 echo Сборка...
 if not exist "%TMPBUILD%" mkdir "%TMPBUILD%"
 python "%SRC%\version.py" "%TMPBUILD%\version_info.txt"
@@ -61,7 +79,16 @@ if errorlevel 1 (
 python -c "import hashlib,sys; print(hashlib.sha256(open(sys.argv[1],'rb').read()).hexdigest() + '  AI Limits.exe')" "%EXE%" > "%EXE%.sha256"
 echo Готово: "%EXE%"
 echo Контрольная сумма SHA-256: "%EXE%.sha256"
+set "RC=0"
+goto :end
+
+:badstage
+echo ОШИБКА: папка вывода "%STAGE%" - папка рабочего exe; для неё запускайте без параметра.
+goto :end
+
+:locked
+echo ОШИБКА: "%EXE%" занят другой программой - сборка отменена.
 
 :end
-endlocal
-pause
+if not defined STAGE pause
+endlocal & exit /b %RC%
