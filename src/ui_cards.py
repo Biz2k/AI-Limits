@@ -4,8 +4,8 @@ import tkinter.font as tkfont
 
 from i18n import T
 from ui_theme import (
-    BG, Bar, CARD, CARD_HI, FAINT, FG, FONT, GREEN, LINE, MUTED, RED, Tooltip, YELLOW, color_for, local_time,
-    short_reset)
+    BG, Bar, CARD, CARD_HI, FAINT, FG, FONT, GREEN, LINE, MUTED, RED, Tooltip, YELLOW, color_for, fit_label,
+    local_time, short_reset)
 
 
 # ---------------------------------------------------------------- карточки (обновляются на месте)
@@ -246,19 +246,14 @@ class CardView:
             self.frame.pack_configure(padx=(side, 0))
 
     def fit_title(self):
-        """Длинный email в заголовке укорачивается «…», чтобы значок, остаток и «→ в IDE» не обрезались."""
+        """Длинный email в заголовке укорачивается «…», чтобы значок, остаток и «→ в IDE» не обрезались; полный —
+        в подсказке (fit_label)."""
         width = self.head.winfo_width()
         if width <= 1:
             return
         pads = {self.arrow: 6, self.badge: 16, self.summary: 8, self.ide: 10}
         room = width - sum(w.winfo_reqwidth() + pad for w, pad in pads.items() if getattr(w, "_on", True)) - 8
-        font = tkfont.Font(font=self.title.cget("font"))
-        text = self.full_title
-        if font.measure(text) > room:
-            while len(text) > 4 and font.measure(text + "…") > room:
-                text = text[:-1]
-            text += "…"
-        _set(self.title, text=text)
+        fit_label(self.title, self.full_title, max(room, 2))
 
     def strip_color(self):
         """Цвет полосы: у плитки аккаунта не в программе — приглушённый."""

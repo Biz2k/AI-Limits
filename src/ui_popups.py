@@ -123,8 +123,9 @@ class PopupsMixin:
         wrap = round(self.root.winfo_fpixels("1i") / 96 * 250)
         box = tk.Frame(p, bg=CARD, padx=16, pady=14)
         box.pack(padx=1, pady=1)
-        tk.Label(box, text=title, bg=CARD, fg=FG, font=(FONT, 11, "bold"), anchor="w", justify="left",
-                 wraplength=wrap).pack(fill="x")
+        p._title = tk.Label(box, text=title, bg=CARD, fg=FG, font=(FONT, 11, "bold"), anchor="w", justify="left",
+                            wraplength=wrap)
+        p._title.pack(fill="x")
         if left:  # отдельная кнопка под заголовком (владелец 02.12.2026: в ряду кнопок окно становилось шире)
             l_text, l_cmd, l_on = left
             lb = FlatButton(box, T(l_text), lambda: l_on and (self.close_confirm(), l_cmd()))

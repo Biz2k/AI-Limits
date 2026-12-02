@@ -1051,6 +1051,22 @@ def main():
     ent.insert(0, "лишнее")
     ent._done(False)                                                     # Esc — без изменений
     assert sess.info["title"] == "Отчёт по сборке"
+    # длинное название — «…» по ширине, целиком в подсказке; список и шапку не раздвигает (владелец 02.12.2026)
+    long_t = "Очень длинное название сессии, которое не помещается ни в список, ни в шапку окна сессий целиком"
+    list_w = app._sess_list_cv.winfo_width()
+    sess.info["title"] = long_t
+    app._sess_list_render()
+    app._sess_view_render()
+    yield wait(0.5)
+    for lb in (app._sess_rows[sid]["title"], app._sess_title):
+        assert lb.cget("text").endswith("…") and lb._full_text == long_t, (lb.cget("text"), lb._full_text)
+        assert lb.winfo_reqwidth() <= lb.winfo_width() + 2, (lb.winfo_reqwidth(), lb.winfo_width())
+    assert app._sess_list_cv.winfo_width() == list_w
+    sess.info["title"] = "Отчёт по сборке"
+    app._sess_list_render()
+    app._sess_view_render()
+    yield wait(0.4)
+    assert app._sess_title.cget("text") == "Отчёт по сборке" and app._sess_title._full_text is None
     # «Удалить» (владелец 29.11.2026): подтверждение; агент работает — с предупреждением
     deleted, real_delete = [], hub.delete
     hub.delete = lambda s_id, who="владелец": deleted.append((s_id, who))
@@ -1610,6 +1626,11 @@ def main():
                    "spawnedFrom": {"sessionId": "local_s1", "sideSession": True}}, f)
     with open(os.path.join(s_dst, "local_s4.json"), "w", encoding="utf-8") as f:  # боковой уже у цели — без вопроса
         json.dump({"title": "Боковой-b"}, f)
+    fork_t = "Форк «Первой» с очень длинным названием, которое не должно раздвигать окно переноса"
+    for fold in (s_src, s_dst):  # форк «Первой» (свой разговор): своя галочка, у цели — спросить (владелец 02.12.2026)
+        with open(os.path.join(fold, "local_s5.json"), "w", encoding="utf-8") as f:
+            json.dump({"title": fork_t, "lastActivityAt": 950 if fold == s_src else 100,
+                       "spawnedFrom": {"sessionId": "local_s1", "sideSession": True, "userFork": True}}, f)
     with open(os.path.join(s_dst, "local_s2.json"), "w", encoding="utf-8") as f:
         json.dump({"title": "Вторая-b", "lastActivityAt": 500}, f)
     real_af, real_pf = app._claude_app_folder, ui_accounts.DS.profile_folder
@@ -1626,19 +1647,31 @@ def main():
     ws = texts(app.confirm_win)
     assert "Перенести все" in ws and any("Старая" in x and "в архиве" in x for x in ws), ws
     assert "↳ Боковой" in ws, ws                                         # под родителем, без галочки и подписи
-    assert [sid for _, sid, c in pk.rows if c.state_] == ["local_s1", "local_s2"] and pk.all.state_ is True
+    assert [sid for _, sid, c in pk.rows if c.state_] == ["local_s1", "local_s5", "local_s2"] and pk.all.state_ is True
+    fork_lb = next(w for w in walk_all(app.confirm_win) if isinstance(w, tk.Label) and w.cget("text").startswith("Форк «"))
+    row_ws = fork_lb.master.pack_slaves()
+    assert row_ws[1].cget("text") == "форк" and row_ws[2] is fork_lb     # «форк» — между галочкой и названием
+    assert fork_lb.cget("text").endswith("…") and fork_lb._full_text == fork_t, fork_lb.cget("text")
+    wrap = round(app.root.winfo_fpixels("1i") / 96 * 250)
+    assert app.confirm_win.winfo_width() <= wrap + 40, (app.confirm_win.winfo_width(), wrap)  # окно не раздвинуто
     pk._toggle_all()
     assert not pk.selected() and pk.all.state_ is False                  # «Перенести все» снимает все
     pk._toggle(pk.rows[0][2])
-    assert pk.all.state_ == "mixed"
+    assert pk.all.state_ == "mixed" and pk.rows[1][2].state_ is True     # форк — следом за родителем
     pk._toggle(pk.rows[1][2])
+    assert pk.rows[0][2].state_ is True and pk.rows[1][2].state_ is False  # и снимается отдельно
+    pk._toggle(pk.rows[1][2])
+    pk._toggle(pk.rows[2][2])
     app.confirm_win.event_generate("<Return>")
     yield wait()
-    assert any("уже есть у этого аккаунта" in x for x in texts(app.confirm_win)), texts(app.confirm_win)
-    next(w for w in walk_all(app.confirm_win) if isinstance(w, tk.Label) and w.cget("text") == "Пропустить")         .event_generate("<Button-1>")
+    ws = texts(app.confirm_win)                                         # форк спрошен, как обычная сессия
+    assert any("уже есть у этого аккаунта" in x and "Форк" in x for x in ws) and "Для всех совпадений (2)" in ws, ws
+    for _ in range(2):
+        next(w for w in walk_all(app.confirm_win) if isinstance(w, tk.Label) and w.cget("text") == "Пропустить")             .event_generate("<Button-1>")
+        yield wait()
     yield wait(5, lambda: tgot and not app.prog_switching, "смена с переносом не прошла")
-    assert tgot[0] == {"groups": {s_src: ["local_s1", "local_s2", "local_s4"]}, "dst": s_dst,
-                       "replace": ["local_s4"]}, tgot                    # спросили только про «Вторую»
+    assert tgot[0] == {"groups": {s_src: ["local_s1", "local_s5", "local_s2", "local_s4"]}, "dst": s_dst,
+                       "replace": ["local_s4"]}, tgot                    # без вопроса — только боковой чат
     assert "перенесено сессий: 1" in app.status.cget("text") and "пропущено: 1" in app.status.cget("text"),         app.status.cget("text")
     app._claude_app_folder, ui_accounts.DS.profile_folder = real_af, real_pf
     ui_accounts.CL.switch = got_switch
@@ -1676,7 +1709,7 @@ def main():
     yield wait()
     cw = app.confirm_win
     assert any(x.startswith("Перенос сессий Claude на") and "?" not in x for x in texts(cw)), texts(cw)
-    assert cw._yes.cget("text") == "Перенести (2)" and not cw._yes_off, cw._yes.cget("text")  # боковой не считается
+    assert cw._yes.cget("text") == "Перенести (3)" and not cw._yes_off, cw._yes.cget("text")  # боковой не считается
     assert cw._left.cget("text") == "Отменить последний перенос" and cw._left.cget("fg") == G.FAINT
     assert "Отмена" in texts(cw) and "Да" not in texts(cw), texts(cw)
     cw._extra._toggle_all()

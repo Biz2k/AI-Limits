@@ -7,12 +7,14 @@
 import threading
 import time
 import tkinter as tk
+import tkinter.font as tkfont
 
 import accounts as A
 import claude_switch as CL
 import desktop_sessions as DS
 from i18n import T
-from ui_theme import BLUE, CARD, CARD_HI, CLAUDE, FAINT, FG, FONT, GREEN, MUTED, RED, YELLOW, ThinScrollbar
+from ui_theme import (BLUE, CARD, CARD_HI, CLAUDE, FAINT, FG, FONT, GREEN, MUTED, RED, YELLOW, ThinScrollbar,
+                      Tooltip, fit_label)
 
 ROWS_MAX = 8      # строк списка без прокрутки
 TITLE_MAX = 42    # знаков названия сессии в строке
@@ -57,7 +59,9 @@ def _short(text, n=TITLE_MAX):
 
 
 class Picker:
-    """Список сессий с галочками. groups — [(название аккаунта или None, папка, сессии)]; heads — заголовки групп."""
+    """Список сессий с галочками. groups — [(название аккаунта или None, папка, сессии)]; heads — заголовки групп.
+    Боковой чат — под своей сессией без галочки (едет с ней); форк — под ней со своей галочкой и словом «форк».
+    Длинные названия укорачиваются по ширине окна, полное — в подсказке."""
 
     def __init__(self, parent, wrap, groups, default_on, heads):
         self.listener = None  # вызывается при каждом изменении галочек (кнопка «Перенести (N)»)
@@ -65,7 +69,9 @@ class Picker:
         self.heads = []      # (Check, [Check строк группы])
         size = max(12, round(parent.winfo_fpixels("1i") / 96 * 13))
         self.all = None
-        movable = [s for _, _, ss in groups for s in ss if not s["archived"] and not self._is_side(s, ss)]
+        self.forks = {}      # галочка сессии → галочки её форков
+        movable = [s for _, _, ss in groups for s in ss
+                   if not s["archived"] and (s.get("fork") or not self._is_side(s, ss))]
         if movable:
             top = tk.Frame(parent, bg=CARD)
             top.pack(fill="x")
@@ -92,19 +98,25 @@ class Picker:
         else:
             body = holder
             self._wheel = None
+        indent = size + 8
+        date_w = tkfont.Font(font=(FONT, 8)).measure("00.00 00:00") + 6
+        fork_w = tkfont.Font(font=(FONT, 8)).measure(T("форк")) + 4
         for name, fold, sessions in groups:
             group_rows = []
             ids = {s["id"] for s in sessions}
             kids = {}
-            for s in sessions:  # боковые чаты — под своей сессией, без своей галочки (едут вместе с ней)
+            for s in sessions:  # боковые чаты и форки — под своей сессией (вглубь)
                 if s["parent"] in ids:
                     kids.setdefault(s["parent"], []).append(s)
             ordered = []
+
+            def walk(s, depth):
+                ordered.append((s, depth))
+                for k in sorted(kids.get(s["id"], ()), key=lambda k: bool(k.get("fork"))):  # сначала боковые чаты
+                    walk(k, depth + 1)
             for s in sessions:
                 if s["parent"] not in ids:
-                    ordered.append((s, False))
-                    ordered += [(k, True) for k in kids.get(s["id"], ())]
-            sessions = ordered
+                    walk(s, 0)
             if heads:
                 hr = tk.Frame(body, bg=CARD)
                 hr.pack(fill="x", pady=(6, 0))
@@ -113,27 +125,50 @@ class Picker:
                 self._bind_wheel(hc)
                 tk.Label(hr, text=name, bg=CARD, fg=CLAUDE, font=(FONT, 9, "bold")).pack(side="left", padx=(4, 0))
                 self.heads.append((hc, group_rows))
-            for s, side in sessions:
+            owner = {}  # id → галочка ближайшей сессии сверху (родитель форка; у бокового чата своей нет)
+            for s, depth in ordered:
+                side = depth > 0
+                fork = side and s.get("fork")
+                pad = (indent if heads else 0) + depth * indent
+                room = wrap - pad - date_w  # длинное название не раздвигает окно (владелец 02.12.2026)
                 r = tk.Frame(body, bg=CARD)
-                r.pack(fill="x", padx=((size + 8 if heads else 0) + (size + 8 if side else 0), 0), pady=1)
-                if side:
-                    tk.Label(r, text="↳ " + _short(s["title"], TITLE_MAX - 4), bg=CARD, fg=FAINT,
-                             font=(FONT, 8)).pack(side="left")
+                r.pack(fill="x", padx=(pad, 0), pady=1)
+                up = owner.get(s["parent"])
+                if side and not fork:  # боковой чат едет с родителем — без своей галочки
+                    lb = tk.Label(r, bg=CARD, fg=FAINT, font=(FONT, 8))
+                    lb.pack(side="left")
+                    fit_label(lb, "↳ " + s["title"], room)
+                    owner[s["id"]] = up
                 elif s["archived"]:
                     tk.Frame(r, bg=CARD, width=size + 4, height=size).pack(side="left")
-                    tk.Label(r, text=_short(s["title"]) + "  · " + T("в архиве"), bg=CARD, fg=FAINT,
-                             font=(FONT, 9)).pack(side="left", padx=(4, 0))
+                    lb = tk.Label(r, bg=CARD, fg=FAINT, font=(FONT, 9))
+                    lb.pack(side="left", padx=(4, 0))
+                    tail = "  · " + T("в архиве")
+                    fit_label(lb, s["title"], room - size - 8 - tkfont.Font(font=(FONT, 9)).measure(tail))
+                    lb.config(text=lb.cget("text") + tail)
+                    owner[s["id"]] = None
                 else:
                     c = Check(r, lambda: None, size)
                     c.bind("<Button-1>", lambda e, c=c: self._toggle(c))
                     c.pack(side="left")
-                    lb = tk.Label(r, text=_short(s["title"]), bg=CARD, fg=FG, font=(FONT, 9), cursor="hand2")
+                    room -= size + 8
+                    if fork:  # форк — своя галочка, «форк» слева от названия (владелец 02.12.2026)
+                        fl = tk.Label(r, text=T("форк"), bg=CARD, fg=FAINT, font=(FONT, 8), cursor="hand2")
+                        fl.pack(side="left", padx=(4, 0))
+                        fl.bind("<Button-1>", lambda e, c=c: self._toggle(c))
+                        self._bind_wheel(fl)
+                        room -= fork_w
+                    lb = tk.Label(r, bg=CARD, fg=FG, font=(FONT, 9), cursor="hand2")
                     lb.pack(side="left", padx=(4, 0))
+                    fit_label(lb, s["title"], room)
                     lb.bind("<Button-1>", lambda e, c=c: self._toggle(c))
                     c.set(bool(default_on))
                     self.rows.append((fold, s["id"], c))
                     group_rows.append(c)
                     self._bind_wheel(c, lb)
+                    if up is not None:  # галочка родителя ставит и снимает галочки его форков
+                        self.forks.setdefault(up, []).append(c)
+                    owner[s["id"]] = c
                 tk.Label(r, text=_when(s["last"]), bg=CARD, fg=MUTED, font=(FONT, 8)).pack(side="right")
         tk.Label(parent, text=T("Облачные сессии (без папки) хранятся на сервере и не переносятся."), bg=CARD,
                  fg=FAINT, font=(FONT, 8), anchor="w", justify="left", wraplength=wrap).pack(fill="x", pady=(6, 0))
@@ -150,7 +185,14 @@ class Picker:
 
     def _toggle(self, c):
         c.set(not c.state_)
+        self._cascade(c)
         self._sync()
+
+    def _cascade(self, c):
+        """Форки следуют за галочкой родителя; потом каждый можно снять или отметить отдельно (владелец 02.12.2026)."""
+        for k in self.forks.get(c, ()):
+            k.set(c.state_)
+            self._cascade(k)
 
     def _toggle_group(self, rows):
         on = not all(c.state_ for c in rows)
@@ -232,8 +274,9 @@ class TransferMixin:
             for sid, kind in DS.conflicts(ids, dst).items():
                 if kind != "same":
                     continue
-                if titles.get(sid, {}).get("parent") in ids:  # боковой чат едет с родителем — заменяется без вопроса
-                    replace.add(sid)                         # (владелец 02.12.2026)
+                t = titles.get(sid, {})
+                if t.get("parent") in ids and not t.get("fork"):  # боковой чат едет с родителем — заменяется без
+                    replace.add(sid)                              # вопроса; форк — спросить, как обычную сессию
                 else:
                     same.append((fold, sid, titles.get(sid, {}).get("title", sid)))
 
@@ -269,6 +312,8 @@ class TransferMixin:
                            a=_when(DS.last_activity(dst, sid)) or "—", b=_when(DS.last_activity(fold, sid)) or "—"),
                          lambda: decide(True), at_pointer=True, extra=extra, yes_text="Заменить",
                          no_text="Пропустить", on_no=lambda: decide(False))
+            if _short(title) != title:  # название укорочено — полное в подсказке (владелец 02.12.2026)
+                Tooltip(self.confirm_win._title, title)
         ask(0)
 
     def transfer_message(self, res):

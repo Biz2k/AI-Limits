@@ -664,6 +664,7 @@ ROWS = {
     'Antigravity will close with all its windows — unfinished agent replies will stop. Then it opens under this account.': ('Antigravity wird mit allen Fenstern geschlossen — unvollendete Antworten des Agenten brechen ab. Danach öffnet sie sich unter diesem Konto.', 'Antigravity se fermera avec toutes ses fenêtres — les réponses inachevées de l’agent s’arrêteront. Elle s’ouvrira ensuite sous ce compte.', 'Antigravity 将连同其所有窗口一起关闭——智能体未完成的回复会中断。之后它会以此账号打开。'),
     'Move all': ('Alle verschieben', 'Tout déplacer', '全部转移'),
     'archived': ('archiviert', 'archivée', '已归档'),
+    'fork': ('Fork', 'fork', '分叉'),
     'Cloud sessions (no folder) live on the server and are not moved.': ('Cloud-Sitzungen (ohne Ordner) liegen auf dem Server und werden nicht verschoben.', 'Les sessions cloud (sans dossier) restent sur le serveur et ne sont pas déplacées.', '云端会话（无文件夹）保存在服务器上，不会转移。'),
     'this account': ('dieses Konto', 'ce compte', '此账号'),
     'The Claude app will close with all its windows and Claude Code sessions — work in progress will stop. Then it opens again.': ('Die Claude-App wird mit allen Fenstern und Claude-Code-Sitzungen geschlossen — laufende Arbeit bricht ab. Danach öffnet sie sich wieder.', 'L’application Claude se fermera avec toutes ses fenêtres et sessions Claude Code — le travail en cours s’arrêtera. Elle se rouvrira ensuite.', 'Claude 应用将连同其所有窗口和 Claude Code 会话一起关闭——正在进行的工作会中断。之后它会重新打开。'),

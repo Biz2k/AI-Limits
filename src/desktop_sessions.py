@@ -68,9 +68,10 @@ def _archived(fold):
 
 
 def list_sessions(fold):
-    """Сессии папки (новые сверху): [{"id", "title", "last" (мс), "archived", "parent"}]. Удалённые — пропущены.
-    parent — id сессии, от которой ответвлён боковой чат (`spawnedFrom.sideSession`): приложение показывает такой чат
-    внутри родителя, и переносится он вместе с ним (владелец 02.12.2026)."""
+    """Сессии папки (новые сверху): [{"id", "title", "last" (мс), "archived", "parent", "fork"}]. Удалённые — пропущены.
+    parent — id сессии, от которой ответвлён боковой чат или форк (`spawnedFrom.sideSession`): приложение показывает их
+    внутри родителя. Боковой чат переносится вместе с родителем; форк (`userFork`, свой разговор) — своей галочкой
+    (владелец 02.12.2026)."""
     out = []
     if not fold or not os.path.isdir(fold):
         return out
@@ -88,15 +89,17 @@ def list_sessions(fold):
         out.append({"id": sid, "title": (j.get("title") or "").strip() or sid[:14],
                     "last": int(j.get("lastActivityAt") or j.get("createdAt") or 0),
                     "archived": bool(j.get("isArchived")) or sid in arch,
-                    "parent": sp.get("sessionId") if sp.get("sideSession") else None})
+                    "parent": sp.get("sessionId") if sp.get("sideSession") else None,
+                    "fork": bool(sp.get("sideSession") and sp.get("userFork"))})
     return sorted(out, key=lambda s: -s["last"])
 
 
 def with_side_chats(fold, ids):
-    """ids и боковые чаты этих сессий из той же папки (и их боковые чаты) — они переносятся вместе с родителем."""
+    """ids и боковые чаты этих сессий из той же папки (и их боковые чаты) — они переносятся вместе с родителем.
+    Форки — нет: у форка свой разговор и своя галочка (владелец 02.12.2026)."""
     out, kids = list(ids), {}
     for s in list_sessions(fold):
-        if s["parent"]:
+        if s["parent"] and not s["fork"]:
             kids.setdefault(s["parent"], []).append(s["id"])
     i = 0
     while i < len(out):

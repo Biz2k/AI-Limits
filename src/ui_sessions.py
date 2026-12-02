@@ -18,7 +18,7 @@ import ui_feed
 from i18n import T
 from ui_cards import _set
 from ui_theme import (BG, BLUE, CARD, CARD_HI, FAINT, FG, FONT, FONT_D, FlatButton, GREEN, LINE, MUTED, RED,
-                      ThinScrollbar, Tooltip, YELLOW, dark_title, edit_support, popup_menu)
+                      ThinScrollbar, Tooltip, YELLOW, dark_title, edit_support, fit_fill, popup_menu)
 
 STATE_VIEW = {  # состояние → (надпись, цвет); цвета — как у квадратиков на плитке (владелец 29.11.2026)
     "starting": ("запуск", GREEN), "working": ("работает", GREEN), "permission": ("ждёт разрешения", YELLOW),
@@ -187,6 +187,8 @@ class SessionsMixin:
         self._sess_perm_lb = tk.Label(self._sess_perm, text="", bg=CARD, fg=YELLOW, font=(FONT, 10), anchor="nw",
                                       justify="left", wraplength=560, padx=12, pady=8)
         self._sess_perm_lb.pack(side="left", fill="both", expand=True, padx=(0, 8))
+        self._sess_perm_full = None  # запрос целиком — в подсказке, если в полосе он укорочен
+        Tooltip(self._sess_perm_lb, lambda: self._sess_perm_full)
         self._sess_build_input(right)
         self._sess_rows, self._sess_rows_key = {}, None
         for wdg in (self._sess_input, self._sess_text):  # файлы из Проводника — путями в сообщение
@@ -469,7 +471,8 @@ class SessionsMixin:
         _set(r["agent"], text=AGENT_NAMES.get(s.info.get("kind"), "agy"))
         _set(r["model"], text=session_model(s) + " ▾")
         title = s.info.get("title") or T("без названия")
-        _set(r["title"], text=title if len(title) <= 40 else title[:39] + "…", fg=FAINT if closed else MUTED)
+        fit_fill(r["title"], title)  # длинное — «…», целиком в подсказке
+        _set(r["title"], fg=FAINT if closed else MUTED)
         _set(r["owner"], text=T("запустил: {who}", who=s.info.get("owner") or "—") + "  ·  " + (s.info.get("started") or "")[5:16])
 
     def _sess_menu(self, sid, x, y):
@@ -681,7 +684,7 @@ class SessionsMixin:
         has = s is not None
         self._sess_input_state(has)
         if not has:
-            _set(self._sess_title, text=T("Сессия не выбрана"))
+            fit_fill(self._sess_title, T("Сессия не выбрана"))
             self._sess_head_buttons(())  # сессий нет — прерывать и закрывать нечего
             self._sess_chips.pack_forget()
             self._sess_extra.pack_forget()
@@ -690,7 +693,7 @@ class SessionsMixin:
             return
         snap = s.snapshot()
         num = snap["number"]
-        _set(self._sess_title, text=snap["title"] or T("без названия"))
+        fit_fill(self._sess_title, snap["title"] or T("без названия"))
         if s.state == "closed":
             self._sess_head_buttons(("delete", "resume"))
         else:
@@ -719,7 +722,9 @@ class SessionsMixin:
             self._sess_extra.pack_forget()
         if snap.get("pending_permission"):
             p = snap["pending_permission"]
-            _set(self._sess_perm_lb, text=T("Агент просит разрешения: {what}", what=short_request(p["title"])))
+            short = short_request(p["title"])
+            self._sess_perm_full = p["title"] if short != (p["title"] or "").strip() else None
+            _set(self._sess_perm_lb, text=T("Агент просит разрешения: {what}", what=short))
             if not self._sess_perm.winfo_ismapped():
                 self._sess_perm.pack(fill="x", padx=16, pady=(0, GAP), before=self._sess_inp_row)
         else:

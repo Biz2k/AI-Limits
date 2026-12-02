@@ -2,6 +2,7 @@
 import datetime as dt
 import os
 import tkinter as tk
+import tkinter.font as tkfont
 
 from i18n import T, day
 
@@ -297,6 +298,44 @@ class Tooltip:
         if self.tip:
             self.tip.destroy()
             self.tip = None
+
+
+def fit_text(text, font, width):
+    """text, укороченный «…» до ширины width в точках; width <= 1 (виджет ещё не размещён) — как есть."""
+    f = tkfont.Font(font=font)
+    if width <= 1 or f.measure(text) <= width:
+        return text
+    while len(text) > 1 and f.measure(text + "…") > width:
+        text = text[:-1]
+    return text.rstrip() + "…"
+
+
+def fit_label(lb, text, width):
+    """Правило для всех сокращённых названий (владелец 02.12.2026): длинный текст не раздвигает окно — lb
+    показывает его укороченным «…» до width, полный текст — во всплывающей подсказке (только если укорочен)."""
+    shown = fit_text(text, lb.cget("font"), width)
+    if lb.cget("text") != shown:
+        lb.config(text=shown)
+    lb._full_text = text if shown != text else None
+    if not getattr(lb, "_fit_tip", None):
+        lb._fit_tip = Tooltip(lb, lambda: lb._full_text)
+    return shown
+
+
+def fit_fill(lb, text):
+    """fit_label по ширине, которую lb занимает сам (pack fill="x"); при изменении размера — заново."""
+    lb._fit_src = text
+    if not getattr(lb, "_fit_bound", False):
+        lb._fit_bound = True
+        lb.bind("<Configure>", lambda e: fit_label(lb, lb._fit_src, e.width - _padx(lb)), add="+")
+    return fit_label(lb, text, lb.winfo_width() - _padx(lb))
+
+
+def _padx(lb):
+    try:
+        return 2 * int(float(str(lb.cget("padx") or 0)))
+    except (ValueError, tk.TclError):
+        return 0
 
 
 def rounded(cv, x1, y1, x2, y2, r, **kw):

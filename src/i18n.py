@@ -684,6 +684,7 @@ TEXTS = {
     'Antigravity закроется вместе со всеми окнами — незавершённые ответы агента прервутся. Затем она откроется под этим аккаунтом.': ('Antigravity will close with all its windows — unfinished agent replies will stop. Then it opens under this account.', 'Antigravity закриється разом з усіма вікнами — незавершені відповіді агента перервуться. Потім вона відкриється під цим акаунтом.'),
     'Перенести все': ('Move all', 'Перенести всі'),
     'в архиве': ('archived', 'в архіві'),
+    'форк': ('fork', 'форк'),
     'Облачные сессии (без папки) хранятся на сервере и не переносятся.': ('Cloud sessions (no folder) live on the server and are not moved.', 'Хмарні сесії (без папки) зберігаються на сервері й не переносяться.'),
     'этот аккаунт': ('this account', 'цей акаунт'),
     'Приложение Claude закроется вместе со всеми окнами и сессиями Claude Code в нём — идущая работа прервётся. Затем оно откроется снова.': ('The Claude app will close with all its windows and Claude Code sessions — work in progress will stop. Then it opens again.', 'Застосунок Claude закриється разом з усіма вікнами та сесіями Claude Code в ньому — поточна робота перерветься. Потім він відкриється знову.'),

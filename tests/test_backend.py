@@ -879,8 +879,14 @@ def test_desktop_sessions():
     with open(os.path.join(a, "local_6666.json"), "w", encoding="utf-8") as f:   # боковой чат сессии local_1111
         json.dump({"title": "side", "lastActivityAt": 100,
                    "spawnedFrom": {"sessionId": "local_1111", "sideSession": True}}, f)
-    assert DS.with_side_chats(a, ["local_1111"]) == ["local_1111", "local_6666"]
+    with open(os.path.join(a, "local_7777.json"), "w", encoding="utf-8") as f:   # форк local_1111 — свой разговор
+        json.dump({"title": "fork", "lastActivityAt": 90,
+                   "spawnedFrom": {"sessionId": "local_1111", "sideSession": True, "userFork": True}}, f)
+    assert DS.with_side_chats(a, ["local_1111"]) == ["local_1111", "local_6666"]  # форк — своей галочкой
+    assert [(s["id"], s["fork"]) for s in DS.list_sessions(a) if s["parent"]] == [("local_6666", False),
+                                                                                  ("local_7777", True)]
     os.remove(os.path.join(a, "local_6666.json"))
+    os.remove(os.path.join(a, "local_7777.json"))
     ss = DS.list_sessions(a)
     assert [s["id"] for s in ss] == ["local_1111", "local_2222", "local_3333", "local_5555"], ss
     assert [s["archived"] for s in ss] == [False, False, True, False]
