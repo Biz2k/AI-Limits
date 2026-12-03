@@ -29,6 +29,7 @@ from ui_history import HistoryMixin  # noqa: E402
 from ui_layout import LayoutMixin  # noqa: E402
 from ui_accounts import ACCENT, AccountsMixin  # noqa: E402
 from ui_sessions import SessionsMixin  # noqa: E402
+from ui_new_session import NewSessionMixin  # noqa: E402
 from ui_transfer import TransferMixin
 
 # ---------------------------------------------------------------- DPI / тема
@@ -61,7 +62,8 @@ def save_settings(s):
 
 
 # ---------------------------------------------------------------- приложение
-class App(PopupsMixin, TrayMixin, HistoryMixin, LayoutMixin, AccountsMixin, SessionsMixin, TransferMixin):
+class App(PopupsMixin, TrayMixin, HistoryMixin, LayoutMixin, AccountsMixin, SessionsMixin, NewSessionMixin,
+          TransferMixin):
     def __init__(self, root, autostart=False):
         self.root = root
         self.s = load_settings()

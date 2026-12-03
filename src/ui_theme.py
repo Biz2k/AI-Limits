@@ -108,26 +108,7 @@ def popup_menu(w, x, y, items):
     (мелко, бледно, без щелчка). Недоступный пункт — серый, на наведение и
     щелчок не отвечает (владелец: в системном меню Windows серым он становился только при наведении).
     Закрывается выбором, Esc, щелчком мимо и уходом фокуса."""
-    old = getattr(w, "_popup", None)
-    if old is not None and old.winfo_exists():
-        old.destroy()
-    p = tk.Toplevel(w)
-    fade_in(p)
-    p.overrideredirect(True)
-    p.configure(bg=LINE)
-    w._popup = p
-    box = tk.Frame(p, bg=CARD, padx=6, pady=6)
-    box.pack(padx=1, pady=1)
-    tk.Frame(box, bg=CARD, width=round(w.winfo_fpixels("1i") / 96 * 150), height=1).pack()
-
-    def close(_e=None):
-        if p.winfo_exists():
-            try:
-                p.grab_release()
-            except tk.TclError:
-                pass
-            p.destroy()
-
+    p, box, close = popup_shell(w)
     for it in items:
         if it is None:
             tk.Frame(box, bg=LINE, height=1).pack(fill="x", pady=5, padx=4)
@@ -147,6 +128,35 @@ def popup_menu(w, x, y, items):
             lb.bind("<ButtonRelease-1>", lambda e, c=cmd: (close(), c()))
         if len(it) > 3 and it[3]:
             lb.tip = Tooltip(lb, it[3])
+    return popup_show(p, x, y, close)
+
+
+def popup_shell(w):
+    """Пустое тёмное меню (рамка, отступы): (окно, рамка для пунктов, закрыть). Показать — popup_show."""
+    old = getattr(w, "_popup", None)
+    if old is not None and old.winfo_exists():
+        old.destroy()
+    p = tk.Toplevel(w)
+    fade_in(p)
+    p.overrideredirect(True)
+    p.configure(bg=LINE)
+    w._popup = p
+    box = tk.Frame(p, bg=CARD, padx=6, pady=6)
+    box.pack(padx=1, pady=1)
+    tk.Frame(box, bg=CARD, width=round(w.winfo_fpixels("1i") / 96 * 150), height=1).pack()
+
+    def close(_e=None):
+        if p.winfo_exists():
+            try:
+                p.grab_release()
+            except tk.TclError:
+                pass
+            p.destroy()
+    return p, box, close
+
+
+def popup_show(p, x, y, close):
+    """Меню popup_shell — у точки (x, y) экрана, в пределах экрана; закрывается Esc, щелчком мимо, уходом фокуса."""
     p.update_idletasks()
     pw, ph = p.winfo_reqwidth(), p.winfo_reqheight()
     sw, sh = p.winfo_screenwidth(), p.winfo_screenheight()

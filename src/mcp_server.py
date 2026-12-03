@@ -234,7 +234,8 @@ TOOLS = [
      "changes; the branch stays).",
      "inputSchema": _obj(dict(_SID, remove_worktree={"type": "boolean", "default": False}), ["session"])},
     {"name": "list_sessions", "description": "Sessions in AI Limits with their state and who started them; "
-     "`mine` marks yours. Closed ones only with all=true.",
+     "`mine` marks yours; owner \"owner\" — opened by the owner in the AI Limits window, you may work with it "
+     "too. Closed ones only with all=true.",
      "inputSchema": _obj({"all": {"type": "boolean", "default": False}}), "annotations": {"readOnlyHint": True}},
     {"name": "wait_sessions", "description": "Wait until any of the listed sessions stops working (answered, waits "
      "for a permission, error or closed) and return those sessions with their answers; the others are listed as "
@@ -318,8 +319,9 @@ def _agent(acc):
     return {C.KIND: "codex", CL.KIND: "claude"}.get(acc["kind"], "agy")
 
 
-def _mcp_account(query):
-    """Аккаунт для оркестратора по имени (или email); исключённый владельцем («mcp» выключена) — отказ."""
+def _mcp_account(query, mcp_only=True):
+    """Аккаунт для оркестратора по имени (или email); исключённый владельцем («mcp» выключена) — отказ (кроме
+    сессий, которые открывает сам владелец в окне: mcp_only=False)."""
     accs, q = _accounts(), (query or "").strip().lower()
     for match in (lambda a: a["name"].lower() == q, lambda a: a["email"].lower() == q, lambda a: a["key"] == q,
                   lambda a: a["email"].lower().split("@")[0] == q):
@@ -327,7 +329,7 @@ def _mcp_account(query):
         if len(hit) > 1:
             raise S.SessionError(f"«{query}» — несколько аккаунтов: {', '.join(a['name'] for a in hit)} — укажите имя")
         if hit:
-            if not hit[0]["mcp"]:
+            if mcp_only and not hit[0]["mcp"]:
                 raise S.SessionError(f"аккаунт {hit[0]['name']} владелец исключил из MCP — выберите другой "
                                      "(list_accounts)")
             return hit[0]
@@ -467,11 +469,8 @@ def tool_list_accounts(args):
     cfg, lim = S.load_config(), data.get("accounts", {})
     out = []
     for acc in [a for a in _accounts() if a["mcp"]]:  # исключённые владельцем не показываются
-        if acc["kind"] in (C.KIND, CL.KIND):
-            m, signed = (C if acc["kind"] == C.KIND else CL).default_for(acc), True
-        else:
-            m = H.default_for(acc["email"]) if H.load_models(acc["email"]) else _defaults(acc["email"], cfg)
-            signed = bool(acc["refresh_token"])
+        m = account_default(acc, cfg)
+        signed = True if acc["kind"] in (C.KIND, CL.KIND) else bool(acc["refresh_token"])
         e = {"name": acc["name"], "agent": _agent(acc), "model": m.get("model"), "effort": m.get("effort"),
              "signed_in": signed, "open_sessions": len(H.HUB.by_account(acc["key"])), **_marks(acc["key"], data)}
         li = lim.get(acc["key"])
@@ -508,14 +507,14 @@ def tool_save_profile(args):
     return {"saved": args["name"], "profile": S.load_profile(args["name"])}
 
 
-def _start(args):
+def _start(args, mcp_only=True):
     """Новая сессия; workspace worktree — сначала git worktree (agent_worktree), сессия работает в нём."""
     if (args.get("workspace") or "folder") != "worktree":
-        return _start_session(args)
-    acc = _mcp_account(args["account"])  # аккаунт проверить до создания worktree
+        return _start_session(args, mcp_only)
+    acc = _mcp_account(args["account"], mcp_only)  # аккаунт проверить до создания worktree
     wt = W.create(args["cwd"], args.get("title") or acc["name"], args.get("base"))
     try:
-        sess = _start_session(dict(args, cwd=wt["cwd"]))
+        sess = _start_session(dict(args, cwd=wt["cwd"]), mcp_only)
     except Exception:
         W.discard(wt)
         raise
@@ -525,9 +524,9 @@ def _start(args):
     return sess
 
 
-def _start_session(args):
+def _start_session(args, mcp_only=True):
     """Новая сессия под аккаунтом: Google — agy, ChatGPT — Codex, Claude — Claude Code."""
-    acc = _mcp_account(args["account"])
+    acc = _mcp_account(args["account"], mcp_only)
     if acc["kind"] == C.KIND:
         C.check_model(acc, args.get("model"), args.get("effort"))
         return H.HUB.start_codex(acc, _ns(dict(args, account=acc["key"])), owner=_client(), title=args.get("title"))
@@ -539,6 +538,31 @@ def _start_session(args):
     args = dict(args, account=acc["email"])
     H.check_model(args["account"], args.get("model"), args.get("effort"))
     return H.HUB.start(_ns(args), owner=_client(), title=args.get("title"))
+
+
+OWNER = "владелец"  # кто запустил сессию из окна (в окне — «Вы»; оркестратору list_sessions пишет "owner")
+
+
+def owner_start(args, prompt=None):
+    """Сессия, которую открыл владелец кнопкой «Новая сессия» в окне (03.12.2026): как start_session, но запустил —
+    владелец, аккаунт — любой (и исключённый из MCP). Оркестраторы такой сессией могут управлять (решение владельца
+    03.12.2026), если её аккаунт не исключён из MCP."""
+    old = getattr(_CTX, "client", None)
+    _CTX.client = OWNER
+    try:
+        sess = _start(args, mcp_only=False)
+    finally:
+        _CTX.client = old
+    if prompt:
+        sess.send(prompt, OWNER)
+    return sess
+
+
+def account_default(acc, cfg=None):
+    """Модель и уровень, с которыми откроется сессия аккаунта без model/effort."""
+    if acc["kind"] in (C.KIND, CL.KIND):
+        return (C if acc["kind"] == C.KIND else CL).default_for(acc)
+    return H.default_for(acc["email"]) if H.load_models(acc["email"]) else _defaults(acc["email"], cfg)
 
 
 def _own_warning(sess, snap):
@@ -653,8 +677,13 @@ def tool_close_session(args):
 
 def tool_list_sessions(args):
     me = _client()
-    return {"sessions": [dict(s.snapshot(), mine=s.info.get("owner") == me)
-                         for s in H.HUB.all(include_closed=bool(args.get("all")))]}
+    out = []
+    for s in H.HUB.all(include_closed=bool(args.get("all"))):
+        snap = dict(s.snapshot(), mine=s.info.get("owner") == me)
+        if snap.get("owner") == OWNER:
+            snap["owner"] = "owner"  # открыта владельцем в окне — ею можно управлять, как своей
+        out.append(snap)
+    return {"sessions": out}
 
 
 def _wait_targets(args):

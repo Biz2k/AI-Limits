@@ -87,6 +87,7 @@ class SessionsMixin:
     # ------------------------------------------------ подписка на сессии
     def setup_sessions(self):
         self.sessions_win, self._sess_sel, self._sess_dirty, self._sess_flush_on = None, None, set(), False
+        self._new_open, self._new, self._new_busy = False, None, False  # форма «Новая сессия» (ui_new_session)
         H.HUB.listeners.append(self._on_hub)
         threading.Thread(target=self._hub_load, name="hub-load", daemon=True).start()
 
@@ -160,7 +161,7 @@ class SessionsMixin:
         right = tk.Frame(w, bg=BG)
         right.pack(side="left", fill="both", expand=True)
         self._sess_build_head(right)
-        body = tk.Frame(right, bg=BG)
+        body = self._sess_body = tk.Frame(right, bg=BG)
         body.pack(fill="both", expand=True, padx=16, pady=GAP)
         # высота 8 строк — запрос на место маленький, лента растягивается (иначе 24 строки по умолчанию вытесняли
         # полосу разрешения и поле ввода из окна)
@@ -174,7 +175,7 @@ class SessionsMixin:
         self._sess_feed = ui_feed.Feed(self._sess_text, who_text)
         self._sess_text._md_on_copy = lambda: self._sess_say(T("Код скопирован"))
         # сообщения (сохранено, ошибка, скопировано) — поверх ленты справа внизу, места в окне не занимают
-        self._sess_status = tk.Label(body, text="", bg=CARD_HI, fg=FAINT, font=(FONT, 9), padx=8, pady=2)
+        self._sess_status = tk.Label(right, text="", bg=CARD_HI, fg=FAINT, font=(FONT, 9), padx=8, pady=2)
         self._sess_status_job = None
         # полоса запроса разрешения: текст слева, кнопки «Разрешить» и «Отклонить» столбиком справа
         self._sess_perm = tk.Frame(right, bg=BG)
@@ -190,6 +191,7 @@ class SessionsMixin:
         self._sess_perm_full = None  # запрос целиком — в подсказке, если в полосе он укорочен
         Tooltip(self._sess_perm_lb, lambda: self._sess_perm_full)
         self._sess_build_input(right)
+        self._new_build(self._sess_count_lb.master, right)  # «+ Новая сессия» и форма (владелец 03.12.2026)
         self._sess_rows, self._sess_rows_key = {}, None
         for wdg in (self._sess_input, self._sess_text):  # файлы из Проводника — путями в сообщение
             ui_feed.accept_files(wdg, self._sess_add_files)
@@ -320,11 +322,13 @@ class SessionsMixin:
         if not text:
             lb.place_forget()
             return
-        lb.place(in_=self._sess_text, relx=1.0, rely=1.0, x=-14, y=-6, anchor="se")
+        lb.place(in_=self._new_form if self._new_open else self._sess_text, relx=1.0, rely=1.0, x=-14, y=-6,
+                 anchor="se")
         tk.Misc.lift(lb)
         self._sess_status_job = lb.after(STATUS_MS, lambda: self._sess_say(""))
 
     def close_sessions(self):
+        self._new_open, self._new_row = False, None  # черновик формы остаётся до «Отмена» или запуска
         w, self.sessions_win = self.sessions_win, None
         if w and w.winfo_exists():
             self._sess_save_geometry(w)
@@ -410,9 +414,10 @@ class SessionsMixin:
         if opened or closed:
             self._sess_empty.pack_forget()
         else:
-            _set(self._sess_empty, text=T("Сессий пока нет. Их открывает модель-оркестратор через MCP-сервер "
-                                          "(⚙ → MCP-сервер → «Скопировать промт»)."))
+            _set(self._sess_empty, text=T("Сессий пока нет. Откройте новую кнопкой выше или через "
+                                          "модель-оркестратор (⚙ → MCP-сервер → «Скопировать промт»)."))
             self._sess_empty.pack(fill="x", before=self._sess_list_cv.master)
+        self._new_row_sync()
 
     def _sess_row(self, s):
         row = tk.Frame(self._sess_list, bg=CARD, cursor="hand2")
@@ -455,7 +460,7 @@ class SessionsMixin:
         r = self._sess_rows.get(s.id)
         if not r:
             return
-        sel = s.id == self._sess_sel
+        sel = s.id == self._sess_sel and not self._new_open  # открыта форма новой сессии — выбрана она
         bg = CARD_HI if sel else CARD
         for wdg in r["parts"]:
             _set(wdg, bg=bg)
@@ -497,6 +502,8 @@ class SessionsMixin:
                   st not in ("starting", "working", "permission"),
                   lambda: T("Продолжить сессию под другим аккаунтом того же агента — разговор сохраняется")),
                  (T("Переименовать"), lambda: self._sess_rename(sid), True, lambda: T("Изменить название сессии")),
+                 (T("Новая такая же…"), lambda: self.new_session(from_sid=sid), True,
+                  lambda: T("Новая сессия с тем же аккаунтом, папкой, моделью и набором")),
                  (T("Рабочая папка"), lambda: self._sess_open_folder(cwd), bool(cwd) and os.path.isdir(cwd),
                   lambda: T("Открыть в Проводнике папку, в которой работает агент")),
                  (T("Скопировать ID"), lambda: self._sess_copy_id(sid), True,
@@ -635,6 +642,7 @@ class SessionsMixin:
         self._sess_say(T("ID сессии скопирован: {id}", id=sid), FAINT)
 
     def _sess_select(self, sid):
+        self._new_open = False  # черновик формы остаётся — «+ Новая сессия» вернёт его
         self._sess_sel = sid
         self._sess_feed.rendered = None
         self._sess_list_render()
@@ -677,6 +685,9 @@ class SessionsMixin:
             self._sess_title.pack(fill="x")
 
     def _sess_view_render(self):
+        if self._new_open:  # форма «Новая сессия» на месте ленты
+            return self._new_show(True)
+        self._new_show(False)
         s = self._sess_current()
         has = s is not None
         self._sess_input_state(has)
@@ -751,7 +762,7 @@ class SessionsMixin:
         inp.focus_set()
 
     def _sess_attach(self):
-        if not self._sess_current():
+        if not (self._sess_current() or self._new_open):
             return
         paths = filedialog.askopenfilenames(parent=self.sessions_win, title=T("Файлы для агента"))
         if paths:
@@ -760,7 +771,7 @@ class SessionsMixin:
     def _sess_add_files(self, paths):
         """Файлы (📎 или перетаскиванием) — их пути в поле ввода, каждый своей строкой; агент читает файлы сам."""
         text = ui_feed.paths_text(paths)
-        if not text or not self.sessions_win or not self._sess_current():
+        if not text or not self.sessions_win or not (self._sess_current() or self._new_open):
             return
         inp = self._sess_input
         cur = inp.get("1.0", "end-1c")
@@ -793,6 +804,8 @@ class SessionsMixin:
 
     def _sess_do_send(self):
         text = self._sess_input.get("1.0", "end").strip()
+        if self._new_open:  # форма новой сессии: задание запускает её (поле очищается после запуска)
+            return self._new_start(text)
         if not text or not self._sess_current():
             return
         self._sess_input.delete("1.0", "end")

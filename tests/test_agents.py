@@ -844,8 +844,25 @@ def test_mcp_tools():
         _, lim = tool("get_limits")
         check([a["name"] for a in lim["accounts"]] == ["Alpha"] and lim["most_left"] == "Alpha",
               "get_limits: исключённого аккаунта нет")
+        # «Новая сессия» владельцем в окне (03.12.2026): исключённый из MCP аккаунт владельцу доступен
+        own = M.owner_start({"account": "b@example.com", "cwd": WORK, "title": "От владельца"}, "hello")
+        snap = own.wait(10)
+        check(own.info["owner"] == M.OWNER and snap["title"] == "От владельца" and snap["state"] == "idle"
+              and snap["last_response"] == "echo: hello", f"owner_start: сессия владельца с заданием ({snap})")
+        r, err = tool("send_message", session=own.id, text="x")
+        check(r["isError"] and "исключил из MCP" in err, "сессия владельца на исключённом аккаунте оркестратору недоступна")
+        own.close(M.OWNER)
     finally:
         json.dump(gui, open(gp, "w", encoding="utf-8"))
+    own = M.owner_start({"account": "Alpha", "cwd": WORK}, None)
+    _, ls = tool("list_sessions")
+    mine = [s for s in ls["sessions"] if s["session"] == own.id]
+    check(mine and mine[0]["owner"] == "owner" and mine[0]["mine"] is False,
+          f"list_sessions: сессия владельца — owner «owner», не своя ({mine})")
+    _, st = tool("send_message", session=own.id, text="from orchestrator", timeout_s=10)
+    check(st.get("last_response") == "echo: from orchestrator", f"оркестратор ведёт сессию владельца ({st})")
+    tool("close_session", session=own.id)
+    check(own.info["owner"] == M.OWNER, "хозяин сессии не меняется, когда ею управляет оркестратор")
 
 
 def post(url, body, origin=None, raw=None, headers=None, want_headers=False):

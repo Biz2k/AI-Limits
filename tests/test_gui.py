@@ -1016,9 +1016,10 @@ def main():
     pm = app._sess_menu(sid, 200, 200)
     items = {w.cget("text"): w for w in walk_all(pm) if isinstance(w, tk.Label) and w.cget("text")}
     assert list(items) == ["Прервать сессию", "Закрыть сессию", "Возобновить", "Разрешить", "Отклонить",
-                           "Модель и режим…", "Перенести на аккаунт…", "Переименовать", "Рабочая папка", "Скопировать ID", "Удалить"], list(items)
+                           "Модель и режим…", "Перенести на аккаунт…", "Переименовать", "Новая такая же…", "Рабочая папка", "Скопировать ID", "Удалить"], list(items)
     on = {k for k, w in items.items() if w.bind("<ButtonRelease-1>")}
-    want = {"Прервать сессию", "Закрыть сессию", "Модель и режим…", "Переименовать", "Скопировать ID", "Удалить"}
+    want = {"Прервать сессию", "Закрыть сессию", "Модель и режим…", "Переименовать", "Новая такая же…",
+            "Скопировать ID", "Удалить"}
     # «Перенести на аккаунт…» — серый, пока агент ждёт разрешения (работает)
     if os.path.isdir("D:\\Work"):
         want.add("Рабочая папка")
@@ -1192,6 +1193,81 @@ def main():
     hub._notify(sess)
     yield wait(0.5)
     assert sid in app._sess_rows and app._sess_sel == sid
+    # «Новая сессия» владельцем (03.12.2026, вариант А): кнопка слева, форма на месте ленты, запуск заданием
+    import mcp_server
+    started, real_start, real_accs = [], mcp_server.owner_start, mcp_server._accounts
+    mcp_server.owner_start = lambda args, prompt=None: started.append((dict(args), prompt)) or sess
+    mcp_server._accounts = lambda: [
+        {"kind": "google", "key": "a@example.com", "email": "a@example.com", "name": "Alpha", "mcp": True,
+         "refresh_token": "x"},
+        {"kind": "claude", "key": "claude:me@example.com", "email": "me@example.com", "name": "Claude Me", "mcp": False}]
+    workdir = agent_sessions.DATA
+    try:
+        app.s["new_session"] = {"account": "a@example.com", "cwd": workdir, "mode": "plan"}
+        app._new = None
+        assert app._new_btn.winfo_ismapped() and app._new_btn.cget("text") == "+  Новая сессия"
+        app._new_btn.event_generate("<Button-1>")
+        yield wait(0.4)
+        assert app._new_open and app._new_form.winfo_ismapped(), "форма новой сессии не открылась"
+        assert not app._sess_body.winfo_ismapped() and not app._sess_head.winfo_ismapped(), "лента не скрылась"
+        assert app._new_row is not None and app._new_row.winfo_ismapped(), "нет строки «Новая сессия» в списке"
+        assert app._new_row.winfo_rooty() < app._sess_rows[sid]["row"].winfo_rooty(), "строка новой — не сверху"
+        assert app._sess_rows[sid]["row"].cget("bg") == __import__("ui_theme").CARD, "выбранная сессия осталась подсвеченной"
+        assert app._sess_input.cget("state") == "normal"
+        ft = texts(app._new_form)
+        assert "Новая сессия" in ft and "Alpha ▾" in ft and workdir + " ▾" in ft, ft
+        assert any(x.startswith("agy · ") and x.endswith("План — без изменений ▾") for x in ft), ft
+        acc_lb = [w for w in walk_all(app._new_form) if isinstance(w, tk.Label) and w.cget("text") == "Alpha ▾"][0]
+        pm = app._new_accounts_menu(acc_lb)
+        yield wait(0.3)
+        pt = texts(pm)
+        assert "Alpha" in pt and "Claude Me" in pt and "Google" in pt and "Claude" in pt, pt
+        assert "● Claude Code · вне MCP" in pt, pt                         # программа и исключение из MCP — обе
+        pm.destroy()
+        app._new_toggle_more()                                              # «Ещё» — навыки, разрешения, …
+        yield wait(0.3)
+        ft = texts(app._new_form)
+        assert "Навыки" in ft and "Разрешено" in ft and "Где работать" in ft and "Заготовка" in ft, ft
+        app._new_w["allow"].insert(0, "command(git *); read_file(D:\\Work)")
+        app._sess_input.delete("1.0", "end")
+        app._sess_do_send()                                                 # без задания — не запускается
+        yield wait(0.3)
+        assert not started and "Напишите задание" in app._sess_status.cget("text"), app._sess_status.cget("text")
+        assert app._sess_status.winfo_ismapped(), "сообщение формы не видно"
+        app._sess_input.insert("1.0", "Проверь сборку и доложи")
+        app._sess_do_send()
+        yield wait(1, lambda: started and not app._new_open, "новая сессия не запустилась")
+        args, prompt = started[0]
+        assert prompt == "Проверь сборку и доложи" and args["account"] == "a@example.com", started
+        assert args["mode"] == "plan" and args["cwd"] == workdir and args["title"] == "Проверь сборку и доложи", args
+        assert args["allow"] == ["command(git *)", "read_file(D:\\Work)"] and args["workspace"] == "folder", args
+        assert "plugins" not in args and "skills" not in args, args                 # пустые списки не передаются
+        assert app._sess_sel == sid and app._sess_body.winfo_ismapped() and app._new_row is None
+        assert app._sess_input.get("1.0", "end").strip() == "", "задание осталось в поле ввода"
+        assert app.s["new_session"]["cwd"] == workdir and app.s["new_session_dirs"][0] == workdir
+        assert app._new is None
+        # «Новая такая же…» в меню сессии — форма с её набором
+        pm = app._sess_menu(sid, 200, 200)
+        yield wait(0.3)
+        [w for w in walk_all(pm) if isinstance(w, tk.Label) and w.cget("text") == "Новая такая же…"][0] \
+            .event_generate("<ButtonRelease-1>")
+        yield wait(0.4)
+        d = app._new
+        assert app._new_open and d["skills"] == ["s1"] and d["allow"] == "command(git)" and d["more"], d
+        assert d["account"] == "a@example.com" and d["cwd"] == "D:\\Work", d
+        app._sess_select(sid)                                               # другая сессия — форма закрывается
+        yield wait(0.3)
+        assert not app._new_open and app._new is not None and app._sess_body.winfo_ismapped()
+        app.new_session()                                                   # черновик остался
+        yield wait(0.3)
+        assert app._new_open and app._new["skills"] == ["s1"]
+        [w for w in walk_all(app._new_form) if isinstance(w, tk.Label) and w.cget("text") == "Отмена"][0] \
+            .event_generate("<Button-1>")
+        yield wait(0.3)
+        assert app._new is None and not app._new_open and app._sess_body.winfo_ismapped()
+        assert app._new_row is None and app._sess_rows[sid]["row"].cget("bg") == __import__("ui_theme").CARD_HI
+    finally:
+        mcp_server.owner_start, mcp_server._accounts = real_start, real_accs
     app.close_sessions()
     assert app.sessions_win is None and not win.winfo_exists()
     # «mcp» слева от Google-аккаунта в «Управлении аккаунтами» — исключить из MCP и вернуть (владелец)
