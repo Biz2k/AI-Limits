@@ -1063,6 +1063,34 @@ def test_codex():
     sess.wait(10)
     check(cx_reports("approval")[-1] == dict(cx_reports("approval")[-1], kind="edit", decision="accept")
           and sess.last_response == "allowed", "разрешение владельца на правку")
+    # два запроса разрешения сразу (Codex запускает команды параллельно): второй ждёт в очереди, а не затирает первый
+    sent, real_send = [], sess._send
+    sess._send = sent.append
+    sess.turn = {"rid": -1, "who": "t", "text": [], "id": None}
+    try:
+        for rid, c in ((901, "Remove-Item a"), (902, "Remove-Item b")):
+            sess._on_request(rid, "item/commandExecution/requestApproval", {"command": c})
+        st = sess.snapshot()
+        check(st["state"] == "permission" and st["pending_permission"]["title"] == "Remove-Item a"
+              and st["pending_permission"].get("more") == 1 and not sent, "два запроса сразу: первый ждёт, второй в очереди")
+        sess.answer(True, "Orch")
+        st = sess.snapshot()
+        check(st["state"] == "permission" and st["pending_permission"]["title"] == "Remove-Item b"
+              and "more" not in st["pending_permission"] and [m["id"] for m in sent] == [901],
+              "ответ на первый — второй стал ожидающим")
+        sess.answer(False, "владелец")
+        check(sess.snapshot()["state"] == "working" and [m["id"] for m in sent] == [901, 902]
+              and sent[1]["result"]["decision"] == "decline", "ответ на второй — агент снова работает")
+        for rid, c in ((903, "Remove-Item c"), (904, "Remove-Item d")):
+            sess._on_request(rid, "item/commandExecution/requestApproval", {"command": c})
+        del sent[:]
+        ps = sess._drop_asks()
+        check([p["rid"] for p in ps] == [903, 904] and sess.pending is None and not sess.asks,
+              "прерывание хода забирает и ожидающий, и очередь")
+    finally:
+        sess._send, sess.turn = real_send, None
+        sess.pending, sess.asks = None, []
+        sess._set_state("idle")
     sess.send("SLOW", "Orch")
     for _ in range(50):
         if sess.turn and sess.turn.get("id"):

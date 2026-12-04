@@ -546,12 +546,7 @@ class CodexSession(H.AcpSession):
             self._send({"id": rid, "result": self._decision(method, params, True)})
             self._event("permission", title, decision="allow", who="режим")
             return
-        self._seal()
-        with self.lock:
-            self.pending = {"rid": rid, "tool": tool, "options": [], "title": title, "method": method,
-                            "params": params}
-        self._event("permission", title, decision=None, tool_kind=tool["kind"])
-        self._set_state("permission")
+        self._ask({"rid": rid, "tool": tool, "options": [], "title": title, "method": method, "params": params})
 
     @staticmethod
     def _mode_allows(mode, tool, cwd):
@@ -653,13 +648,9 @@ class CodexSession(H.AcpSession):
         return {"key": self.info["key"], "name": self.info.get("name")}
 
     def answer(self, allow, who):
-        with self.lock:
-            p, self.pending = self.pending, None
-        if not p:
-            raise S.SessionError("нет запроса разрешения — его уже решили или он не приходил")
+        p = self._take()
         self._send({"id": p["rid"], "result": self._decision(p["method"], p["params"], allow)})
-        self._event("permission", p["title"], decision="allow" if allow else "reject", who=who)
-        self._set_state("working" if self.turn else "idle")
+        self._answered(p, allow, who)
 
     def close(self, who):
         super().close(who)
@@ -673,9 +664,8 @@ class CodexSession(H.AcpSession):
         self._link_stop(who, force=True)
         with self.lock:
             self.queue.clear()
-            p, self.pending = self.pending, None
             turn_id = self.turn.get("id")
-        if p:
+        for p in self._drop_asks():
             self._send({"id": p["rid"], "result": self._decision(p["method"], p["params"], False)})
         if turn_id:
             self._request("turn/interrupt", {"threadId": self.info["thread"], "turnId": turn_id}, None)

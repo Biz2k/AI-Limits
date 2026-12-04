@@ -499,11 +499,7 @@ class ClaudeSession(H.AcpSession):
             self._answer_tool(rid, inp, True)
             self._event("permission", title, decision="allow", who="правило")
             return
-        self._seal()
-        with self.lock:
-            self.pending = {"rid": rid, "tool": tool, "options": [], "title": title, "input": inp}
-        self._event("permission", title, decision=None, tool_kind=tool["kind"])
-        self._set_state("permission")
+        self._ask({"rid": rid, "tool": tool, "options": [], "title": title, "input": inp})
 
     def _answer_tool(self, rid, inp, allow):
         resp = {"behavior": "allow", "updatedInput": inp} if allow else \
@@ -592,13 +588,9 @@ class ClaudeSession(H.AcpSession):
         self._send({"type": "user", "message": {"role": "user", "content": text}})
 
     def answer(self, allow, who):
-        with self.lock:
-            p, self.pending = self.pending, None
-        if not p:
-            raise S.SessionError("нет запроса разрешения — его уже решили или он не приходил")
+        p = self._take()
         self._answer_tool(p["rid"], p["input"], allow)
-        self._event("permission", p["title"], decision="allow" if allow else "reject", who=who)
-        self._set_state("working" if self.turn else "idle")
+        self._answered(p, allow, who)
 
     def cancel(self, who):
         if self.turn is None:
@@ -606,9 +598,8 @@ class ClaudeSession(H.AcpSession):
         self._link_stop(who, force=True)
         with self.lock:
             self.queue.clear()
-            p, self.pending = self.pending, None
         self.cancelled = True
-        if p:
+        for p in self._drop_asks():
             self._answer_tool(p["rid"], p["input"], False)
         self._control("interrupt", None)
         self._event("note", "ход прерван", who=who)

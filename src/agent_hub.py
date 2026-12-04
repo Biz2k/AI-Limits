@@ -427,6 +427,7 @@ class AcpSession:
         self.turn = None          # {"rid", "who", "text": [...]} — идёт ход агента
         self.queue = []           # сообщения, пришедшие во время хода
         self.pending = None       # {"rid", "tool", "options", "title"}
+        self.asks = []            # следующие запросы разрешения (агент спросил о нескольких сразу) — по одному
         self.loading = False      # session/load повторяет историю — не писать её
         self.cfg_dirty = set()    # модель / уровень / режим сменили — агенту передать перед следующим ходом
         self.events = self._read_events()
@@ -531,7 +532,7 @@ class AcpSession:
             for slot in list(self.waiting.values()):
                 slot.setdefault("error", {"message": "процесс агента завершился"})
                 slot["done"].set()
-            self.turn, self.pending = None, None
+            self.turn, self.pending, self.asks = None, None, []
             self._event("error", "процесс агента завершился")
             self._set_state("suspended")
             self._release()
@@ -621,17 +622,52 @@ class AcpSession:
                                                                                 "optionId": opt["optionId"]}}})
                 self._event("permission", title, decision="allow", who="правило")
                 return
+        self._ask({"rid": rid, "tool": tool, "options": options, "title": title})
+
+    def _ask(self, p):
+        """Запрос разрешения ждёт решения. Агент может спросить о нескольких сразу (Codex запускает команды
+        параллельно): первый — ожидающий, остальные — в очереди `asks`, следующий показывается после решения
+        предыдущего. До 04.12.2026 второй запрос затирал первый: на первый отвечали, второй не видел никто, а агент
+        ждал его ответа вечно (сессия «working» без событий)."""
         self._seal()
         with self.lock:
-            self.pending = {"rid": rid, "tool": tool, "options": options, "title": title}
-        self._event("permission", title, decision=None, tool_kind=tool.get("kind"))
+            if self.pending:
+                self.asks.append(p)
+                return
+            self.pending = p
+        self._event("permission", p["title"], decision=None, tool_kind=p["tool"].get("kind"))
         self._set_state("permission")
+
+    def _take(self):
+        """Забрать ожидающий запрос для ответа (нет — ошибка)."""
+        with self.lock:
+            p, self.pending = self.pending, None
+        if not p:
+            raise S.SessionError("нет запроса разрешения — его уже решили или он не приходил")
+        return p
+
+    def _answered(self, p, allow, who):
+        """Ответ отправлен: в ленту; следующий запрос из очереди — ожидающий, иначе агент снова работает."""
+        self._event("permission", p["title"], decision="allow" if allow else "reject", who=who)
+        with self.lock:
+            nxt = self.asks.pop(0) if self.asks and not self.pending else None
+        if nxt:
+            self._ask(nxt)
+        else:
+            self._set_state("working" if self.turn else "idle")
+
+    def _drop_asks(self):
+        """Все неотвеченные запросы (ожидающий и очередь) — для отказа при прерывании хода."""
+        with self.lock:
+            ps = [p for p in [self.pending] + self.asks if p]
+            self.pending, self.asks = None, []
+        return ps
 
     def _end_turn(self, msg):
         self._seal()
         with self.lock:
             turn, self.turn = self.turn, None
-            self.pending = None
+            self.pending, self.asks = None, []
             # ответ именно этого хода (и пустой): иначе оркестратор принял бы прошлый ответ за новый
             self.last_response = "".join(turn["text"]).strip()
             nxt = self.queue.pop(0) if self.queue else None
@@ -901,17 +937,13 @@ class AcpSession:
 
     def answer(self, allow, who):
         """Решение по ожидающему разрешению (владелец или оркестратор — кто первый)."""
-        with self.lock:
-            p, self.pending = self.pending, None
-        if not p:
-            raise S.SessionError("нет запроса разрешения — его уже решили или он не приходил")
+        p = self._take()
         want = "allow" if allow else "reject"
         opt = next((o for o in p["options"] if o.get("kind") == f"{want}_once"), None) or \
             next((o for o in p["options"] if str(o.get("kind", "")).startswith(want)), None)
         outcome = {"outcome": "selected", "optionId": opt["optionId"]} if opt else {"outcome": "cancelled"}
         self._send({"jsonrpc": "2.0", "id": p["rid"], "result": {"outcome": outcome}})
-        self._event("permission", p["title"], decision="allow" if allow else "reject", who=who)
-        self._set_state("working" if self.turn else "idle")
+        self._answered(p, allow, who)
 
     def cancel(self, who):
         if self.turn is None:
@@ -919,9 +951,8 @@ class AcpSession:
         self._link_stop(who, force=True)
         with self.lock:
             self.queue.clear()
-            if self.pending:
-                self._send({"jsonrpc": "2.0", "id": self.pending["rid"], "result": {"outcome": {"outcome": "cancelled"}}})
-                self.pending = None
+        for p in self._drop_asks():
+            self._send({"jsonrpc": "2.0", "id": p["rid"], "result": {"outcome": {"outcome": "cancelled"}}})
         self._send({"jsonrpc": "2.0", "method": "session/cancel", "params": {"sessionId": self.info["acp_session"]}})
         self._event("note", "ход прерван", who=who)
 
@@ -929,7 +960,7 @@ class AcpSession:
         """Остановить процесс. suspend — сессию можно продолжить (выход из AI Limits); иначе — закрыта."""
         with self.lock:
             proc, self.proc = self.proc, None
-            self.turn, self.pending, self.queue = None, None, []
+            self.turn, self.pending, self.queue, self.asks = None, None, [], []
         if proc and proc.poll() is None:
             try:
                 proc.stdin.close()
@@ -1062,6 +1093,8 @@ class AcpSession:
                 snap["rules"] = rules if len(rules) <= RULES_SHOWN else rules[:RULES_SHOWN] + "…"
             if self.pending:
                 snap["pending_permission"] = {"title": self.pending["title"], "kind": self.pending["tool"].get("kind")}
+                if self.asks:  # агент спросил о нескольких сразу — следующие придут после решения этого
+                    snap["pending_permission"]["more"] = len(self.asks)
             if events:
                 snap["events"] = [{k: e[k] for k in ("t", "kind", "text", "who", "decision", "status", "exit", "output")
                                    if k in e} for e in self.events[-events:]]
