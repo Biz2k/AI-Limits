@@ -5,6 +5,7 @@
 """
 import json
 import os
+import re
 import socket
 import sys
 import tempfile
@@ -55,6 +56,10 @@ def plain_secrets():
         for n in files:
             with open(os.path.join(root, n), "rb") as f:
                 d = f.read()
+            # шифр DPAPI в base64 сам изредка содержит «1//» (05.12.2026: ложное «accounts.json») — его не смотрим
+            if d.startswith(storage._DPAPI_MAGIC):
+                continue
+            d = re.sub(rb"dpapi:[A-Za-z0-9+/=]+", b"", d)
             if b"1//" in d or b"ya29." in d or b"GOCSPX-fake" in d:
                 bad.append(n)
     return bad
