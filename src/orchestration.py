@@ -44,6 +44,12 @@ Pick a model and a thinking level for each piece of work:
   default model, `list_models` the models and thinking levels of an account. Models differ between accounts even on
   the same plan — check the accounts you may use before you plan the pieces, and never pin a model you have not seen
   there.
+- To tell strong, middle and fast models apart, go by what you know of the name (Haiku < Sonnet < Opus, Flash <
+  Pro). Code names (Gemini 4 Neon or Carbon, GPT Sol, Astra or Luna) do not say it — if you can search the web, look
+  the models up once on Artificial Analysis (artificialanalysis.ai): it runs its own tests and scores each model at
+  each thinking level, with time and cost per task. Compare models within its current index only, not across its
+  versions. If you cannot look it up, ask the owner or take the account's default model. The owner's choice and your
+  own measured costs come first.
 - By default take a middle model on a medium level — the usual work of writing and changing code, tests, ordinary
   reviews. Go lower for mechanical work (renames, edits by a pattern, searching code, collecting facts): a fast
   model on a low level. Go higher only for work that needs it — design, hard debugging, tricky reviews: a strong

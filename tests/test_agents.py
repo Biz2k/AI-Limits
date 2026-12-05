@@ -513,7 +513,8 @@ def test_mcp_tools():
     check("list_models" in O.GUIDE and "forecast" in O.GUIDE and "before a piece of work and after" in O.GUIDE
           and "do not mix models" not in O.GUIDE, "навык: модель под задачу, прогноз, свои замеры расхода")
     m3 = O.GUIDE.split("## 3.", 1)[1]
-    check(m3.index("First find out what you can choose from") < m3.index("By default take a middle model on a medium level")
+    check(m3.index("First find out what you can choose from") < m3.index("artificialanalysis.ai")
+          < m3.index("By default take a middle model on a medium level")
           < m3.index("Go lower") < m3.index("Go higher"),
           "навык: сначала узнать модели аккаунтов, по умолчанию — средняя модель на среднем уровне")
     _, cat = tool("catalog")
