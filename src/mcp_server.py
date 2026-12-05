@@ -96,8 +96,11 @@ _SET = {  # общая схема набора сессии
     "plugins": {"type": "array", "items": {"type": "string"}, "description": "Plugin names from catalog."},
     "allow": {"type": "array", "items": {"type": "string"},
               "description": "Approved without asking in this session: command(git), command(dotnet *), "
-                             "mcp(siemens-toolkit/*), read_file(D:\\\\Work), write_file(D:\\\\Work). Anything else waits "
-                             "for answer_permission or the owner. unsandboxed(...) is refused. Codex: a command is "
+                             "mcp(siemens-toolkit/*) (mcp(siemens-toolkit) — the same: all its tools), "
+                             "read_file(D:\\\\Work), write_file(D:\\\\Work). deny(<rule>) rejects matching calls "
+                             "without asking, deny(*) rejects everything the allow rules and the mode do not approve "
+                             "(e.g. test runs without a terminal: allow mcp(x/*), deny(*)); deny wins over allow. "
+                             "Anything else waits for answer_permission or the owner. unsandboxed(...) is refused. Codex: a command is "
                              "matched without its PowerShell wrapper (Write-Output x, not pwsh -Command ...). A "
                              "compound command (; | && ||) is approved only when every part matches a rule; commands "
                              "with $( ), ( ), { }, & or a redirect to a file never match; dangerous ones always ask."},
@@ -204,7 +207,12 @@ TOOLS = [
     {"name": "unlink_sessions", "description": "Stop a chain of sessions (link id or one of its session ids).",
      "inputSchema": _obj({"link": {"type": "string"}}, ["link"])},
     {"name": "get_session", "description": "State of a session: working / permission / idle / error / suspended / "
-     "closed, the last answer, a pending permission, recent events. wait_s waits until the agent stops.",
+     "closed, the last answer, a pending permission (`more` — further requests waiting after it), `stop_reason` "
+     "permission_rejected when the turn ended on a rejection without an answer, recent events. wait_s waits until "
+     "the agent stops. The full log is `events_file` (events.jsonl, one JSON object per line: t, kind "
+     "user/agent/thought/tool/tool_status/permission/note/error, text, who, decision, reason; tool: tool_id, "
+     "tool_kind, status, args — MCP call arguments; tool_status: exit, output — start and end of a long output, "
+     "output_file — the whole output).",
      "inputSchema": _obj(dict(_SID, wait_s={"type": "integer", "default": 0},
                               events={"type": "integer", "default": 20, "description": "How many recent events."}),
                          ["session"]), "annotations": {"readOnlyHint": True}},
@@ -224,8 +232,12 @@ TOOLS = [
      "account and `config`.",
      "inputSchema": _obj(dict(_SID, account={"type": "string", "description": "Account name from list_accounts."},
                               **{k: _SET[k] for k in ("model", "effort")}), ["session", "account"])},
-    {"name": "answer_permission", "description": "Approve or reject the tool call the agent waits for.",
-     "inputSchema": _obj(dict(_SID, allow={"type": "boolean"}, **_WAIT), ["session", "allow"])},
+    {"name": "answer_permission", "description": "Approve or reject the tool call the agent waits for. agy ends "
+     "its turn right after a rejection; AI Limits then asks it once to continue without that action (with `reason`). "
+     "Claude Code gets the reason with the rejection; Codex gets a plain rejection and continues by itself.",
+     "inputSchema": _obj(dict(_SID, allow={"type": "boolean"},
+                              reason={"type": "string", "description": "Why it is rejected (optional)."}, **_WAIT),
+                         ["session", "allow"])},
     {"name": "cancel_turn", "description": "Stop the agent's current turn (queued messages are dropped).",
      "inputSchema": _obj(_SID, ["session"])},
     {"name": "close_session", "description": "Close a session: stops the agent; it can still be continued later "
@@ -646,7 +658,7 @@ def tool_move_session(args):
 
 def tool_answer_permission(args):
     sess = _mcp_session(args["session"])
-    sess.answer(bool(args["allow"]), _client())
+    sess.answer(bool(args["allow"]), _client(), args.get("reason") or None)
     return _snap(sess, args.get("wait", True), args.get("timeout_s") or WAIT_S)
 
 

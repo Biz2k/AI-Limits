@@ -487,13 +487,13 @@ class CodexSession(H.AcpSession):
             paths = [c.get("path") for c in it.get("changes") or [] if c.get("path")]
             self._event_tool(iid, "правка: " + ", ".join(paths), "edit")
         elif kind == "mcpToolCall":
-            self._event_tool(iid, f"{it.get('server')}/{it.get('tool')}", "mcp")
+            self._event_tool(iid, f"{it.get('server')}/{it.get('tool')}", "mcp", H.call_args(it.get("arguments")))
         elif kind == "webSearch":
             self._event_tool(iid, "поиск: " + str(it.get("query") or ""), "search")
 
-    def _event_tool(self, iid, title, kind):
+    def _event_tool(self, iid, title, kind, args=None):
         self._seal()
-        self._event("tool", title, tool_id=iid, tool_kind=kind, status="in_progress")
+        self._event("tool", title, tool_id=iid, tool_kind=kind, status="in_progress", **({"args": args} if args else {}))
 
     def _item_completed(self, it):
         kind, iid = it.get("type"), it.get("id")
@@ -537,6 +537,10 @@ class CodexSession(H.AcpSession):
             self._send({"id": rid, "error": {"code": -32601, "message": "not supported"}})
             return
         cwd = self.spec.get("cwd")
+        if H.rule_denies(self.spec.get("allow") or [], tool, cwd):
+            self._send({"id": rid, "result": self._decision(method, params, False)})
+            self._rejected_by_rule(title)
+            return
         if tool["kind"] in ("execute", "edit") and H.rule_allows(self.spec.get("allow") or [], tool, cwd):
             self._send({"id": rid, "result": self._decision(method, params, True)})
             self._event("permission", title, decision="allow", who="правило")
@@ -545,6 +549,10 @@ class CodexSession(H.AcpSession):
         if self._mode_allows(mode, tool, cwd):
             self._send({"id": rid, "result": self._decision(method, params, True)})
             self._event("permission", title, decision="allow", who="режим")
+            return
+        if H.deny_rest(self.spec.get("allow") or []):
+            self._send({"id": rid, "result": self._decision(method, params, False)})
+            self._rejected_by_rule(title)
             return
         self._ask({"rid": rid, "tool": tool, "options": [], "title": title, "method": method, "params": params})
 
@@ -647,10 +655,12 @@ class CodexSession(H.AcpSession):
     def _account_info(self):
         return {"key": self.info["key"], "name": self.info.get("name")}
 
-    def answer(self, allow, who):
-        p = self._take()
+    NUDGE_AFTER_REJECT = False  # Codex после отказа продолжает ход сам
+
+    def answer(self, allow, who, reason=None):
+        p = self._take()  # причину Codex не передать (в ответе протокола только решение) — она в ленте
         self._send({"id": p["rid"], "result": self._decision(p["method"], p["params"], allow)})
-        self._answered(p, allow, who)
+        self._answered(p, allow, who, reason)
 
     def close(self, who):
         super().close(who)

@@ -148,6 +148,9 @@ requests, whatever the mode: approve them only when they are inside the brief.
   sent the message.
 - State `permission`: the session waits for an approval. Approve with `answer_permission` if the action is inside its
   brief; anything destructive or outside the plan — leave it to the owner and tell them. Whoever answers first wins.
+  When you reject, pass `reason` (what to do instead). Calls a session must never make (a test run without a
+  terminal, say) — reject them up front with `deny(...)` rules in `allow`, or `deny(*)` for everything the allow rules
+  and the mode do not approve.
 - State `error` or a reply about quota or rate limits: check `get_limits`, then move the session to another account
   of the same agent with `move_session` — it keeps its conversation and continues where it was — or switch it to a
   cheaper model with `configure_session`. Only if neither works, close it and brief a fresh one with what is done.
@@ -169,6 +172,24 @@ requests, whatever the mode: approve them only when they are inside the brief.
 - Report to the owner: what each session did, what was verified and how, what is still open, and roughly how much
   of the limits the job used (from your before/after notes). Do not leave sessions
   working when you report the job as finished.
+
+## Agents differ
+
+- **agy** ends its turn right after a rejected permission, even when the brief says to go on. AI Limits then asks it
+  once to continue without that action (with your `reason`); if it stops again, the session shows `stop_reason:
+  permission_rejected` — send it the next step yourself. agy names MCP calls `mcp_<server>_<tool>`; the rule
+  `mcp(<server>/*)` covers them.
+- **Codex** continues by itself after a rejection. It writes commands as small PowerShell scripts (variables,
+  `$s[a..b]`, `{ }`, `-f`, here-strings with Python), and allow rules never match those, so a reading session asks
+  about almost every command — plan mode does not change that (on Windows its read-only sandbox is not a real one).
+  For a reviewer or any reading session: in `rules` tell it to read with simple commands, one per call
+  (`Get-Content file -TotalCount N`, `(Get-Content file)[a..b]`, `Select-String`, `git diff`, `git show`) — no
+  `$( )`, no `{ }` blocks, no `;` chains, no temporary scripts; in `allow` give rules for exactly those
+  (`command(Get-Content *)`, `command(Select-String *)`, `command(git diff*)`, `command(git show*)`). If it needs
+  more (parsing a DLL, a Python script), decide in advance who answers its questions, or allow that one script.
+- **Claude Code** continues by itself after a rejection and gets your `reason` with it.
+- The whole log of a session — `events_file` in `get_session` (with `events`): MCP calls with their arguments, long
+  outputs in full (`output_file`).
 
 ## Things to know
 

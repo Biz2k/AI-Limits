@@ -451,7 +451,9 @@ class ClaudeSession(H.AcpSession):
                             self.turn["tools"] = True
                     title, tool = tool_view(c.get("name") or "", c.get("input"))
                     self._seal()
-                    self._event("tool", title, tool_id=c.get("id"), tool_kind=tool["kind"], status="in_progress")
+                    args = H.call_args(c.get("input")) if tool["kind"] == "mcp" else None
+                    self._event("tool", title, tool_id=c.get("id"), tool_kind=tool["kind"], status="in_progress",
+                                **({"args": args} if args else {}))
         elif t == "user":
             for c in (msg.get("message") or {}).get("content") or []:
                 if isinstance(c, dict) and c.get("type") == "tool_result":
@@ -495,15 +497,24 @@ class ClaudeSession(H.AcpSession):
             return
         name, inp = req.get("tool_name") or "", req.get("input") or {}
         title, tool = tool_view(name, inp)
+        if H.rule_denies(self.spec.get("allow") or [], tool, self.spec.get("cwd")):
+            self._answer_tool(rid, inp, False, "denied by the session's deny rules")
+            self._rejected_by_rule(title)
+            return
         if H.rule_allows(self.spec.get("allow") or [], tool, self.spec.get("cwd")):
             self._answer_tool(rid, inp, True)
             self._event("permission", title, decision="allow", who="правило")
             return
+        if H.deny_rest(self.spec.get("allow") or []):
+            self._answer_tool(rid, inp, False, "denied by the session's deny rules")
+            self._rejected_by_rule(title)
+            return
         self._ask({"rid": rid, "tool": tool, "options": [], "title": title, "input": inp})
 
-    def _answer_tool(self, rid, inp, allow):
+    def _answer_tool(self, rid, inp, allow, reason=None):
         resp = {"behavior": "allow", "updatedInput": inp} if allow else \
-            {"behavior": "deny", "message": "Отклонено владельцем или оркестратором в AI Limits"}
+            {"behavior": "deny", "message": "Отклонено владельцем или оркестратором в AI Limits" +
+             (f": {reason}" if reason else "")}
         self._send({"type": "control_response", "response": {"subtype": "success", "request_id": rid,
                                                              "response": resp}})
 
@@ -587,10 +598,12 @@ class ClaudeSession(H.AcpSession):
         self._set_state("working")
         self._send({"type": "user", "message": {"role": "user", "content": text}})
 
-    def answer(self, allow, who):
+    NUDGE_AFTER_REJECT = False  # Claude Code после отказа продолжает ход сам
+
+    def answer(self, allow, who, reason=None):
         p = self._take()
-        self._answer_tool(p["rid"], p["input"], allow)
-        self._answered(p, allow, who)
+        self._answer_tool(p["rid"], p["input"], allow, reason)
+        self._answered(p, allow, who, reason)
 
     def cancel(self, who):
         if self.turn is None:

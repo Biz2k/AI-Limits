@@ -285,6 +285,8 @@ def check_rules(rules):
             raise SessionError(f"«{r}»: разрешающие правила unsandboxed(…) не принимаются — используйте command(…)")
         if not RULE_RE.match(r):
             raise SessionError(f"«{r}» — не правило; пример: command(git), read_file(D:\\Work), mcp(server/*)")
+        if r.startswith("deny(") and r[5:-1].strip() != "*" and not RULE_RE.match(r[5:-1].strip()):
+            raise SessionError(f"«{r}»: в deny(…) — правило или *; пример: deny(command(*)), deny(*)")
     return rules
 
 

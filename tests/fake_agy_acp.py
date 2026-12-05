@@ -101,10 +101,14 @@ def prompt(mid, sid, text, first):
     cancelled.clear()
     if "NEVERFIX" in text and not text.startswith("[AI Limits:"):
         never[0] = True
-    if text.startswith("PERM "):
-        cmd = text[5:]
+    if text.startswith("PERM ") or text.startswith("MCPCALL"):
+        # MCPCALL — вызов MCP, как его называет agy (mcp_<сервер>_<инструмент>, «Run …»), с длинным выводом;
+        # QUIET в тексте — после отказа ни слова (как настоящий agy: ход кончается сам)
+        cmd = text[5:] if text.startswith("PERM ") else text
         tool = {"toolCallId": "call_1", "name": "run_command", "kind": "execute", "title": cmd,
-                "status": "pending", "rawInput": {"CommandLine": cmd}}
+                "status": "pending", "rawInput": {"CommandLine": cmd}} if text.startswith("PERM ") else \
+            {"toolCallId": "call_1", "name": "mcp_srv-x_do_it", "kind": "other", "title": "Run mcp_srv-x_do_it",
+             "status": "pending", "rawInput": {"tool": "t1", "arguments": {"a": 1}}}
         update(sid, sessionUpdate="tool_call", **dict(tool, status="in_progress"))
         send({"jsonrpc": "2.0", "id": 900, "method": "session/request_permission", "params": {
             "sessionId": sid, "toolCall": tool, "options": [
@@ -120,9 +124,12 @@ def prompt(mid, sid, text, first):
         report(method="permission_answer", outcome=out)
         code = 1 if "FAILCODE" in cmd else 0
         out = f"Created At: x\nCommand exited with code {code}.\n\nCommand output:\nline A\nline B of {cmd}\n"
+        if text.startswith("MCPCALL"):
+            out = "\n".join(f"m{i}" for i in range(30))
         update(sid, sessionUpdate="tool_call_update", toolCallId="call_1", status="completed" if ok else "failed",
                **({"rawOutput": {"output": out, "exit_code": code}} if ok else {}))
-        chunk(sid, "agent_message_chunk", "allowed" if ok else "denied")
+        if ok or "QUIET" not in cmd:
+            chunk(sid, "agent_message_chunk", "allowed" if ok else "denied")
     elif text.startswith("[AI Limits:") and "forwarded" in text:  # связка сессий: автор исправляет, проверяющий судит
         body = text.split("]", 1)[1]
         fixes[0] += 1

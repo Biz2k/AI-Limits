@@ -38,11 +38,34 @@ KEEP_CLOSED_DAYS = 7     # закрытые сессии старше — уда
 PURGE_EVERY = 3600       # окно может работать неделями — проверять раз в час
 MODELS_FILE = "models.json"  # модели и уровни аккаунтов — из последнего ответа session/new
 _MODELS_LOCK = threading.Lock()
-OUT_LINES, OUT_CHARS = 6, 700  # сколько вывода команды держать в ленте (последние строки)
+OUT_LINES, OUT_CHARS = 6, 700  # сколько вывода держать в ленте: начало и конец (полный — файлом рядом с лентой)
+OUT_HEAD, OUT_HEAD_CHARS = 2, 200
+ARGS_CHARS = 4000  # аргументы вызова MCP в ленте (отзыв тулкита 05.12.2026: без них не видно, что вызвано)
+NUDGE = ("[AI Limits] The tool call {calls} was rejected{reason}. Your turn ended right after the rejection, but the "
+         "task is not finished: continue it without that action and do not work around the rejection with another "
+         "command or tool. If the task cannot be done without it, say what you need.")
 
 
 def tool_result(u):
-    """(код завершения или None, последние строки вывода) из tool_call_update agy: rawOutput {output, exit_code}
+    """(код завершения или None, начало и конец вывода) — для ленты; полный вывод — tool_output."""
+    code, full = tool_output(u)
+    return code, short_output(full)[0]
+
+
+def short_output(text):
+    """(вывод для ленты, укорочен ли): непустые строки; длинный — первые OUT_HEAD строк, «…» и последние."""
+    lines = [ln.rstrip() for ln in text.replace("\r\n", "\n").split("\n") if ln.strip()]
+    cut = len(lines) > OUT_LINES
+    if cut:
+        lines = lines[:OUT_HEAD] + ["…"] + lines[-(OUT_LINES - OUT_HEAD - 1):]
+    out = "\n".join(lines)
+    if len(out) > OUT_CHARS:
+        out, cut = out[:OUT_HEAD_CHARS] + "\n…\n" + out[-(OUT_CHARS - OUT_HEAD_CHARS):], True
+    return out, cut
+
+
+def tool_output(u):
+    """(код завершения или None, весь вывод) из tool_call_update agy: rawOutput {output, exit_code}
     или content[].content.text; из текста agy берётся часть после «Command output:»."""
     raw = u.get("rawOutput") if isinstance(u.get("rawOutput"), dict) else {}
     text = raw.get("output") if isinstance(raw.get("output"), str) else ""
@@ -59,11 +82,15 @@ def tool_result(u):
             code = None
     if "Command output:" in text:
         text = text.split("Command output:", 1)[1]
-    lines = [ln.rstrip() for ln in text.replace("\r\n", "\n").split("\n") if ln.strip()]
-    out = "\n".join(lines[-OUT_LINES:])
-    if len(out) > OUT_CHARS:
-        out = "…" + out[-OUT_CHARS:]
-    return code, out
+    return code, text.replace("\r\n", "\n").strip("\n")
+
+
+def call_args(raw):
+    """Аргументы вызова MCP для ленты — JSON, не длиннее ARGS_CHARS."""
+    if raw in (None, "", {}, []):
+        return None
+    s = raw if isinstance(raw, str) else json.dumps(raw, ensure_ascii=False)
+    return s if len(s) <= ARGS_CHARS else s[:ARGS_CHARS] + "…"
 
 
 def _ns(**kw):
@@ -371,19 +398,39 @@ def _rule_command(cmd, arg):
     return fnmatch.fnmatchcase(cmd, arg) or cmd == arg or cmd.startswith(arg + " ")
 
 
-def rule_allows(rules, tool, cwd=None):
-    """Разрешает ли правило набора (--allow) вызов инструмента toolCall: command(…), read_file(…), write_file(…),
-    mcp(сервер/инструмент). Сомнение — не разрешает (решат владелец или оркестратор). Команда: составная — каждая
-    часть под своё правило («command(git *)» не одобряет «git status; Remove-Item …»); опасная — никогда."""
+def _mcp_match(tool, arg):
+    """Подходит ли вызов MCP под mcp(сервер/инструмент) или mcp(сервер) (= все его инструменты). Имена: Claude Code —
+    «сервер__инструмент»; agy — «mcp_<сервер>_<инструмент>» (в name или в заголовке «Run …»; где кончается имя
+    сервера, видно только по правилу — до 05.12.2026 у agy срабатывало лишь mcp(*)). Команды — не MCP."""
+    if (tool.get("kind") or "") == "execute":
+        return False
+    server, _, pat = arg.partition("/")
+    full = f"{server}/{pat or '*'}"
+    name, title = tool.get("name") or "", str(tool.get("title") or "")
+    if title.startswith("Run "):
+        title = title[4:].strip()
+    for n in (name, title):
+        if n.startswith("mcp_") and not n.startswith("mcp__"):
+            if fnmatch.fnmatchcase(n[4:], f"{server}_{pat or '*'}"):
+                return True
+        elif n == name and n and fnmatch.fnmatchcase(n.replace("__", "/"), full if "/" in n.replace("__", "/") else arg):
+            return True
+    return False
+
+
+def _rule_matches(rules, tool, cwd, safe):
+    """Подходит ли вызов под одно из правил (без deny); safe — опасная команда не подходит никогда."""
     raw = tool.get("rawInput") or tool.get("args") or {}
     kind, name = tool.get("kind") or "", tool.get("name") or ""
     cmd = str(raw.get("CommandLine") or raw.get("command") or "").strip()
     paths = [str(v) for k, v in raw.items() if isinstance(v, str) and ("path" in k.lower() or "file" in k.lower())]
     if cmd and kind == "execute":
-        if dangerous(cmd, cwd):
+        if safe and dangerous(cmd, cwd):
             return False
         cmd_rules = [r.split("(", 1)[1][:-1].strip() for r in rules if r.split("(", 1)[0] == "command"]
         parts = split_command(cmd)
+        if not safe and cmd_rules and any(_rule_command(p, a) for p in list(parts or []) + [cmd] for a in cmd_rules):
+            return True  # deny: хватает одной части или всей строки (и команды, которые не разбираются по частям)
         if cmd_rules and parts and all(any(_rule_command(p, a) for a in cmd_rules) for p in parts):
             return True
         if cmd_rules and any(cmd == a for a in cmd_rules):  # точно та же строка, что в правиле
@@ -398,9 +445,33 @@ def rule_allows(rules, tool, cwd=None):
             base = os.path.normcase(os.path.abspath(arg))
             if ok_kind and all(os.path.normcase(os.path.abspath(p)).startswith(base) for p in paths):
                 return True
-        elif what == "mcp" and name and fnmatch.fnmatchcase(name.replace("__", "/"), arg):
+        elif what == "mcp" and _mcp_match(tool, arg):
             return True
     return False
+
+
+def rule_allows(rules, tool, cwd=None):
+    """Разрешает ли правило набора (--allow) вызов инструмента toolCall: command(…), read_file(…), write_file(…),
+    mcp(сервер/инструмент). Сомнение — не разрешает (решат владелец или оркестратор). Команда: составная — каждая
+    часть под своё правило («command(git *)» не одобряет «git status; Remove-Item …»); опасная — никогда.
+    Подходит под deny(…) — не разрешает."""
+    if rule_denies(rules, tool, cwd):
+        return False
+    return _rule_matches([r for r in rules if not r.startswith("deny(")], tool, cwd, True)
+
+
+def rule_denies(rules, tool, cwd=None):
+    """Отклонить ли вызов без вопроса по deny(<правило>) — те же правила, что и у разрешений (опасная команда тоже).
+    Проверяется до правил allow и режима: deny сильнее."""
+    inner = [r[5:-1].strip() for r in rules if r.startswith("deny(") and r.endswith(")")]
+    inner = [r for r in inner if r != "*"]
+    return bool(inner) and _rule_matches(inner, tool, cwd, False)
+
+
+def deny_rest(rules):
+    """deny(*): всё, что не разрешили правила allow и режим, — отказ вместо вопроса (оценочные прогоны: «вне
+    правил — отказ»). Проверяется последним, перед вопросом владельцу или оркестратору."""
+    return any(r.replace(" ", "") == "deny(*)" for r in rules)
 
 
 # Что режим значит на деле — в снимке сессии (`config.mode_means`) и в заметке агенту о смене режима (владелец
@@ -428,6 +499,9 @@ class AcpSession:
         self.queue = []           # сообщения, пришедшие во время хода
         self.pending = None       # {"rid", "tool", "options", "title"}
         self.asks = []            # следующие запросы разрешения (агент спросил о нескольких сразу) — по одному
+        self.rejects = []         # отказы в этом ходе: (заголовок, причина) — для продолжения agy и stop_reason
+        self.nudged = False       # этот ход — продолжение после отказа (второй раз не подталкивать)
+        self.stop_reason = None   # «permission_rejected» — ход кончился на отказе без ответа
         self.loading = False      # session/load повторяет историю — не писать её
         self.cfg_dirty = set()    # модель / уровень / режим сменили — агенту передать перед следующим ходом
         self.events = self._read_events()
@@ -574,17 +648,26 @@ class AcpSession:
             self._changed()
         elif kind == "tool_call":
             self._seal()
-            self._event("tool", u.get("title") or u.get("name") or "", tool_id=u.get("toolCallId"),
-                        tool_kind=u.get("kind"), status=u.get("status"))
+            title = u.get("title") or u.get("name") or ""
+            extra = {}
+            if u.get("kind") not in ("execute", "read", "edit", "delete", "move", "search") and \
+                    call_args(u.get("rawInput")):  # вызов MCP и прочее: что именно вызвано
+                extra["args"] = call_args(u.get("rawInput"))
+            self._event("tool", title, tool_id=u.get("toolCallId"), tool_kind=u.get("kind"), status=u.get("status"),
+                        **extra)
         elif kind == "tool_call_update" and u.get("status") in ("completed", "failed"):
-            code, output = tool_result(u)
+            code, full = tool_output(u)
+            output, cut = short_output(full)
             rec = {"kind": "tool_status", "tool_id": u.get("toolCallId"), "status": u["status"], "exit": code,
                    "output": output}
+            if cut:  # в ленте — начало и конец; полностью — файлом рядом с лентой
+                rec["output_file"] = self._save_output(u.get("toolCallId"), full)
             with self.lock:
                 ev = next((e for e in reversed(self.events)
                            if e["kind"] == "tool" and e.get("tool_id") == u.get("toolCallId")), None)
                 if ev:
-                    ev.update(status=u["status"], exit=code, output=output)
+                    ev.update({k: rec[k] for k in ("status", "exit", "output", "output_file") if rec.get(k)},
+                              exit=code)
                 try:  # сохранить итог — после перезапуска ✓/✕ и вывод на месте
                     with open(self._path("events.jsonl"), "a", encoding="utf-8") as f:
                         f.write(json.dumps(rec, ensure_ascii=False) + "\n")
@@ -597,6 +680,20 @@ class AcpSession:
                     self.info["title"] = u["title"]
             self._save()
             self._changed()
+
+    def _save_output(self, tool_id, text):
+        """Полный вывод инструмента — outputs\\<id>.txt в папке сессии; путь (или None)."""
+        if getattr(self, "deleted", False):
+            return None
+        name = re.sub(r"[^\w.-]", "_", str(tool_id or time.time()))[:80] + ".txt"
+        path = os.path.join(S.session_dir(self.id), "outputs", name)
+        try:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(text)
+        except OSError:
+            return None
+        return path
 
     def _seal(self):
         """Закончить текущий кусочный ответ или размышление: записать их в файл ленты."""
@@ -614,6 +711,13 @@ class AcpSession:
         tool = params.get("toolCall") or {}
         options = params.get("options") or []
         title = tool.get("title") or tool.get("name") or "?"
+        if rule_denies(self.spec.get("allow") or [], tool, self.spec.get("cwd")):
+            opt = next((o for o in options if o.get("kind") == "reject_once"), None) or \
+                next((o for o in options if str(o.get("kind", "")).startswith("reject")), None)
+            outcome = {"outcome": "selected", "optionId": opt["optionId"]} if opt else {"outcome": "cancelled"}
+            self._send({"jsonrpc": "2.0", "id": rid, "result": {"outcome": outcome}})
+            self._rejected_by_rule(title)
+            return
         if rule_allows(self.spec.get("allow") or [], tool, self.spec.get("cwd")):
             opt = next((o for o in options if o.get("kind") == "allow_once"), None) or \
                 next((o for o in options if str(o.get("kind", "")).startswith("allow")), None)
@@ -622,6 +726,12 @@ class AcpSession:
                                                                                 "optionId": opt["optionId"]}}})
                 self._event("permission", title, decision="allow", who="правило")
                 return
+        if deny_rest(self.spec.get("allow") or []):
+            opt = next((o for o in options if str(o.get("kind", "")).startswith("reject")), None)
+            outcome = {"outcome": "selected", "optionId": opt["optionId"]} if opt else {"outcome": "cancelled"}
+            self._send({"jsonrpc": "2.0", "id": rid, "result": {"outcome": outcome}})
+            self._rejected_by_rule(title)
+            return
         self._ask({"rid": rid, "tool": tool, "options": options, "title": title})
 
     def _ask(self, p):
@@ -646,10 +756,20 @@ class AcpSession:
             raise S.SessionError("нет запроса разрешения — его уже решили или он не приходил")
         return p
 
-    def _answered(self, p, allow, who):
-        """Ответ отправлен: в ленту; следующий запрос из очереди — ожидающий, иначе агент снова работает."""
-        self._event("permission", p["title"], decision="allow" if allow else "reject", who=who)
+    def _rejected_by_rule(self, title):
+        """Вызов отклонён правилом deny(…) без вопроса: в ленту и в отказы хода."""
+        reason = "denied by the session's deny rules"
         with self.lock:
+            self.rejects.append((title, reason))
+        self._event("permission", title, decision="reject", who="правило", reason=reason)
+
+    def _answered(self, p, allow, who, reason=None):
+        """Ответ отправлен: в ленту; следующий запрос из очереди — ожидающий, иначе агент снова работает."""
+        extra = {"reason": reason} if reason and not allow else {}
+        self._event("permission", p["title"], decision="allow" if allow else "reject", who=who, **extra)
+        with self.lock:
+            if not allow:
+                self.rejects.append((p["title"], reason))
             nxt = self.asks.pop(0) if self.asks and not self.pending else None
         if nxt:
             self._ask(nxt)
@@ -663,14 +783,29 @@ class AcpSession:
             self.pending, self.asks = None, []
         return ps
 
+    NUDGE_AFTER_REJECT = True  # agy после отказа заканчивает ход сам (опыт 05.12.2026, две модели) — подтолкнуть
+
     def _end_turn(self, msg):
         self._seal()
         with self.lock:
             turn, self.turn = self.turn, None
             self.pending, self.asks = None, []
             # ответ именно этого хода (и пустой): иначе оркестратор принял бы прошлый ответ за новый
-            self.last_response = "".join(turn["text"]).strip()
-            nxt = self.queue.pop(0) if self.queue else None
+            text = "".join(turn["text"]).strip()
+            self.last_response = text
+            rejects, self.rejects = self.rejects, []
+            stop = (msg.get("result") or {}).get("stopReason")
+            silent = bool(rejects) and not text and "error" not in msg and stop in (None, "end_turn")
+            nudge = silent and self.NUDGE_AFTER_REJECT and not self.nudged and not self.queue
+            self.nudged = nudge
+            self.stop_reason = "permission_rejected" if silent and not nudge else None
+            nxt = self.queue.pop(0) if self.queue and not nudge else None
+        if nudge:  # ход кончился на отказе без ответа: попросить продолжить (один раз), это всё ещё тот же ход
+            calls = ", ".join(f"«{t}»" for t, _ in rejects)
+            reasons = "; ".join(r for _, r in rejects if r)
+            self._event("note", "агент остановился после отказа — AI Limits попросил продолжить без этого действия")
+            self._prompt(NUDGE.format(calls=calls, reason=f": {reasons}" if reasons else ""), "AI Limits")
+            return
         if "error" in msg:
             self._event("error", str((msg["error"] or {}).get("message", msg["error"])))
             st = "error"
@@ -778,6 +913,7 @@ class AcpSession:
         if self.state in ("suspended", "closed") or not self.proc or self.proc.poll() is not None:
             self.start(resume=True)
         with self.lock:
+            self.stop_reason = None
             busy = self.turn is not None or self.state == "permission"
             if busy:
                 self.queue.append((text, who))
@@ -935,15 +1071,16 @@ class AcpSession:
                     self._event("error", str(e))
         self._changed()
 
-    def answer(self, allow, who):
-        """Решение по ожидающему разрешению (владелец или оркестратор — кто первый)."""
+    def answer(self, allow, who, reason=None):
+        """Решение по ожидающему разрешению (владелец или оркестратор — кто первый). reason — почему отказ: agy
+        получает его, когда AI Limits просит продолжить после отказа."""
         p = self._take()
         want = "allow" if allow else "reject"
         opt = next((o for o in p["options"] if o.get("kind") == f"{want}_once"), None) or \
             next((o for o in p["options"] if str(o.get("kind", "")).startswith(want)), None)
         outcome = {"outcome": "selected", "optionId": opt["optionId"]} if opt else {"outcome": "cancelled"}
         self._send({"jsonrpc": "2.0", "id": p["rid"], "result": {"outcome": outcome}})
-        self._answered(p, allow, who)
+        self._answered(p, allow, who, reason)
 
     def cancel(self, who):
         if self.turn is None:
@@ -1095,9 +1232,13 @@ class AcpSession:
                 snap["pending_permission"] = {"title": self.pending["title"], "kind": self.pending["tool"].get("kind")}
                 if self.asks:  # агент спросил о нескольких сразу — следующие придут после решения этого
                     snap["pending_permission"]["more"] = len(self.asks)
+            if self.stop_reason and self.state == "idle":
+                snap["stop_reason"] = self.stop_reason
             if events:
-                snap["events"] = [{k: e[k] for k in ("t", "kind", "text", "who", "decision", "status", "exit", "output")
-                                   if k in e} for e in self.events[-events:]]
+                snap["events"] = [{k: e[k] for k in ("t", "kind", "text", "who", "decision", "reason", "status", "exit",
+                                                     "output", "output_file", "args") if k in e}
+                                  for e in self.events[-events:]]
+                snap["events_file"] = self._path("events.jsonl")
         links = getattr(self.hub, "links", None)
         link = links.info(self.id) if links is not None else None
         if link:

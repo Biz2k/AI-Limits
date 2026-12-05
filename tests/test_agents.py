@@ -299,7 +299,7 @@ def test_hub():
           "итог команды: статус, код, вывод после «Command output:»")
     check(H.tool_result({"rawOutput": {"output": "Command exited with code 3.\n\nCommand output:\n" +
                                        "\n".join(f"l{i}" for i in range(20)), "exit_code": 3}})
-          == (3, "\n".join(f"l{i}" for i in range(14, 20))), "итог команды: последние 6 строк, код")
+          == (3, "l0\nl1\n…\nl17\nl18\nl19"), "итог команды: начало и конец (6 строк), код")
     check(any(e["kind"] == "permission" and e.get("who") == "правило" for e in sess.events), "в ленте — кто разрешил")
     sess.send("PERM Remove-Item x", "Orch")
     snap = sess.wait(10)
@@ -323,6 +323,7 @@ def test_hub():
         check(False, "второй ответ — ошибка")
     except S.SessionError:
         check(True, "ответить можно только раз (кто первый)")
+    test_feedback_1205(sess)
     sess.send("SLOW", "Orch")
     time.sleep(0.5)
     sess.cancel("владелец")
@@ -979,6 +980,109 @@ def cx_reports(method=None):
     return [r for r in rows if method is None or r.get("method") == method]
 
 
+def _until(pred, sec=10):
+    for _ in range(int(sec * 10)):
+        if pred():
+            return True
+        time.sleep(0.1)
+    return False
+
+
+def test_feedback_1205(sess):
+    """Отзыв тулкита 05.12.2026: правила mcp у agy, аргументы и полный вывод в ленте, продолжение agy после отказа,
+    stop_reason, deny(…)."""
+    # правила mcp(...): имя agy «mcp_<сервер>_<инструмент>» и заголовок «Run …»; Claude Code — «сервер__инструмент»
+    agy_t = {"kind": "other", "title": "Run mcp_siemens-toolkit_tia_read", "name": "mcp_siemens-toolkit_tia_read"}
+    agy_title = {"kind": "other", "title": "Run mcp_siemens-toolkit_tia_read"}
+    cc = {"kind": "mcp", "name": "siemens-toolkit__tia_read"}
+    check(all(H.rule_allows([r], t) for r in ("mcp(siemens-toolkit/*)", "mcp(siemens-toolkit)", "mcp(siemens-toolkit/tia_*)",
+                                              "mcp(*)") for t in (agy_t, agy_title, cc))
+          and not any(H.rule_allows(["mcp(other/*)"], t) for t in (agy_t, agy_title, cc))
+          and not H.rule_allows(["mcp(siemens-toolkit/plcsim_*)"], agy_t)
+          and not H.rule_allows(["mcp(*)"], {"kind": "execute", "title": "Run mcp_x_y", "rawInput": {"command": "mcp_x_y"}}),
+          "mcp(сервер/*) и mcp(сервер) — у agy, Claude Code; чужой сервер и команда — нет")
+    # deny(...)
+    rm = {"kind": "execute", "rawInput": {"command": "Remove-Item x"}}
+    sub = {"kind": "execute", "rawInput": {"command": "Write-Output $(Get-Date)"}}
+    check(H.rule_denies(["deny(command(Remove-Item *))"], rm) and H.rule_denies(["deny(command(*))"], sub)
+          and not H.rule_allows(["command(Remove-Item *)", "deny(command(Remove-Item *))"], rm)
+          and not H.rule_denies(["deny(*)"], rm) and H.deny_rest(["mcp(x/*)", "deny(*)"]) and not H.deny_rest(["mcp(x/*)"]),
+          "deny(правило) — и для неразбираемых команд, сильнее allow; deny(*) — отдельно (после правил и режима)")
+    for bad in ("deny(rm -rf)", "deny()"):
+        try:
+            S.check_rules([bad])
+            check(False, f"{bad} — ошибка")
+        except S.SessionError:
+            pass
+    S.check_rules(["deny(*)", "deny(command(*))"])
+    check(True, "deny(…): внутри правило или *")
+
+    keep = list(sess.spec.get("allow") or [])
+    try:
+        # вызов MCP: правило mcp(srv-x/*), аргументы в ленте, длинный вывод — начало и конец, полный — файлом
+        sess.spec["allow"] = ["mcp(srv-x/*)"]
+        sess.send("MCPCALL", "Orch")
+        _until(lambda: sess.state == "idle" and sess.last_response == "allowed")
+        ev = next(e for e in reversed(sess.events) if e["kind"] == "tool")
+        perm = next(e for e in reversed(sess.events) if e["kind"] == "permission")
+        full = open(ev.get("output_file") or "nul", encoding="utf-8").read() if ev.get("output_file") else ""
+        check(perm.get("who") == "правило" and '"tool": "t1"' in (ev.get("args") or "")
+              and ev.get("output") == "m0\nm1\n…\nm27\nm28\nm29" and full == "\n".join(f"m{i}" for i in range(30)),
+              "MCP agy: правило сработало, аргументы в ленте, полный вывод — файлом")
+        snap = sess.snapshot(events=3)
+        check(snap["events_file"].endswith("events.jsonl") and any("output_file" in e for e in snap["events"]),
+              "get_session: путь журнала и output_file в событиях")
+
+        # отказ без ответа (как настоящий agy): AI Limits просит продолжить с причиной, один раз
+        sess.spec["allow"] = []
+        sess.send("PERM QUIET Get-Date", "Orch")
+        _until(lambda: sess.state == "permission")
+        sess.answer(False, "Orch", "no terminal in this run")
+        _until(lambda: sess.state == "idle" and sess.last_response.startswith("echo: [AI Limits]"))
+        nudge = [e for e in sess.events if e["kind"] == "user" and e.get("who") == "AI Limits"]
+        rej = next(e for e in reversed(sess.events) if e["kind"] == "permission" and e.get("decision") == "reject")
+        check(nudge and "no terminal in this run" in nudge[-1]["text"] and "Get-Date" in nudge[-1]["text"]
+              and rej.get("reason") == "no terminal in this run" and "stop_reason" not in sess.snapshot()
+              and any(e["kind"] == "note" and "после отказа" in e["text"] for e in sess.events),
+              "agy остановился после отказа — AI Limits попросил продолжить (с причиной)")
+
+        # подталкивание выключено — ход кончился на отказе: stop_reason
+        sess.NUDGE_AFTER_REJECT = False
+        n0 = len(nudge)
+        sess.send("PERM QUIET Get-Date", "Orch")
+        _until(lambda: sess.state == "permission")
+        sess.answer(False, "владелец")
+        _until(lambda: sess.state == "idle")
+        snap = sess.snapshot()
+        check(snap.get("stop_reason") == "permission_rejected" and snap["last_response"] == ""
+              and len([e for e in sess.events if e["kind"] == "user" and e.get("who") == "AI Limits"]) == n0,
+              "ход кончился на отказе без ответа — stop_reason permission_rejected")
+        sess.send("hello again", "Orch")
+        _until(lambda: sess.state == "idle" and sess.last_response == "echo: hello again")
+        check("stop_reason" not in sess.snapshot(), "новое сообщение — stop_reason снят")
+        del sess.NUDGE_AFTER_REJECT
+
+        # deny(...) — отказ без вопроса; deny(*) — всё, что не разрешено
+        sess.spec["allow"] = ["deny(command(Remove-Item *))"]
+        sess.send("PERM Remove-Item x", "Orch")
+        _until(lambda: sess.state == "idle" and sess.last_response == "denied")
+        perm = next(e for e in reversed(sess.events) if e["kind"] == "permission")
+        check(perm.get("decision") == "reject" and perm.get("who") == "правило"
+              and acp_reports("permission_answer")[-1]["outcome"] == {"outcome": "selected", "optionId": "deny"},
+              "deny(command(Remove-Item *)) — отклонено без вопроса")
+        sess.spec["allow"] = ["command(git *)", "deny(*)"]
+        sess.send("PERM git status", "Orch")
+        _until(lambda: sess.state == "idle" and sess.last_response == "allowed")
+        ok_git = sess.last_response == "allowed"
+        sess.send("PERM Get-Date", "Orch")
+        _until(lambda: sess.state == "idle" and sess.last_response == "denied")
+        check(ok_git and sess.last_response == "denied" and sess.state == "idle",
+              "deny(*): разрешённое правилом — да, остальное — отказ без вопроса")
+    finally:
+        sess.spec["allow"] = keep
+        sess.__dict__.pop("NUDGE_AFTER_REJECT", None)
+
+
 def test_codex():
     """Сессии Codex (codex app-server): аккаунты ChatGPT, вход только access-токеном, набор, ход, разрешения,
     прерывание, новый токен по просьбе Codex, аккаунт самого Codex, модели, продолжение после «перезапуска»."""
@@ -1057,6 +1161,13 @@ def test_codex():
     check(st["state"] == "permission" and st["pending_permission"]["title"] == "Remove-Item x", "нет правила — ждёт решения")
     _, st = tool("answer_permission", session=sid, allow=False)
     check(st["last_response"] == "denied" and cx_reports("approval")[-1]["decision"] == "decline", "отказ дошёл до Codex")
+    keep_allow = list(sess.spec.get("allow") or [])
+    sess.spec["allow"] = keep_allow + ["deny(command(Remove-Item *))"]
+    _, st = tool("send_message", session=sid, text="PERM Remove-Item x")
+    perm = next(e for e in reversed(sess.events) if e["kind"] == "permission")
+    check(st["last_response"] == "denied" and cx_reports("approval")[-1]["decision"] == "decline"
+          and perm.get("who") == "правило" and perm.get("decision") == "reject", "Codex: deny(…) — отказ без вопроса")
+    sess.spec["allow"] = keep_allow
     _, st = tool("send_message", session=sid, text="EDIT D:\\x.txt")
     check(st["state"] == "permission" and "x.txt" in st["pending_permission"]["title"], "правка файла — ждёт решения")
     sess.answer(True, "владелец")
