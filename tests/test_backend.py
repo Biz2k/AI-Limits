@@ -594,6 +594,16 @@ def test_accounts():
         del calls[:]
         cloud.codex_fetch(px)  # свежий токен — без обновления
         assert not any(c[0] == cloud.OPENAI_TOKEN_URL for c in calls)
+
+        def no_org(url, data=None, headers=None, **k):  # подписка не оплачена — понятное сообщение
+            if url == cloud.CLAUDE_USAGE_URL:
+                e = RuntimeError("HTTP 403: OAuth authentication is currently not allowed for this organization.")
+                e.code = 403
+                raise e
+            return fake_http(url, data, headers, **k)
+        cloud.http_json = no_org
+        msg = expect_error(RuntimeError, lambda: cloud.claude_fetch(pc))
+        assert msg.startswith("Подписка не активна") and "HTTP" not in msg, msg
     finally:
         cloud.http_json = real_http
     accounts.remove_profile(px)

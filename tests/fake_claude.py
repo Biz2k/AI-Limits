@@ -21,6 +21,7 @@ SID = ARGV[ARGV.index("--resume") + 1] if "--resume" in ARGV else "fake-cc-" + o
 MODELS = [{"value": "default", "resolvedModel": "claude-sonnet-5-5", "displayName": "Default (recommended)",
            "supportsEffort": True, "supportedEffortLevels": ["low", "medium", "high", "xhigh", "max"]},
           {"value": "opus", "resolvedModel": "claude-opus-5-5", "displayName": "Opus", "supportsEffort": True,
+           "description": "Most capable for complex work",
            "supportedEffortLevels": ["low", "medium", "high", "xhigh", "max"]},
           {"value": "haiku", "resolvedModel": "claude-haiku-5-5", "displayName": "Haiku", "supportsEffort": True,
            "supportedEffortLevels": ["low", "medium", "high"]}]

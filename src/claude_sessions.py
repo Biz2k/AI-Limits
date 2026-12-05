@@ -213,6 +213,8 @@ def parse_models(res):
             continue
         models.append({"model": m["value"], "name": m.get("displayName") or m["value"],
                        "resolved": m.get("resolvedModel"),
+                       **({"description": m["description"]} if isinstance(m.get("description"), str)
+                          and m["description"].strip() else {}),
                        "levels": list(m.get("supportedEffortLevels") or []) if m.get("supportsEffort", True) else []})
     return {"models": models, "modes": [{"mode": k, "description": MODE_TEXT[k]} for k in MODES],
             "agy_default": {"model": "default", "effort": DEFAULT_EFFORT}}

@@ -19,6 +19,7 @@ MODELS = [{"id": "gpt-6.1-terra", "displayName": "GPT-6.1 Terra", "isDefault": T
            "defaultReasoningEffort": "low",
            "supportedReasoningEfforts": [{"reasoningEffort": e} for e in ("low", "medium", "high", "xhigh", "max", "ultra")]},
           {"id": "gpt-6-luna", "displayName": "GPT-6-Luna", "isDefault": False, "hidden": False,
+           "description": "Fast and affordable model for easier tasks.",
            "defaultReasoningEffort": "medium",
            "supportedReasoningEfforts": [{"reasoningEffort": e} for e in ("low", "medium", "high", "xhigh", "max")]},
           {"id": "codex-auto-review", "displayName": "Codex Auto Review", "hidden": True,

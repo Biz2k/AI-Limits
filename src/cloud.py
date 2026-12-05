@@ -325,11 +325,19 @@ def _claude_usage(o, save):
     if o.get("expiresAt", 0) < (time.time() + 60) * 1000:
         _claude_refresh(o, save)
 
-    u = http_json(CLAUDE_USAGE_URL, headers={
-        "Authorization": "Bearer " + o["accessToken"],
-        "anthropic-beta": "oauth-2025-04-20",
-        "User-Agent": "claude-code/2.0",
-    })
+    try:
+        u = http_json(CLAUDE_USAGE_URL, headers={
+            "Authorization": "Bearer " + o["accessToken"],
+            "anthropic-beta": "oauth-2025-04-20",
+            "User-Agent": "claude-code/2.0",
+        })
+    except RuntimeError as e:
+        # подписка не оплачена: «HTTP 403: OAuth authentication is currently not allowed for this organization» —
+        # по-английски и обрезанное в плитке (05.12.2026, владелец) — своими словами
+        if getattr(e, "code", None) == 403 and "not allowed for this organization" in str(e):
+            raise RuntimeError(T("Подписка не активна — Anthropic не пускает этот аккаунт. Оплатите подписку или "
+                                 "удалите аккаунт")) from None
+        raise
     rows = []
     names = {"seven_day": "Неделя", "seven_day_opus": "Неделя Opus",
              "seven_day_sonnet": "Неделя Sonnet", "five_hour": "5 часов"}

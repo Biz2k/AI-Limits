@@ -527,6 +527,7 @@ def test_mcp_tools():
           and lm["models"][0] == {"model": "gemini-4-neon", "name": "Gemini 4 Neon",
                                   "levels": ["low", "medium", "high", "xhigh"]}
           and lm["models"][2]["note"] == "fixed thinking level", "list_models refresh: спросил agy (session/new)")
+    check(lm["models"][1]["description"] == "d-gemini-4-carbon", "list_models agy: описание модели, если agy прислал")
     check(set(os.listdir(root)) == dirs and len(H.HUB.all()) == n_hub, "после опроса нет ни сессии, ни её папки с входом")
     _, lm = tool("list_models", account="b")
     check(lm["source"] == "last session" and lm["default"]["model"], "list_models: из запомненного, модель по умолчанию")
@@ -1321,6 +1322,8 @@ def test_codex():
     check(lm["agent"] == "codex" and lm["source"] == "last session" and [m["model"] for m in lm["models"]] == [
         "gpt-6.1-terra", "gpt-6-luna"] and lm["default"] == {"model": "gpt-6.1-terra", "effort": "medium"},
           "list_models Codex: из сессии, скрытые модели не показаны")
+    check(lm["models"][1].get("description") == "Fast and affordable model for easier tasks."
+          and "description" not in lm["models"][0], "list_models Codex: описание модели от Codex, нет — нет поля")
     root, n_login = S.sessions_root(), len(cx_reports("account/login/start"))
     dirs = set(os.listdir(root))
     _, lm = tool("list_models", account="p", refresh=True)
@@ -1574,6 +1577,8 @@ def test_claude():
         check(len({m["description"] for m in lm["modes"]}) == 4, "режимы Claude — у каждого своё описание")
         check(lm["agent"] == "claude" and [m["model"] for m in lm["models"]] == ["default", "opus", "haiku"]
               and lm["default"] == {"model": "default", "effort": "medium"}, "list_models Claude: из сессии")
+        check(lm["models"][1].get("description") == "Most capable for complex work"
+              and "description" not in lm["models"][0], "list_models Claude: описание модели от Claude Code")
         n = len(cc_reports("start"))
         _, lm = tool("list_models", account="q", refresh=True)
         check(lm["source"] == "asked claude now" and len(cc_reports("start")) == n + 1

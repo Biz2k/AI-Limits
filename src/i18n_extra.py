@@ -500,6 +500,11 @@ ROWS = {
         "Les clés OAuth d’Antigravity manquent — définissez-les : python limits.py keys ou variables d’environnement (voir README)",
         "缺少 Antigravity OAuth 密钥——请设置：python limits.py keys，或环境变量（见 README）"),
     "network: {reason}": ("Netzwerk: {reason}", "réseau : {reason}", "网络：{reason}"),
+    "Subscription is not active — Anthropic does not let this account in. Pay for the subscription or remove "
+    "the account": (
+        "Abonnement nicht aktiv — Anthropic lässt dieses Konto nicht zu. Bezahlen Sie das Abonnement oder entfernen Sie das Konto",
+        "Abonnement inactif — Anthropic refuse ce compte. Payez l’abonnement ou supprimez le compte",
+        "订阅未激活——Anthropic 不允许此账号登录。请支付订阅费用或删除该账号"),
     "No connection to the server": ("Keine Verbindung zum Server", "Pas de connexion au serveur", "无法连接服务器"),
     "~/.claude/.credentials.json not found — sign in to Claude Code with `claude`": (
         "~/.claude/.credentials.json nicht gefunden — melden Sie sich mit `claude` bei Claude Code an",

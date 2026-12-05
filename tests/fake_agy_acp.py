@@ -64,7 +64,8 @@ if os.environ.get("FAKE_AGY_SET") == "work":  # другой набор моде
 def config_options():
     def opt(cid, values):
         return {"id": cid, "name": cid, "category": cid, "type": "select", "currentValue": CONFIG[cid],
-                "options": [{"value": v, "name": n, **({"description": "d-" + v} if cid == "mode" else {})}
+                "options": [{"value": v, "name": n, **({"description": "d-" + v}
+                                                       if cid == "mode" or v == "gemini-4-carbon" else {})}
                             for v, n in values]}
     return [opt("model", MODEL_OPTS),
             opt("thought_level", [(v, v.title()) for v in ("low", "medium", "high", "xhigh")]),

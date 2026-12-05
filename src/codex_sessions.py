@@ -265,6 +265,8 @@ def parse_models(res):
         lv = [e.get("reasoningEffort") if isinstance(e, dict) else e for e in m.get("supportedReasoningEfforts") or []]
         models.append({"model": m.get("id") or m.get("model"), "name": m.get("displayName") or m.get("id"),
                        "levels": [x for x in lv if x], "default_level": m.get("defaultReasoningEffort"),
+                       **({"description": m["description"]} if isinstance(m.get("description"), str)
+                          and m["description"].strip() else {}),
                        **({"default": True} if m.get("isDefault") else {})})
     default = next((m for m in models if m.get("default")), models[0] if models else {})
     return {"models": models, "modes": [{"mode": k, "description": MODE_TEXT[k]} for k in MODES],

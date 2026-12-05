@@ -552,6 +552,10 @@ TEXTS = {
         ("Antigravity OAuth keys are missing — set them: python limits.py keys, or environment variables (see README)",
          "немає OAuth-ключів Antigravity — задайте їх: python limits.py keys або змінні середовища (див. README)"),
     "сеть: {reason}": ("network: {reason}", "мережа: {reason}"),
+    "Подписка не активна — Anthropic не пускает этот аккаунт. Оплатите подписку или удалите аккаунт": (
+        "Subscription is not active — Anthropic does not let this account in. Pay for the subscription or remove "
+        "the account",
+        "Підписка не активна — Anthropic не пускає цей акаунт. Оплатіть підписку або видаліть акаунт"),
     "Нет связи с сервером": ("No connection to the server", "Немає зв'язку з сервером"),
     "нет ~/.claude/.credentials.json — войдите в Claude Code командой `claude`":
         ("~/.claude/.credentials.json not found — sign in to Claude Code with `claude`",
