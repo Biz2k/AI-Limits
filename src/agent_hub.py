@@ -40,6 +40,11 @@ MODELS_FILE = "models.json"  # модели и уровни аккаунтов �
 _MODELS_LOCK = threading.Lock()
 OUT_LINES, OUT_CHARS = 6, 700  # сколько вывода держать в ленте: начало и конец (полный — файлом рядом с лентой)
 OUT_HEAD, OUT_HEAD_CHARS = 2, 200
+# agy на session/new и session/load ждёт запуска MCP-серверов только 5 с («Failed to preload the session's MCP
+# servers: context deadline exceeded» в его журнале), и первый ход уходит без их инструментов — модель отвечает «такого
+# инструмента нет» (05.12.2026: siemens-toolkit поднимался 6,6 с). Готовый сервер agy описывает файлами в
+# <дом>\.gemini\antigravity-cli\mcp\<сервер>\ — их ждём сами перед первым ходом, не дольше MCP_WAIT.
+MCP_WAIT = 45
 ARGS_CHARS = 4000  # аргументы вызова MCP в ленте (отзыв тулкита 05.12.2026: без них не видно, что вызвано)
 NUDGE = ("[AI Limits] The tool call {calls} was rejected{reason}. Your turn ended right after the rejection, but the "
          "task is not finished: continue it without that action and do not work around the rejection with another "
@@ -844,6 +849,7 @@ class AcpSession:
             S.write_token(self.home, acc, S.fetch_access_token(acc))
             self.info.update(pid=os.getpid(), ended=None)
         self._set_state("starting")
+        launched = time.time()
         proc = subprocess.Popen(S.agy_command() + ["acp"], cwd=self.spec["cwd"], env=S.agy_env(self.home),
                                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                                 creationflags=S.NO_WINDOW)
@@ -873,6 +879,8 @@ class AcpSession:
                 if val and configure:
                     self._on_config(self._request("session/set_config_option",
                                                   {"sessionId": acp_sid, "configId": cid, "value": val}, 30))
+            if configure:
+                self._wait_mcp(launched)
         except Exception as e:
             self._event("error", str(e))
             self.stop(suspend=True)
@@ -880,6 +888,31 @@ class AcpSession:
         self.cfg_dirty = set()  # при запуске модель, уровень и режим взяты из набора
         self._set_state("idle")
         return self
+
+    def _wait_mcp(self, since):
+        """Дождаться, пока agy подключит MCP-серверы набора (их файлы в доме новее запуска процесса), — до MCP_WAIT с;
+        не дождались — заметка в ленте, сессия всё равно работает."""
+        names = [n for n in self.spec.get("mcp") or [] if n]
+        if not names or not self.home:
+            return
+        base = os.path.join(self.home, S.CLI, "mcp")
+
+        def ready(n):
+            d = os.path.join(base, n)
+            try:
+                return any(os.path.getmtime(os.path.join(d, f)) >= since - 1 for f in os.listdir(d))
+            except OSError:
+                return False
+
+        end = time.time() + MCP_WAIT
+        while names:
+            names = [n for n in names if not ready(n)]
+            if not names or time.time() >= end:
+                break
+            time.sleep(0.25)
+        if names:
+            self._event("note", f"MCP не подключился за {MCP_WAIT} с: {', '.join(names)} — первый ход может пройти "
+                                "без его инструментов")
 
     def _on_config(self, res):
         """Что выставлено в сессии (модель, уровень, режим) — в info; модели аккаунта — в models.json."""

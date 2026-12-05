@@ -97,6 +97,20 @@ def wait_for(pred, sec=30):
     return None
 
 
+def mcp_ready(servers):
+    """Как настоящий agy: подключённый MCP-сервер — файлы описаний в доме, не сразу (сервер «NEVER…» — никогда)."""
+    def go():
+        time.sleep(0.7)
+        for s in servers or []:
+            n = s.get("name") if isinstance(s, dict) else None
+            if n and "NEVER" not in n:
+                d = os.path.join(home, ".gemini", "antigravity-cli", "mcp", n)
+                os.makedirs(d, exist_ok=True)
+                with open(os.path.join(d, "tool.json"), "w", encoding="utf-8") as f:
+                    f.write("{}")
+    threading.Thread(target=go, daemon=True).start()
+
+
 def prompt(mid, sid, text, first):
     cancelled.clear()
     if "NEVERFIX" in text and not text.startswith("[AI Limits:"):
@@ -171,6 +185,7 @@ def main():
             t = json.load(open(tok, encoding="utf-8")) if os.path.exists(tok) else {}
             report(method=method, cwd=params.get("cwd"), mcp=params.get("mcpServers"),
                    token_email=t.get("id_token_email"), auth_method=t.get("auth_method"))
+            mcp_ready(params.get("mcpServers"))
             send({"jsonrpc": "2.0", "id": mid, "result": {
                 "sessionId": "fake-acp-1", "configOptions": config_options(),
                 "models": {"currentModelId": "gemini-4-neon-high",
@@ -180,6 +195,7 @@ def main():
             t = json.load(open(tok, encoding="utf-8")) if os.path.exists(tok) else {}
             report(method=method, session=params.get("sessionId"), mcp=params.get("mcpServers"),
                    token_email=t.get("id_token_email"))
+            mcp_ready(params.get("mcpServers"))
             if not t:
                 send({"jsonrpc": "2.0", "id": mid, "error": {"code": -32000, "message": "Authentication required"}})
                 continue

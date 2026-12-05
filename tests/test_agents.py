@@ -324,6 +324,26 @@ def test_hub():
     except S.SessionError:
         check(True, "ответить можно только раз (кто первый)")
     test_feedback_1205(sess)
+    # MCP-серверы набора: первый ход — только после их подключения (agy сам ждёт лишь 5 с)
+    mcp_dir = os.path.join(sess.home, S.CLI, "mcp")
+    check(all(os.path.isfile(os.path.join(mcp_dir, n, "tool.json")) for n in ("srv1", "srv2"))
+          and not any(e["kind"] == "note" and "MCP не подключился" in e["text"] for e in sess.events),
+          "запуск дождался подключения MCP-серверов")
+    keep_mcp, keep_wait = list(sess.spec["mcp"]), H.MCP_WAIT
+    try:
+        sess.spec["mcp"], H.MCP_WAIT = ["NEVERUP"], 1
+        t0 = time.time()
+        sess._wait_mcp(time.time())
+        check(1 <= time.time() - t0 < 3 and any(e["kind"] == "note" and "NEVERUP" in e["text"] for e in sess.events),
+              "MCP не подключился — ждём до MCP_WAIT, заметка в ленте")
+        old = os.path.join(mcp_dir, "srv1", "tool.json")
+        sess.spec["mcp"] = ["srv1"]
+        os.utime(old, (time.time() - 100, time.time() - 100))
+        t0 = time.time()
+        sess._wait_mcp(time.time())
+        check(time.time() - t0 >= 1, "файлы прежнего запуска — не признак подключения")
+    finally:
+        sess.spec["mcp"], H.MCP_WAIT = keep_mcp, keep_wait
     sess.send("SLOW", "Orch")
     time.sleep(0.5)
     sess.cancel("владелец")
