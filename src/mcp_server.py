@@ -1017,4 +1017,10 @@ def prompt(url):
              "ai-limits \"{url}\"; Codex — codex mcp add ai-limits --url \"{url}\"; Antigravity (agy) — agy mcp add "
              "ai-limits \"{url}\". Если сервер с этим именем уже есть — замени его. В ссылке ключ доступа: не "
              "показывай её и не записывай в файлы проектов. После подключения скажи, что сервер появится в новом "
-             "сеансе.", url=url)
+             "сеансе.", url=url) + "\n\n" + T(
+        "Затем установи себе навык «ai-limits»: создай файл SKILL.md с текстом ниже (между строками ```, без них) в "
+        "папке навыков своей программы — Claude Code: ~\\.claude\\skills\\ai-limits\\SKILL.md; Codex: "
+        "~\\.codex\\skills\\ai-limits\\SKILL.md (если задан CODEX_HOME — в его папке skills); Antigravity (agy): "
+        "~\\.gemini\\config\\skills\\ai-limits\\SKILL.md. Если такой навык уже есть — замени его. Ссылку с "
+        "ключом в навык не записывай. Навык тоже появится в новом сеансе.") + "\n\n```markdown\n" + \
+        orchestration.SKILL + "```\n"

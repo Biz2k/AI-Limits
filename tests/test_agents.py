@@ -964,6 +964,12 @@ def test_mcp_http():
     check(text.startswith("Подключи себе"), "промт — на русском, если выбран русский")
     check("http://127.0.0.1:1/mcp?key=k" in text and "--scope user" in text and "codex mcp add" in text
           and "agy mcp add" in text, "промт: ссылка и команды трёх программ")
+    skill = text.split("```markdown\n", 1)[-1]
+    check(all(p in text for p in ("~\\.claude\\skills\\ai-limits\\SKILL.md", "~\\.codex\\skills\\ai-limits\\SKILL.md",
+                                  "~\\.gemini\\config\\skills\\ai-limits\\SKILL.md"))
+          and skill.startswith("---\nname: ai-limits\ndescription: ") and "orchestration_guide" in skill
+          and skill.rstrip().endswith("```") and "key=" not in skill and "```markdown" in en + uk,
+          "промт: навык ai-limits — три папки, текст ссылкой на orchestration_guide, без ключа, на всех языках")
 
 
 def test_window_and_sweep():

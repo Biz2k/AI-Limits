@@ -496,6 +496,21 @@ TEXTS = {
         "ai-limits \"{url}\"; Codex — codex mcp add ai-limits --url \"{url}\"; Antigravity (agy) — agy mcp add "
         "ai-limits \"{url}\". Якщо сервер із цією назвою вже є — заміни його. У посиланні ключ доступу: не показуй "
         "його й не записуй у файли проєктів. Після підключення скажи, що сервер з'явиться в новому сеансі."),
+    "Затем установи себе навык «ai-limits»: создай файл SKILL.md с текстом ниже (между строками ```, без них) в "
+    "папке навыков своей программы — Claude Code: ~\\.claude\\skills\\ai-limits\\SKILL.md; Codex: "
+    "~\\.codex\\skills\\ai-limits\\SKILL.md (если задан CODEX_HOME — в его папке skills); Antigravity (agy): "
+    "~\\.gemini\\config\\skills\\ai-limits\\SKILL.md. Если такой навык уже есть — замени его. Ссылку с "
+    "ключом в навык не записывай. Навык тоже появится в новом сеансе.": (
+        "Then install the skill \"ai-limits\": create the file SKILL.md with the text below (between the ``` lines, "
+        "without them) in the skills folder of your program — Claude Code: ~\\.claude\\skills\\ai-limits\\SKILL.md; "
+        "Codex: ~\\.codex\\skills\\ai-limits\\SKILL.md (if CODEX_HOME is set, in its skills folder); Antigravity "
+        "(agy): ~\\.gemini\\config\\skills\\ai-limits\\SKILL.md. If the skill already exists, replace it. Do not "
+        "write the link with the key into the skill. The skill too appears in a new session.",
+        "Потім встанови собі навичку «ai-limits»: створи файл SKILL.md з текстом нижче (між рядками ```, без них) у "
+        "теці навичок своєї програми — Claude Code: ~\\.claude\\skills\\ai-limits\\SKILL.md; Codex: "
+        "~\\.codex\\skills\\ai-limits\\SKILL.md (якщо задано CODEX_HOME — у його теці skills); Antigravity (agy): "
+        "~\\.gemini\\config\\skills\\ai-limits\\SKILL.md. Якщо така навичка вже є — заміни її. Посилання з "
+        "ключем у навичку не записуй. Навичка теж з'явиться в новому сеансі."),
     "Расход за 7 дней": ("Usage over 7 days", "Витрата за 7 днів"),
     "Расход за сутки": ("Usage over 24 hours", "Витрата за добу"),
     "Истории пока нет — она копится при каждом обновлении": ("No history yet — it builds up with every refresh",

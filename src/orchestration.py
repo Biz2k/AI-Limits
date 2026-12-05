@@ -200,6 +200,22 @@ requests, whatever the mode: approve them only when they are inside the brief.
 - Accounts the owner excluded from MCP are not shown and cannot be used.
 """
 
+# Навык «ai-limits» для программы оркестратора (05.12.2026, владелец: «ссылкой»): «Скопировать промт» просит модель
+# положить его в свою папку навыков. Только ссылка на orchestration_guide — копия GUIDE устарела бы с первой правкой.
+SKILL = """\
+---
+name: ai-limits
+description: Run work through AI Limits sub-agent sessions on the owner's other accounts (agy with Gemini and other models, Codex, Claude Code). Use it when the session has the ai-limits MCP server and a task splits into independent pieces that can run in parallel, is large (many steps or files), or the owner asks to hand work to sessions, sub-agents, other accounts or an orchestrator.
+---
+
+# AI Limits sessions
+
+Call the `orchestration_guide` tool of the `ai-limits` MCP server and follow it: it is the current guide to splitting
+work across sessions, choosing accounts by their limits, permissions, waiting for sessions and checking their results.
+Do not start sessions until the owner agrees, as the server's instructions say. If the `ai-limits` server is not
+connected, tell the owner.
+"""
+
 PROMPT = {"name": "orchestrate", "title": "Orchestrate sub-agents",
           "description": "Coordinate several AI Limits sub-agent sessions on one task: split it, choose a model "
                          "per piece and accounts by limits, brief, run in parallel, review, report.",
