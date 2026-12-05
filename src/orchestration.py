@@ -40,13 +40,17 @@ requests too.
 
 Pick a model and a thinking level for each piece of work:
 
-- Mechanical work (renames, edits by a pattern, searching code, collecting facts) — a fast model on a low level.
-  Design, debugging, tricky reviews — a strong model on a high level. A stronger model and a higher level cost more
-  of the limits; do not spend them where a cheaper choice does the job.
+- First find out what you can choose from: `list_accounts` shows each account's agent (agy / codex / claude) and
+  default model, `list_models` the models and thinking levels of an account. Models differ between accounts even on
+  the same plan — check the accounts you may use before you plan the pieces, and never pin a model you have not seen
+  there.
+- By default take a middle model on a medium level — the usual work of writing and changing code, tests, ordinary
+  reviews. Go lower for mechanical work (renames, edits by a pattern, searching code, collecting facts): a fast
+  model on a low level. Go higher only for work that needs it — design, hard debugging, tricky reviews: a strong
+  model on a high level. A stronger model and a higher level cost more of the limits; do not spend them where a
+  cheaper choice does the job.
 - Keep one model within a chain whose results must match in style (several authors of one module).
 - The owner's choice of model or account always wins.
-- Models differ between accounts even on the same plan: check `list_models` before you pin one;
-  `list_accounts` shows each account's agent (agy / codex / claude) and default model.
 - Google accounts have two separate limits: Gemini models, and the Claude/GPT models agy also offers. `get_limits`
   shows only the Gemini one — Claude or GPT models run on a Google account spend a limit you cannot see; prefer
   Gemini there, or the Claude and ChatGPT accounts for those models.
