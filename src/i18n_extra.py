@@ -434,24 +434,24 @@ ROWS = {
         'Claude Code — claude mcp add --transport http --scope user ai-limits "{url}"；Codex — codex mcp add ai-limits '
         '--url "{url}"；Antigravity（agy）— agy mcp add ai-limits "{url}"。如果已有同名服务器，请替换。链接中含有访问'
         '密钥：不要显示它，也不要写入项目文件。完成后，说明服务器会在新会话中出现。'),
-    "Then install the skill \"ai-limits\": create the file SKILL.md with the text below (between the ``` lines, "
-    "without them) in the skills folder of your program — Claude Code: ~\\.claude\\skills\\ai-limits\\SKILL.md; "
+    "Then install the skill \"ai-limits\": create the file SKILL.md with the text of the block below "
+    "in the skills folder of your program — Claude Code: ~\\.claude\\skills\\ai-limits\\SKILL.md; "
     "Codex: ~\\.codex\\skills\\ai-limits\\SKILL.md (if CODEX_HOME is set, in its skills folder); Antigravity "
     "(agy): ~\\.gemini\\config\\skills\\ai-limits\\SKILL.md. If the skill already exists, replace it. Do not "
     "write the link with the key into the skill. The skill too appears in a new session.": (
-        "Installiere dann den Skill \"ai-limits\": lege die Datei SKILL.md mit dem Text unten (zwischen den ```-Zeilen, "
-        "ohne sie) im Skill-Ordner deines Programms an — Claude Code: ~\\.claude\\skills\\ai-limits\\SKILL.md; "
+        "Installiere dann den Skill \"ai-limits\": lege die Datei SKILL.md mit dem Text aus dem Block unten "
+        "im Skill-Ordner deines Programms an — Claude Code: ~\\.claude\\skills\\ai-limits\\SKILL.md; "
         "Codex: ~\\.codex\\skills\\ai-limits\\SKILL.md (ist CODEX_HOME gesetzt, in dessen Ordner skills); "
         "Antigravity (agy): ~\\.gemini\\config\\skills\\ai-limits\\SKILL.md. Gibt es den Skill schon, ersetze ihn. "
         "Schreibe den Link mit dem Schlüssel nicht in den Skill. Auch der Skill erscheint in einer neuen Sitzung.",
-        "Installe ensuite la compétence \"ai-limits\" : crée le fichier SKILL.md avec le texte ci-dessous (entre les "
-        "lignes ```, sans elles) dans le dossier des compétences de ton programme — Claude Code : "
+        "Installe ensuite la compétence \"ai-limits\" : crée le fichier SKILL.md avec le texte du bloc ci-dessous "
+        "dans le dossier des compétences de ton programme — Claude Code : "
         "~\\.claude\\skills\\ai-limits\\SKILL.md ; Codex : ~\\.codex\\skills\\ai-limits\\SKILL.md (si CODEX_HOME "
         "est défini, dans son dossier skills) ; Antigravity (agy) : ~\\.gemini\\config\\skills\\ai-limits\\SKILL.md. "
         "Si la compétence existe déjà, remplace-la. N’écris pas le lien avec la clé dans la compétence. La "
         "compétence apparaîtra elle aussi dans une nouvelle session.",
-        "然后安装技能 \"ai-limits\"：在你的程序的技能文件夹中创建文件 SKILL.md，内容为下面的文本（``` 两行之间，"
-        "不含这两行）——Claude Code：~\\.claude\\skills\\ai-limits\\SKILL.md；Codex："
+        "然后安装技能 \"ai-limits\"：在你的程序的技能文件夹中创建文件 SKILL.md，内容为下面代码块中的文本"
+        "——Claude Code：~\\.claude\\skills\\ai-limits\\SKILL.md；Codex："
         "~\\.codex\\skills\\ai-limits\\SKILL.md（如果设置了 CODEX_HOME，则放在其 skills 文件夹中）；Antigravity"
         "（agy）：~\\.gemini\\config\\skills\\ai-limits\\SKILL.md。如果该技能已存在，请替换。不要把带密钥的链接"
         "写入技能。技能同样会在新会话中出现。"),

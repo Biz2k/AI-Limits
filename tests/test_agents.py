@@ -974,7 +974,8 @@ def test_mcp_http():
     check(all(p in text for p in ("~\\.claude\\skills\\ai-limits\\SKILL.md", "~\\.codex\\skills\\ai-limits\\SKILL.md",
                                   "~\\.gemini\\config\\skills\\ai-limits\\SKILL.md"))
           and skill.startswith("---\nname: ai-limits\ndescription: ") and "orchestration_guide" in skill
-          and skill.rstrip().endswith("```") and "key=" not in skill and "```markdown" in en + uk,
+          and skill.rstrip().endswith("```") and "key=" not in skill and "```markdown" in en + uk
+          and all("```" not in t.split("\n\n")[1] for t in (text, en, uk)),
           "промт: навык ai-limits — три папки, текст ссылкой на orchestration_guide, без ключа, на всех языках")
 
 

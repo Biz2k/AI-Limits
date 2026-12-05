@@ -496,17 +496,17 @@ TEXTS = {
         "ai-limits \"{url}\"; Codex — codex mcp add ai-limits --url \"{url}\"; Antigravity (agy) — agy mcp add "
         "ai-limits \"{url}\". Якщо сервер із цією назвою вже є — заміни його. У посиланні ключ доступу: не показуй "
         "його й не записуй у файли проєктів. Після підключення скажи, що сервер з'явиться в новому сеансі."),
-    "Затем установи себе навык «ai-limits»: создай файл SKILL.md с текстом ниже (между строками ```, без них) в "
+    "Затем установи себе навык «ai-limits»: создай файл SKILL.md с текстом из блока ниже в "
     "папке навыков своей программы — Claude Code: ~\\.claude\\skills\\ai-limits\\SKILL.md; Codex: "
     "~\\.codex\\skills\\ai-limits\\SKILL.md (если задан CODEX_HOME — в его папке skills); Antigravity (agy): "
     "~\\.gemini\\config\\skills\\ai-limits\\SKILL.md. Если такой навык уже есть — замени его. Ссылку с "
     "ключом в навык не записывай. Навык тоже появится в новом сеансе.": (
-        "Then install the skill \"ai-limits\": create the file SKILL.md with the text below (between the ``` lines, "
-        "without them) in the skills folder of your program — Claude Code: ~\\.claude\\skills\\ai-limits\\SKILL.md; "
+        "Then install the skill \"ai-limits\": create the file SKILL.md with the text of the block below "
+        "in the skills folder of your program — Claude Code: ~\\.claude\\skills\\ai-limits\\SKILL.md; "
         "Codex: ~\\.codex\\skills\\ai-limits\\SKILL.md (if CODEX_HOME is set, in its skills folder); Antigravity "
         "(agy): ~\\.gemini\\config\\skills\\ai-limits\\SKILL.md. If the skill already exists, replace it. Do not "
         "write the link with the key into the skill. The skill too appears in a new session.",
-        "Потім встанови собі навичку «ai-limits»: створи файл SKILL.md з текстом нижче (між рядками ```, без них) у "
+        "Потім встанови собі навичку «ai-limits»: створи файл SKILL.md з текстом із блоку нижче у "
         "теці навичок своєї програми — Claude Code: ~\\.claude\\skills\\ai-limits\\SKILL.md; Codex: "
         "~\\.codex\\skills\\ai-limits\\SKILL.md (якщо задано CODEX_HOME — у його теці skills); Antigravity (agy): "
         "~\\.gemini\\config\\skills\\ai-limits\\SKILL.md. Якщо така навичка вже є — заміни її. Посилання з "
