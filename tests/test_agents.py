@@ -1034,6 +1034,16 @@ def test_feedback_1205(sess):
           and not H.rule_allows(["mcp(siemens-toolkit/plcsim_*)"], agy_t)
           and not H.rule_allows(["mcp(*)"], {"kind": "execute", "title": "Run mcp_x_y", "rawInput": {"command": "mcp_x_y"}}),
           "mcp(сервер/*) и mcp(сервер) — у agy, Claude Code; чужой сервер и команда — нет")
+    # agy с 08.12.2026: call_mcp_tool, kind execute, rawInput {ServerName, ToolName, Arguments}
+    new = {"name": "call_mcp_tool", "kind": "execute", "title": "MCP Tool tia_read",
+           "rawInput": {"ServerName": "siemens-toolkit", "ToolName": "tia_read", "Arguments": {"tool": "x"}}}
+    check(all(H.rule_allows([r], new) for r in ("mcp(siemens-toolkit/*)", "mcp(siemens-toolkit)",
+                                                "mcp(siemens-toolkit/tia_*)", "mcp(*)"))
+          and not H.rule_allows(["mcp(other/*)"], new) and not H.rule_allows(["mcp(siemens-toolkit/plcsim_*)"], new)
+          and not H.rule_allows(["command(*)"], new)
+          and H.rule_denies(["deny(mcp(siemens-toolkit/tia_*))"], new)
+          and H.mcp_call(new) == ("siemens-toolkit", "tia_read", {"tool": "x"}),
+          "mcp(...) — и для call_mcp_tool нового agy (kind execute)")
     # deny(...)
     rm = {"kind": "execute", "rawInput": {"command": "Remove-Item x"}}
     sub = {"kind": "execute", "rawInput": {"command": "Write-Output $(Get-Date)"}}

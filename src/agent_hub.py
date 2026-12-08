@@ -406,14 +406,28 @@ def _rule_command(cmd, arg):
     return fnmatch.fnmatchcase(cmd, arg) or cmd == arg or cmd.startswith(arg + " ")
 
 
+def mcp_call(tool):
+    """Вызов MCP у agy (с 08.12.2026): (сервер, инструмент, аргументы) или None."""
+    raw = tool.get("rawInput") or tool.get("args") or {}
+    if isinstance(raw, dict) and raw.get("ServerName") and raw.get("ToolName") and \
+            (tool.get("name") or "call_mcp_tool") == "call_mcp_tool":
+        return str(raw["ServerName"]), str(raw["ToolName"]), raw.get("Arguments")
+    return None
+
+
 def _mcp_match(tool, arg):
     """Подходит ли вызов MCP под mcp(сервер/инструмент) или mcp(сервер) (= все его инструменты). Имена: Claude Code —
     «сервер__инструмент»; agy — «mcp_<сервер>_<инструмент>» (в name или в заголовке «Run …»; где кончается имя
-    сервера, видно только по правилу — до 05.12.2026 у agy срабатывало лишь mcp(*)). Команды — не MCP."""
-    if (tool.get("kind") or "") == "execute":
-        return False
+    сервера, видно только по правилу — до 05.12.2026 у agy срабатывало лишь mcp(*)). agy с 08.12.2026: name
+    «call_mcp_tool», kind «execute», rawInput {ServerName, ToolName, Arguments} — правила не срабатывали вовсе,
+    каждый вызов спрашивал. Команды — не MCP."""
     server, _, pat = arg.partition("/")
     full = f"{server}/{pat or '*'}"
+    mcp = mcp_call(tool)
+    if mcp:
+        return fnmatch.fnmatchcase(f"{mcp[0]}/{mcp[1]}", full)
+    if (tool.get("kind") or "") == "execute":
+        return False
     name, title = tool.get("name") or "", str(tool.get("title") or "")
     if title.startswith("Run "):
         title = title[4:].strip()
@@ -658,7 +672,10 @@ class AcpSession:
             self._seal()
             title = u.get("title") or u.get("name") or ""
             extra = {}
-            if u.get("kind") not in ("execute", "read", "edit", "delete", "move", "search") and \
+            mcp = mcp_call(u)
+            if mcp and call_args(mcp[2]):  # agy с 08.12.2026: вызов MCP — kind «execute»
+                extra["args"] = call_args(mcp[2])
+            elif u.get("kind") not in ("execute", "read", "edit", "delete", "move", "search") and \
                     call_args(u.get("rawInput")):  # вызов MCP и прочее: что именно вызвано
                 extra["args"] = call_args(u.get("rawInput"))
             self._event("tool", title, tool_id=u.get("toolCallId"), tool_kind=u.get("kind"), status=u.get("status"),
