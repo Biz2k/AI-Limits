@@ -5,7 +5,7 @@
 """
 import sys
 
-__version__ = "1.8.1"
+__version__ = "1.8.2"
 
 
 def pyinstaller_version_info():
