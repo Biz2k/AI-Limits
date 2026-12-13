@@ -908,6 +908,24 @@ def test_mcp_tools():
               and snap["last_response"] == "echo: hello", f"owner_start: сессия владельца с заданием ({snap})")
         r, err = tool("send_message", session=own.id, text="x")
         check(r["isError"] and "исключил из MCP" in err, "сессия владельца на исключённом аккаунте оркестратору недоступна")
+        # ревью 13.12.2026: и остальные инструменты с номером сессии
+        bad = []
+        for name, kw in (("get_session", {}), ("cancel_turn", {}), ("close_session", {}),
+                         ("wait_sessions", {"sessions": [own.id], "timeout_s": 1})):
+            r, err = tool(name, **dict({"session": own.id} if name != "wait_sessions" else {}, **kw))
+            if not (r["isError"] and "исключил из MCP" in err):
+                bad.append(name)
+        _, lst = tool("list_sessions", all=True)
+        if own.id in [s["session"] for s in lst["sessions"]]:
+            bad.append("list_sessions")
+        alpha = M.owner_start({"account": "Alpha", "cwd": WORK}, None)
+        r, err = tool("send_message", session=alpha.id, text="x", include_answers=[own.id], wait=False)
+        if not (r["isError"] and "исключил из MCP" in err):
+            bad.append("include_answers")
+        alpha.close(M.OWNER)
+        check(not bad and own.state != "closed",
+              f"get_session, cancel_turn, close_session, wait_sessions, list_sessions, include_answers — без "
+              f"исключённых сессий (мимо: {bad})")
         own.close(M.OWNER)
     finally:
         json.dump(gui, open(gp, "w", encoding="utf-8"))

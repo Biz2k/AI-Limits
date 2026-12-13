@@ -372,9 +372,17 @@ def _own_key(data=None):
     return next((k for k, p in _programs(data).items() if p == prog), None) if prog else None
 
 
-def _mcp_session(sid):
+def _mcp_keys():
+    """Ключи аккаунтов, открытых для MCP (владелец не исключил)."""
+    return {a["key"] for a in _accounts() if a["mcp"]}
+
+
+def _mcp_session(sid, keys=None):
+    """Сессия для оркестратора; на аккаунте, исключённом из MCP, — отказ. Так — во всех инструментах с номером
+    сессии (ревью 13.12.2026: get_session, cancel_turn, close_session, include_answers, unlink_sessions шли мимо, и
+    оркестратор читал, прерывал и закрывал сессии, которые владелец открыл в окне на исключённом аккаунте)."""
     sess = H.HUB.get(sid)
-    if not any(a["mcp"] and a["key"] == H.account_key(sess.info) for a in _accounts()):
+    if H.account_key(sess.info) not in (keys if keys is not None else _mcp_keys()):
         raise S.SessionError(f"аккаунт {sess.info['name']} владелец исключил из MCP — эта сессия оркестратору недоступна")
     return sess
 
@@ -604,7 +612,7 @@ def tool_send_message(args):
     sess = _mcp_session(args["session"])
     text = args["text"]
     for sid in args.get("include_answers") or []:  # ответ другой сессии вставляет сервер (оркестратор не перепечатывает)
-        other = H.HUB.get(sid)
+        other = _mcp_session(sid)
         ans = (other.last_response or "").strip() or "(no answer yet)"
         text += f"\n\n--- Answer of session «{other.info.get('title') or other.id}» ({other.id}) ---\n{ans}"
     sess.send(text, _client())
@@ -619,7 +627,18 @@ def tool_link_sessions(args):
 
 
 def tool_unlink_sessions(args):
-    x = H.HUB.links.unlink(args["link"], _client())
+    key = args["link"]
+    x = H.HUB.links.items.get(key) if hasattr(H.HUB.links, "items") else None
+    x = x or H.HUB.links.active_for(key)
+    if x:  # связку из сессий исключённого аккаунта оркестратор не снимает
+        keys = _mcp_keys()
+        for sid in x["sessions"]:
+            try:
+                _mcp_session(sid, keys)
+            except S.SessionError as e:
+                if "исключил" in str(e):
+                    raise
+    x = H.HUB.links.unlink(key, _client())
     return H.HUB.links.info(x["sessions"][0])
 
 
@@ -634,7 +653,7 @@ def _with_worktree(sess, snap):
 
 
 def tool_get_session(args):
-    sess = H.HUB.get(args["session"])
+    sess = _mcp_session(args["session"])
     return _with_worktree(sess, _snap(sess, bool(args.get("wait_s")), args.get("wait_s") or 0,
                                       events=int(args.get("events", 20) or 0)))
 
@@ -663,13 +682,13 @@ def tool_answer_permission(args):
 
 
 def tool_cancel_turn(args):
-    sess = H.HUB.get(args["session"])
+    sess = _mcp_session(args["session"])
     sess.cancel(_client())
     return _snap(sess, True, 15)
 
 
 def tool_close_session(args):
-    sess = H.HUB.get(args["session"])
+    sess = _mcp_session(args["session"])
     wt = sess.info.get("worktree")
     if args.get("remove_worktree") and not wt:
         raise S.SessionError("у сессии нет worktree")
@@ -688,9 +707,11 @@ def tool_close_session(args):
 
 
 def tool_list_sessions(args):
-    me = _client()
+    me, keys = _client(), _mcp_keys()
     out = []
     for s in H.HUB.all(include_closed=bool(args.get("all"))):
+        if H.account_key(s.info) not in keys:  # сессии исключённых из MCP аккаунтов оркестратор не видит
+            continue
         snap = dict(s.snapshot(), mine=s.info.get("owner") == me)
         if snap.get("owner") == OWNER:
             snap["owner"] = "owner"  # открыта владельцем в окне — ею можно управлять, как своей
@@ -702,8 +723,8 @@ def _wait_targets(args):
     ids = args.get("sessions")
     if ids:
         return [_mcp_session(i) for i in ids]
-    me = _client()
-    ss = [s for s in H.HUB.all(include_closed=False) if s.info.get("owner") == me]
+    me, keys = _client(), _mcp_keys()
+    ss = [s for s in H.HUB.all(include_closed=False) if s.info.get("owner") == me and H.account_key(s.info) in keys]
     if not ss:
         raise S.SessionError("открытых сессий нет — укажите sessions")
     return ss
