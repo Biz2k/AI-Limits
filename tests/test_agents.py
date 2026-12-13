@@ -74,7 +74,8 @@ def setup():
     write(os.path.join(cfg, "mcp_config.json"), json.dumps({"mcpServers": {
         "srv1": {"command": "srv.exe", "args": ["--x"], "env": {"TOKEN": MCP_SECRET}},
         "srv2": {"url": f"http://10.0.0.1/mcp/{MCP_SECRET}"},
-        "ai-limits": {"command": "AI Limits.exe", "args": ["--mcp"]}}}))
+        "ai-limits": {"command": "AI Limits.exe", "args": ["--mcp"]},
+        "srv-off": {"command": "off.exe", "disabled": True}}}))  # выключен владельцем — нигде не виден
     write(os.path.join(cfg, "config.json"), json.dumps({"userSettings": {
         "themeMode": "X", "globalPermissionGrants": {"allow": ["command(git *)"]}}}))
     for d in ("plugins\\p1", "node_modules\\m", "projects\\proj1"):
@@ -686,6 +687,20 @@ def test_mcp_tools():
     check(ws2["worktree"]["branch"] == "ai/author-one-2" and H.HUB.get(ws2["session"]).spec["cwd"] == ws2["worktree"]["path"],
           "второй worktree с тем же названием — ветка с номером")
     tool("close_session", session=ws2["session"], remove_worktree=True)
+    # ревью 13.12.2026: кириллица в названии — транслитом; коммиты в detached HEAD не теряются при удалении
+    import agent_worktree as W_
+    _, ws3 = tool("start_session", account="Alpha", cwd=repo, title="Соня: сборка", workspace="worktree")
+    p3, b3 = ws3["worktree"]["path"], ws3["worktree"]["branch"]
+    g("checkout", "-q", "--detach", cwd=p3)
+    write(os.path.join(p3, "d.txt"), "d")
+    g("add", ".", cwd=p3)
+    g("commit", "-qm", "d", cwd=p3)
+    r, err = tool("close_session", session=ws3["session"], remove_worktree=True)
+    kept = r["isError"] and "detached" in err and os.path.isdir(p3)
+    g("checkout", "-q", "-B", b3, cwd=p3)
+    _, cl3 = tool("close_session", session=ws3["session"], remove_worktree=True)
+    check(b3 == "ai/sonya-sborka" and W_._slug("Збірка ґ") == "zbirka-g" and kept and cl3["worktree"]["removed"],
+          f"worktree: транслит ({b3}); коммиты detached HEAD — отказ удалить, на ветке — удаляется")
     import tempfile
     nogit = tempfile.mkdtemp(prefix="ail-nogit-")  # вне репозитория AI Limits (TMP проверок лежит внутри него)
     n_sess = len(H.HUB.all())
@@ -1006,6 +1021,24 @@ def test_mcp_http():
               "локальный Origin — можно")
         check(post(url.replace("/mcp", "/other"), {})[0] == 404, "другой путь — 404")
         check(post(url, None, raw=b"not json")[0] == 400, "не JSON — 400")
+        # ревью 13.12.2026: JSON не-объект, отрицательная длина, соединение, открытое до остановки
+        code, r = post(url, None, raw=b"123")
+        check(code == 200 and r["error"]["code"] == -32600, f"JSON не объект — ошибка запроса, сервер жив ({code})")
+        import http.client
+        u = urllib.parse.urlsplit(url)
+        hc = http.client.HTTPConnection(u.hostname, u.port, timeout=10)
+        hc.putrequest("POST", u.path + "?" + u.query)
+        hc.putheader("Content-Length", "-5")
+        hc.endheaders()
+        neg = hc.getresponse().status
+        hc.close()
+        check(neg == 400, f"отрицательный Content-Length — 400, без зависания ({neg})")
+        keep = http.client.HTTPConnection(u.hostname, u.port, timeout=10)
+        keep.request("POST", u.path + "?" + u.query, body=b'{"jsonrpc":"2.0","id":1,"method":"ping"}',
+                     headers={"Content-Type": "application/json"})
+        keep_first = keep.getresponse()
+        keep_first.read()
+        check(M._timeout({"timeout_s": 0}, 120) == 0 and M._timeout({}, 120) == 120, "timeout_s=0 — не ждать")
         try:
             urllib.request.urlopen(url, timeout=10)
             code = 200
@@ -1037,6 +1070,14 @@ def test_mcp_http():
     except (urllib.error.URLError, ConnectionError):
         stopped = True
     check(stopped, "stop() — сервер больше не отвечает")
+    try:  # соединение, открытое до остановки (keep-alive), — тоже отказ
+        keep.request("POST", u.path + "?" + u.query, body=b'{"jsonrpc":"2.0","id":2,"method":"ping"}',
+                     headers={"Content-Type": "application/json"})
+        after = keep.getresponse().status
+    except (OSError, http.client.HTTPException):
+        after = "closed"
+    keep.close()
+    check(after in (503, "closed"), f"stop(): открытое соединение больше не обслуживается ({after})")
     i18n.set_lang("en")  # промт — на языке программы (владелец просил проверить)
     en = M.prompt("http://127.0.0.1:1/mcp?key=k")
     i18n.set_lang("uk")
@@ -1167,9 +1208,18 @@ def test_feedback_1205(sess):
               and any(e["kind"] == "note" and "после отказа" in e["text"] for e in sess.events),
               "agy остановился после отказа — AI Limits попросил продолжить (с причиной)")
 
+        # ревью 13.12.2026: вступление до отказа («Let me check.») — не ответ, подтолкнуть всё равно
+        n_before = len([e for e in sess.events if e["kind"] == "user" and e.get("who") == "AI Limits"])
+        sess.send("PERM QUIET PREAMBLE Get-Date", "Orch")
+        _until(lambda: sess.state == "permission")
+        sess.answer(False, "Orch", "no")
+        _until(lambda: sess.state == "idle" and sess.last_response.startswith("echo: [AI Limits]"))
+        check(len([e for e in sess.events if e["kind"] == "user" and e.get("who") == "AI Limits"]) == n_before + 1,
+              "текст до отказа — не ответ: AI Limits всё равно попросил продолжить")
+
         # подталкивание выключено — ход кончился на отказе: stop_reason
         sess.NUDGE_AFTER_REJECT = False
-        n0 = len(nudge)
+        n0 = len([e for e in sess.events if e["kind"] == "user" and e.get("who") == "AI Limits"])
         sess.send("PERM QUIET Get-Date", "Orch")
         _until(lambda: sess.state == "permission")
         sess.answer(False, "владелец")
@@ -1177,7 +1227,8 @@ def test_feedback_1205(sess):
         snap = sess.snapshot()
         check(snap.get("stop_reason") == "permission_rejected" and snap["last_response"] == ""
               and len([e for e in sess.events if e["kind"] == "user" and e.get("who") == "AI Limits"]) == n0,
-              "ход кончился на отказе без ответа — stop_reason permission_rejected")
+              f"ход кончился на отказе без ответа — stop_reason permission_rejected "
+              f"({snap.get('stop_reason')}, {snap['last_response']!r})")
         sess.send("hello again", "Orch")
         _until(lambda: sess.state == "idle" and sess.last_response == "echo: hello again")
         check("stop_reason" not in sess.snapshot(), "новое сообщение — stop_reason снят")

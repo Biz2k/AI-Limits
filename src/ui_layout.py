@@ -94,6 +94,8 @@ class LayoutMixin:
                 self.cards[k].outer.pack(in_=frames[c], side="top", fill="x", pady=6,
                                          padx=(20, 6) if c == 0 else (6, 20))
                 self.cards[k].outer.lift()
+            if not keys:  # пустой столбец: Tk оставляет рамке прежнюю высоту, и окно не уменьшалось (ревью 13.12.2026)
+                frames[c].config(width=1, height=1)
 
     def _card_sticky(self, k):
         """Одна колонка: свёрнутая плитка — одной строкой вверху своей ячейки."""

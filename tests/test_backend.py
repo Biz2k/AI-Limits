@@ -664,6 +664,13 @@ def test_codex_switch():
     codex_switch.start_app = started.append
     try:
         assert codex_switch.app_family() == "OpenAI.Codex_pubid" and not codex_switch.cli_running()
+        # ревью 13.12.2026: консольная Codex из npm (родной exe) — тоже «в терминале»; помощник песочницы — нет
+        procs[90] = ("codex-x86_64-pc-windows-msvc.exe", "C:\\npm\\node_modules\\@openai\\codex\\codex-x86_64-pc-windows-msvc.exe")
+        procs[91] = ("codex-command-runner.exe", "C:\\x\\home\\.sandbox-bin\\codex-command-runner.exe")
+        npm_seen = codex_switch.cli_running()
+        procs.pop(90)
+        assert npm_seen and not codex_switch.cli_running()
+        procs.pop(91)
         r = codex_switch.switch(target)
         assert r["email"] == "two@example.com" and r["created"] and r["restarted"], r
         assert accounts.codex_ide_email() == "two@example.com" and started == ["OpenAI.Codex_pubid"]
@@ -953,6 +960,17 @@ def test_desktop_sessions():
         assert json.load(open(os.path.join(b, "local_2222.json")))["title"] == "two-b"
         assert os.path.exists(os.path.join(b, "local_7777.json")) and os.path.exists(os.path.join(b, "local_1111.json"))
         assert DS.last_journal() is None and DS.undo() == 0              # отменить можно только последний
+        # ревью 13.12.2026: пометка архива у цели относилась к заменённой; отмена, когда перенесённую у цели удалили
+        with open(os.path.join(b, DS.ARCHIVE), "w", encoding="utf-8") as f:
+            json.dump({"archived": ["local_2222"], "v": 1}, f)
+        r = DS.move({a: ["local_2222"]}, b, replace=["local_2222"])
+        assert r["moved"] == ["local_2222"] and "local_2222" not in DS._archived(b)
+        assert json.load(open(os.path.join(b, DS.ARCHIVE), encoding="utf-8"))["v"] == 1   # прочее в индексе — как было
+        os.remove(os.path.join(b, "local_2222.json"))                     # перенесённую у цели удалили
+        assert DS.undo() == 0
+        assert json.load(open(os.path.join(b, "local_2222.json")))["title"] == "two-b" and "local_2222" in DS._archived(b)
+        os.remove(os.path.join(b, DS.ARCHIVE))
+        put(a, "local_2222", "two-after-work", 9000)                      # следующим шагам — как было
         # сбой посреди переноса — всё возвращается из копии
         put(a, "local_8888", "eight")
         real_remove, calls = os.remove, []
@@ -1347,7 +1365,21 @@ def test_updater():
         assert "SHA-256" in err and not os.path.exists(bad), err
     finally:
         updater.urllib.request.urlopen = real_open
-    step("обновления GitHub: сравнение версий, разбор SHA-256 и заметок, проверка суммы при загрузке")
+    # ревью 13.12.2026: пути не из cp866 (ґ, ä, 中) — переменными окружения, файл .cmd — только латиница
+    new = os.path.join(TMP, "нове ґ中.exe")
+    open(new, "wb").close()
+    tgt = os.path.join(TMP, "Pfad ä", "AI Limits.exe")
+    calls, real_popen = [], updater.subprocess.Popen
+    updater.subprocess.Popen = lambda args, **kw: calls.append((args, kw))
+    try:
+        bat = updater.apply_exe_update(new, tgt)
+    finally:
+        updater.subprocess.Popen = real_popen
+    text = open(bat, "rb").read()
+    os.remove(bat)
+    env = calls[0][1]["env"]
+    assert env["AIL_SRC"] == new and env["AIL_DST"] == tgt and b"%AIL_SRC%" in text and text.isascii(), text
+    step("обновления GitHub: сравнение версий, разбор SHA-256 и заметок, проверка суммы при загрузке; пути — Юникодом")
 
 
 def main():

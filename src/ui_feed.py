@@ -295,7 +295,7 @@ class Feed:
                          what=text, who=self.who_text(e.get("who")))
             t.insert("end", "  ! " + line + "\n", ("perm",))
         elif kind == "error":
-            t.insert("end", "  ✕ " + text + "\n", ("error",))
+            t.insert("end", "  ✕ " + T(text) + "\n", ("error",))  # известные ошибки — на языке окна (ревью)
         else:
             t.insert("end", "  — " + T(text) + (f" ({self.who_text(e.get('who'))})" if e.get("who") else "") + "\n",
                      ("note",))

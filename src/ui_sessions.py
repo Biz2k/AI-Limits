@@ -475,7 +475,8 @@ class SessionsMixin:
         title = s.info.get("title") or T("без названия")
         fit_fill(r["title"], title)  # длинное — «…», целиком в подсказке
         _set(r["title"], fg=FAINT if closed else MUTED)
-        _set(r["owner"], text=T("запустил: {who}", who=s.info.get("owner") or "—") + "  ·  " + (s.info.get("started") or "")[5:16])
+        _set(r["owner"], text=T("запустил: {who}", who=who_text(s.info.get("owner")) or "—") + "  ·  "
+             + (s.info.get("started") or "")[5:16])  # «владелец» — «Вы» на языке окна (ревью 13.12.2026)
 
     def _sess_menu(self, sid, x, y):
         """Меню правой кнопки у сессии в списке (владелец 29.11.2026). Пункты, которые сейчас не к месту, — серые."""

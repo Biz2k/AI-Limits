@@ -189,6 +189,12 @@ class AccountsMixin:
             self.s["order"] = order
             if prog in self.collapsed:
                 self.collapsed ^= {prog, ident}
+            cols2 = self.s.get("cols2")  # и в столбцах двух колонок — иначе плитка уезжала в конец (ревью 13.12.2026)
+            if isinstance(cols2, dict):
+                for side in ("left", "right"):
+                    col = cols2.get(side) or []
+                    if prog in col and ident not in col:
+                        col[col.index(prog)] = ident
             self.persist()
 
     def tile_title(self, ident):

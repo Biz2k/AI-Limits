@@ -659,7 +659,10 @@ class App(PopupsMixin, TrayMixin, HistoryMixin, LayoutMixin, AccountsMixin, Sess
             self.footer_pct.pack(side="left")
 
         keys = self.ordered([s[0] for s in specs])  # порядок — как пользователь расставил перетаскиванием
-        relayout = keys != self.card_order
+        # идёт перетаскивание, а набор карточек тот же — его порядок не перебивать сохранённым (ревью 13.12.2026:
+        # обновление посреди перетаскивания возвращало плитки на прежние места)
+        dragging = getattr(self, "_dnd", None) and set(keys) == set(self.card_order)
+        relayout = keys != self.card_order and not dragging
         if relayout:  # добавили/убрали аккаунт — меняем набор карточек
             for k in set(self.cards) - set(keys):
                 self.cards.pop(k).outer.destroy()

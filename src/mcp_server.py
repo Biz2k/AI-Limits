@@ -387,6 +387,12 @@ def _mcp_session(sid, keys=None):
     return sess
 
 
+def _timeout(args, default):
+    """timeout_s оркестратора; 0 — не ждать (до 13.12.2026 «or» превращал 0 в ожидание по умолчанию — ревью)."""
+    v = args.get("timeout_s")
+    return default if v is None else v
+
+
 def _snap(sess, wait, timeout, events=0):
     snap = sess.wait(timeout if wait else 0)
     if events:
@@ -596,7 +602,7 @@ def tool_start_session(args):
     sess = _start(args)
     if args.get("prompt"):
         sess.send(args["prompt"], _client())
-    snap = _snap(sess, args.get("wait", True) and bool(args.get("prompt")), args.get("timeout_s") or WAIT_S)
+    snap = _snap(sess, args.get("wait", True) and bool(args.get("prompt")), _timeout(args, WAIT_S))
     return _own_warning(sess, _with_worktree(sess, _working_hint(snap)))
 
 
@@ -616,7 +622,7 @@ def tool_send_message(args):
         ans = (other.last_response or "").strip() or "(no answer yet)"
         text += f"\n\n--- Answer of session «{other.info.get('title') or other.id}» ({other.id}) ---\n{ans}"
     sess.send(text, _client())
-    return _working_hint(_snap(sess, args.get("wait", True), args.get("timeout_s") or WAIT_S))
+    return _working_hint(_snap(sess, args.get("wait", True), _timeout(args, WAIT_S)))
 
 
 def tool_link_sessions(args):
@@ -678,7 +684,7 @@ def tool_move_session(args):
 def tool_answer_permission(args):
     sess = _mcp_session(args["session"])
     sess.answer(bool(args["allow"]), _client(), args.get("reason") or None)
-    return _snap(sess, args.get("wait", True), args.get("timeout_s") or WAIT_S)
+    return _snap(sess, args.get("wait", True), _timeout(args, WAIT_S))
 
 
 def tool_cancel_turn(args):
@@ -734,7 +740,7 @@ def tool_wait_sessions(args, ss=None, stop=None, default_wait=WAIT_S):
     """Ждать первую освободившуюся из сессий (аналог swarm_wait у роя Antigravity): как только хоть одна не
     «работает» — вернуть такие со снимками, остальные — списком. stop — threading.Event (отмена фоновой задачи)."""
     ss = ss if ss is not None else _wait_targets(args)
-    end = time.time() + max(0, args.get("timeout_s") or default_wait)
+    end = time.time() + max(0, _timeout(args, default_wait))
     while True:  # сессия в идущей связке «работает», пока связка не ждёт решения (agent_links.busy)
         ready = [s for s in ss if s.state not in ("starting", "working") and not H.HUB.links.busy(s)]
         if ready or time.time() >= end or (stop is not None and stop.is_set()):
@@ -794,8 +800,9 @@ def start_wait_task(args, client):
             res = _result(f"ошибка: {e}", error=True)
         except Exception as e:  # noqa: BLE001 — задача не должна оставаться «working» навсегда
             res = _result(f"ошибка: {type(e).__name__}: {e}", error=True)
-        if t["status"] == "working":
-            t.update(result=res, status="completed", updated=time.time())
+        with _TASKS_LOCK:  # проверка и смена статуса — разом (одновременная отмена не затирается «completed»)
+            if t["status"] == "working":
+                t.update(result=res, status="completed", updated=time.time())
 
     threading.Thread(target=run, name=f"mcp-task-{t['id'][:8]}", daemon=True).start()
     names = ", ".join(s.info.get("title") or s.id for s in ss)
@@ -815,9 +822,10 @@ def task_request(method, params):
     if t is None:
         return None
     if method == "tasks/cancel":
-        if t["status"] == "working":
-            t["stop"].set()
-            t.update(status="cancelled", updated=time.time())
+        with _TASKS_LOCK:
+            if t["status"] == "working":
+                t["stop"].set()
+                t.update(status="cancelled", updated=time.time())
         return _task_view(t)
     if method == "tasks/result":
         while t["status"] == "working":
@@ -836,7 +844,7 @@ def tool_orchestration_guide(args):
 def tool_run_task(args):
     sess = _start(args)
     sess.send(args["prompt"], _client())
-    snap = _snap(sess, True, args.get("timeout_s") or WAIT_S)
+    snap = _snap(sess, True, _timeout(args, WAIT_S))
     if snap["state"] == "idle":  # ответ получен — задача закончена
         sess.close(_client())
         snap = dict(snap, state="closed", response=snap.get("last_response"))
@@ -865,6 +873,8 @@ def _result(obj, error=False):
 
 def handle(msg, client=None):
     """Один запрос JSON-RPC → ответ (или None для уведомлений). client — имя клиента MCP (кто запускает сессии)."""
+    if not isinstance(msg, dict):  # «123», «[1]» — не запрос JSON-RPC (до 13.12.2026 падало мимо try — ревью)
+        return {"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "invalid request"}}
     mid, method, params = msg.get("id"), msg.get("method"), msg.get("params") or {}
     meta_client = ((params.get("_meta") or {}).get(META_CLIENT) or {}).get("name") if isinstance(params, dict) else None
     client = client or (str(meta_client)[:60] if meta_client else None)  # новый протокол: имя — в каждом запросе
@@ -934,6 +944,9 @@ def new_key():
     return secrets.token_urlsafe(24)
 
 
+MAX_BODY = 16 * 1024 * 1024  # самый большой запрос JSON-RPC, байт
+
+
 class _Handler(http.server.BaseHTTPRequestHandler):
     server_version = "ai-limits-mcp"
     protocol_version = "HTTP/1.1"
@@ -955,6 +968,9 @@ class _Handler(http.server.BaseHTTPRequestHandler):
     def _refused(self):
         """Код отказа или 0: путь /mcp, верный ключ (?key= или Authorization: Bearer), Origin — только локальный
         (защита от страниц в браузере, которые обращаются к 127.0.0.1)."""
+        if getattr(self.server, "stopped", False):  # сервер остановлен или ключ сменён: открытое соединение
+            self.close_connection = True           # (keep-alive) больше не обслуживается (ревью 13.12.2026)
+            return 503
         u = urllib.parse.urlsplit(self.path)
         if u.path.rstrip("/") != "/mcp":
             return 404
@@ -972,9 +988,15 @@ class _Handler(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         code = self._refused()
         if code:
-            return self._send(code, {"error": {401: "wrong key", 403: "origin not allowed"}.get(code, "not found")})
+            return self._send(code, {"error": {401: "wrong key", 403: "origin not allowed",
+                                               503: "server stopped"}.get(code, "not found")})
         try:
-            msg = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)).decode("utf-8"))
+            n = int(self.headers.get("Content-Length") or 0)
+            if not 0 <= n <= MAX_BODY:  # отрицательная длина — read(-1) ждал конца соединения (ревью 13.12.2026)
+                self.close_connection = True
+                return self._send(400, {"jsonrpc": "2.0", "id": None, "error": {"code": -32700,
+                                                                              "message": "bad Content-Length"}})
+            msg = json.loads(self.rfile.read(n).decode("utf-8"))
         except ValueError:
             return self._send(400, {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "parse error"}})
         sid = self.headers.get("Mcp-Session-Id")
@@ -1026,6 +1048,7 @@ class McpHttpServer:
 
     def stop(self):
         if self.httpd:
+            self.httpd.stopped = True  # открытые соединения клиентов — отказ на следующем запросе
             self.httpd.shutdown()
             self.httpd.server_close()
             self.httpd = None

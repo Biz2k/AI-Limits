@@ -203,7 +203,8 @@ def available_skills():
 
 def owner_mcp():
     servers = (_load_json(os.path.join(REAL_HOME, CONFIG, "mcp_config.json"), {}) or {}).get("mcpServers") or {}
-    return {n: v for n, v in servers.items() if n != MCP_SELF}
+    # выключенные владельцем ("disabled": true) — не предлагать: «mcp: *» ждал их при каждом запуске все MCP_WAIT
+    return {n: v for n, v in servers.items() if n != MCP_SELF and not (isinstance(v, dict) and v.get("disabled"))}
 
 
 def available_plugins():

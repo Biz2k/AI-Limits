@@ -8,6 +8,7 @@ Codex, запущенный в терминале (codex.exe не из паке�
 """
 import json
 import os
+import re
 import subprocess
 import time
 import uuid
@@ -33,9 +34,14 @@ def _procs():
         if low not in ("chatgpt.exe", "codex.exe") and not low.startswith("codex-"):
             continue
         path = winapi._win_process_text(pid, "path") or ""
-        if APP_PKG.lower() in path.lower() or low == "codex.exe":
+        if APP_PKG.lower() in path.lower() or low == "codex.exe" or _NPM_EXE.fullmatch(low):
             out.append((pid, low, path))
     return out
+
+
+# консольная Codex из npm — родной exe с именем платформы (codex-x86_64-pc-windows-msvc.exe); помощники песочницы
+# (codex-command-runner и т. п.) — не консольная Codex (ревью 13.12.2026)
+_NPM_EXE = re.compile(r"codex-(x86_64|aarch64)-pc-windows-msvc\.exe")
 
 
 def app_pids():
@@ -49,7 +55,8 @@ def app_window():
 
 def cli_running():
     """Запущена ли консольная Codex (codex.exe не из пакета приложения)."""
-    return any(name == "codex.exe" and APP_PKG.lower() not in path.lower() for _, name, path in _procs())
+    return any((name == "codex.exe" or _NPM_EXE.fullmatch(name)) and APP_PKG.lower() not in path.lower()
+               for _, name, path in _procs())
 
 
 def app_family():

@@ -22,8 +22,16 @@ def _git(cwd, *args, check=True):
     return r.stdout.strip()
 
 
+_TRANSLIT = dict(zip("абвгдеёжзийклмнопрстуфхцчшщъыьэюяіїєґ",
+                     ["a", "b", "v", "g", "d", "e", "e", "zh", "z", "i", "y", "k", "l", "m", "n", "o", "p", "r", "s",
+                      "t", "u", "f", "h", "ts", "ch", "sh", "sch", "", "y", "", "e", "yu", "ya", "i", "yi", "ye", "g"]))
+
+
 def _slug(text):
-    s = re.sub(r"[^a-z0-9]+", "-", (text or "").lower()).strip("-")[:40].strip("-")
+    """Имя ветки и папки: латиница (кириллица — транслитом: до 13.12.2026 русские названия давали одно «session»,
+    «session-2», … — ревью)."""
+    low = "".join(_TRANSLIT.get(c, c) for c in (text or "").lower())
+    s = re.sub(r"[^a-z0-9]+", "-", low).strip("-")[:40].strip("-")
     return s or "session"
 
 
@@ -34,6 +42,9 @@ def create(cwd, name, base=None):
         repo = os.path.normpath(_git(cwd, "rev-parse", "--show-toplevel"))
     except (S.SessionError, OSError) as e:
         raise S.SessionError(f"workspace worktree: «{cwd}» не в git-репозитории ({e})") from None
+    # подпапка cwd внутри репозитория — у git, до создания worktree: relpath от --show-toplevel выходил из worktree,
+    # если cwd открыт через junction, и падал на subst-диске, оставляя ветку и папку (ревью 13.12.2026)
+    prefix = _git(cwd, "rev-parse", "--show-prefix").strip().strip("/")
     base = base or "HEAD"
     base_sha = _git(repo, "rev-parse", "--verify", base + "^{commit}")
     root = repo + ".worktrees"
@@ -50,18 +61,20 @@ def create(cwd, name, base=None):
     except S.SessionError:
         _rmdir_empty(root)
         raise
-    rel = os.path.relpath(os.path.abspath(cwd), repo)
-    return {"path": path, "cwd": os.path.normpath(os.path.join(path, rel)) if rel != "." else path,
+    return {"path": path, "cwd": os.path.normpath(os.path.join(path, prefix)) if prefix else path,
             "branch": branch, "repo": repo, "base": base, "base_sha": base_sha}
 
 
 def status(wt):
-    """Что в worktree сейчас: коммитов на ветке после base, несохранённых правок (git status), есть ли папка."""
+    """Что в worktree сейчас: коммитов на ветке после base, несохранённых правок (git status), есть ли папка;
+    lost — коммиты HEAD, которых нет на ветке (агент ушёл в detached HEAD: при удалении папки они бы пропали)."""
     if not wt or not os.path.isdir(wt["path"]):
         return dict(wt or {}, exists=False)
     commits = _git(wt["path"], "rev-list", "--count", f"{wt['base_sha']}..HEAD", check=False)
+    lost = _git(wt["path"], "rev-list", "--count", f"{wt['branch']}..HEAD", check=False)
     dirty = [x for x in _git(wt["path"], "status", "--porcelain", check=False).splitlines() if x.strip()]
-    return dict(wt, exists=True, commits=int(commits or 0) if commits.isdigit() else None, uncommitted=len(dirty))
+    return dict(wt, exists=True, commits=int(commits or 0) if commits.isdigit() else None, uncommitted=len(dirty),
+                lost=int(lost) if lost.isdigit() else 0)
 
 
 def reminder(st):
@@ -108,6 +121,9 @@ def remove(wt):
     if st.get("uncommitted"):
         raise S.SessionError(f"в worktree {wt['path']} несохранённых правок: {st['uncommitted']} — сначала закоммитьте "
                              "или перенесите их, потом удаляйте")
+    if st.get("lost"):
+        raise S.SessionError(f"в worktree {wt['path']} коммитов не на ветке {wt['branch']}: {st['lost']} (detached HEAD) "
+                             f"— сначала перенесите их на ветку, потом удаляйте")
     _git(wt["repo"], "worktree", "remove", wt["path"])
     _rmdir_empty(os.path.dirname(wt["path"]))
     return dict(st, exists=False, removed=True)

@@ -124,6 +124,8 @@ def prompt(mid, sid, text, first):
                 "status": "pending", "rawInput": {"CommandLine": cmd}} if text.startswith("PERM ") else \
             {"toolCallId": "call_1", "name": "mcp_srv-x_do_it", "kind": "other", "title": "Run mcp_srv-x_do_it",
              "status": "pending", "rawInput": {"tool": "t1", "arguments": {"a": 1}}}
+        if "PREAMBLE" in cmd:  # вступление до вызова («Сейчас проверю…»), как у настоящих моделей
+            chunk(sid, "agent_message_chunk", "Let me check. ")
         update(sid, sessionUpdate="tool_call", **dict(tool, status="in_progress"))
         send({"jsonrpc": "2.0", "id": 900, "method": "session/request_permission", "params": {
             "sessionId": sid, "toolCall": tool, "options": [

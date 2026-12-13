@@ -38,6 +38,10 @@ if defined STAGE goto :build
 if exist "%EXE%" (
   echo Файл уже существует: "%EXE%"
   choice /C YN /M "Перезаписать"
+  if not errorlevel 1 (
+    echo Сборка отменена: нет ответа.
+    goto :end
+  )
   if errorlevel 2 (
     echo Сборка отменена.
     goto :end
@@ -46,6 +50,10 @@ if exist "%EXE%" (
   if not errorlevel 1 (
     echo AI Limits.exe сейчас запущен.
     choice /C YN /M "Закрыть его и продолжить"
+    if not errorlevel 1 (
+      echo Сборка отменена: нет ответа.
+      goto :end
+    )
     if errorlevel 2 (
       echo Сборка отменена.
       goto :end
@@ -64,6 +72,7 @@ python -m PyInstaller --noconfirm --clean --onefile --windowed --name "AI Limits
   --icon "%SRC%\ai_limits.ico" --paths "%SRC%" --hidden-import tray --hidden-import limits ^
   --hidden-import storage --hidden-import winapi --hidden-import cloud --hidden-import ide_local --hidden-import ide_switch ^
   --hidden-import ui_theme --hidden-import ui_cards --hidden-import ui_popups --hidden-import ui_tray --hidden-import autostart --hidden-import ui_history --hidden-import ui_layout --hidden-import ui_accounts --hidden-import accounts --hidden-import codex_switch --hidden-import claude_switch --hidden-import history --hidden-import i18n --hidden-import updater --hidden-import agent_sessions --hidden-import mcp_server --hidden-import agent_hub --hidden-import ui_sessions --hidden-import ui_transfer --hidden-import desktop_sessions ^
+  --hidden-import agent_links --hidden-import agent_worktree --hidden-import claude_sessions --hidden-import codex_sessions --hidden-import i18n_extra --hidden-import orchestration --hidden-import ui_feed --hidden-import ui_new_session --hidden-import version ^
   --distpath "%TMPBUILD%\dist" --workpath "%TMPBUILD%\work" --specpath "%TMPBUILD%" ^
   "%SRC%\limits_gui.pyw"
 if errorlevel 1 (

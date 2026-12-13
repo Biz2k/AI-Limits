@@ -67,6 +67,26 @@ def _archived(fold):
         return set()
 
 
+def _set_archived(fold, sid, on):
+    """Пометка сессии в archived-sessions.idx папки (прочие поля файла — как были). True — что-то изменилось."""
+    path = os.path.join(fold, ARCHIVE)
+    try:
+        with open(path, encoding="utf-8") as f:
+            j = json.load(f)
+    except (OSError, ValueError):
+        if not on:
+            return False
+        j = {}
+    if not isinstance(j, dict):
+        return False
+    arch = list(j.get("archived") or [])
+    if (sid in arch) == on:
+        return False
+    j["archived"] = arch + [sid] if on else [x for x in arch if x != sid]
+    storage.atomic_write_json(path, j)
+    return True
+
+
 def list_sessions(fold):
     """Сессии папки (новые сверху): [{"id", "title", "last" (мс), "archived", "parent", "fork"}]. Удалённые — пропущены.
     parent — id сессии, от которой ответвлён боковой чат или форк (`spawnedFrom.sideSession`): приложение показывает их
@@ -207,7 +227,10 @@ def move(groups, dst, replace=()):
                 shutil.copy2(spath, dpath + ".tmp")
                 os.replace(dpath + ".tmp", dpath)
                 os.remove(spath)
-                journal["items"].append({"id": sid, "src": src, "prev": prev})
+                # пометка архива у цели относилась к заменённой сессии: перенесённая активная иначе сразу оказывалась
+                # в архиве (ревью 13.12.2026); отмена переноса вернёт пометку
+                unarch = sid in replace and _set_archived(dst, sid, False)
+                journal["items"].append({"id": sid, "src": src, "prev": prev, "unarchived": unarch})
                 res["moved"].append(sid)
     except Exception as e:
         restore(base)
@@ -249,6 +272,12 @@ def undo():
                 else:
                     os.remove(dpath)
                 n += 1
+            elif it.get("prev") is not None:  # перенесённую у цели удалили — заменённая прежняя версия всё равно
+                with open(dpath + ".tmp", "w", encoding="utf-8") as f:  # возвращается (ревью 13.12.2026: терялась
+                    f.write(it["prev"])                                # вместе с журналом)
+                os.replace(dpath + ".tmp", dpath)
+            if it.get("unarchived"):
+                _set_archived(dst, it["id"], True)
     except Exception:
         restore(base)
         raise

@@ -172,27 +172,28 @@ def apply_exe_update(new_exe, target_exe=None):
         'set "_PYI_PARENT_PROCESS_LEVEL="\r\n'
         'set "TCL_LIBRARY="\r\n'
         'set "TK_LIBRARY="\r\n'
-        f'set "SRC={new_exe}"\r\n'
-        f'set "DST={target}"\r\n'
         "ping -n 2 127.0.0.1 >nul\r\n"
         "for /L %%j in (1,1,30) do (\r\n"
-        '  copy /Y "%SRC%" "%DST%" >nul 2>&1 && goto :ok\r\n'
+        '  copy /Y "%AIL_SRC%" "%AIL_DST%" >nul 2>&1 && goto :ok\r\n'
         "  ping -n 2 127.0.0.1 >nul\r\n"
         ")\r\n"
         "goto :done\r\n"
         ":ok\r\n"
-        'del /F /Q "%SRC%" >nul 2>&1\r\n'
-        'start "" "%DST%"\r\n'
+        'del /F /Q "%AIL_SRC%" >nul 2>&1\r\n'
+        'start "" "%AIL_DST%"\r\n'
         ":done\r\n"
         'del /F /Q "%~f0" >nul 2>&1\r\n'
     )
-    with open(bat, "w", encoding="cp866", errors="replace", newline="") as f:
+    # пути — переменными окружения (Юникод), а не текстом файла: в cp866 буквы вроде і, ґ, ä, 中 становились «?», и
+    # обновление не находило exe (ревью 13.12.2026); сам файл — только латиница
+    with open(bat, "w", encoding="ascii", newline="") as f:
         f.write(script)
     # Убираем переменные окружения PyInstaller (_MEIPASS2 и др.), иначе новый exe попытается
     # загрузить python313.dll из уже удалённой временной папки _MEI* старого процесса.
     env = {k: v for k, v in os.environ.items()
            if not k.upper().startswith(("_MEIPASS", "_PYI_"))
            and k.upper() not in ("TCL_LIBRARY", "TK_LIBRARY")}
+    env["AIL_SRC"], env["AIL_DST"] = new_exe, target
     if "PATH" in env:
         mei = getattr(sys, "_MEIPASS", "")
         if mei:

@@ -811,7 +811,13 @@ class AcpSession:
         reason = "denied by the session's deny rules"
         with self.lock:
             self.rejects.append((title, reason))
+            self._mark_reject()
         self._event("permission", title, decision="reject", who="правило", reason=reason)
+
+    def _mark_reject(self):
+        """Сколько кусков ответа было до последнего отказа (под self.lock): текст до отказа («Сейчас проверю…») —
+        не ответ, ход всё равно кончился на отказе (ревью 13.12.2026: такой ход не подталкивался)."""
+        self.reject_mark = len(self.turn["text"]) if self.turn else 0
 
     def _answered(self, p, allow, who, reason=None):
         """Ответ отправлен: в ленту; следующий запрос из очереди — ожидающий, иначе агент снова работает."""
@@ -820,6 +826,7 @@ class AcpSession:
         with self.lock:
             if not allow:
                 self.rejects.append((p["title"], reason))
+                self._mark_reject()
             if self.pending is p:
                 self.pending = None
             nxt = self.asks.pop(0) if self.asks and not self.pending else None
@@ -846,8 +853,10 @@ class AcpSession:
             text = "".join(turn["text"]).strip()
             self.last_response = text
             rejects, self.rejects = self.rejects, []
+            after = "".join(turn["text"][getattr(self, "reject_mark", 0):]).strip() if rejects else text
+            self.reject_mark = 0
             stop = (msg.get("result") or {}).get("stopReason")
-            silent = bool(rejects) and not text and "error" not in msg and stop in (None, "end_turn")
+            silent = bool(rejects) and not after and "error" not in msg and stop in (None, "end_turn")
             nudge = silent and self.NUDGE_AFTER_REJECT and not self.nudged and not self.queue
             self.nudged = nudge
             self.stop_reason = "permission_rejected" if silent and not nudge else None

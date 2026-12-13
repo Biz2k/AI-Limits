@@ -81,6 +81,7 @@ class NewSessionMixin:
 
     def _new_cancel(self):
         self._new, self._new_open, self._new_w = None, False, {}
+        self._sess_input.delete("1.0", "end")  # задание формы не остаётся в поле ввода сессии (ревью 13.12.2026)
         self._sess_feed.rendered = None
         self._sess_list_render()
         self._sess_view_render()
@@ -331,6 +332,11 @@ class NewSessionMixin:
         if "account" in kw and kw["account"] != self._new.get("account"):
             kw.update(model=None, effort=None)  # у другого аккаунта — его модель по умолчанию
             self._new_cat = {}
+            kinds = {a["key"]: a["kind"] for a in self._new_accounts()}
+            if kinds.get(kw["account"]) != kinds.get(self._new.get("account")):
+                # другой агент — другой каталог: навыки, MCP и плагины прежнего не снять в пустом списке, и запуск
+                # падал (ревью 13.12.2026)
+                kw.update(skills=[], mcp=[], plugins=[])
         self._new.update(kw)
         self._new_render()
 
@@ -633,6 +639,11 @@ class NewSessionMixin:
         dirs = [args["cwd"]] + [x for x in self.s.get("new_session_dirs") or [] if x.lower() != args["cwd"].lower()]
         self.s["new_session_dirs"] = dirs[:RECENT_DIRS]
         self.persist()
+        if not self._new_open:  # пока запускалась, владелец ушёл из формы (отмена, другая сессия) — его выбор не
+            self._new, self._new_w = None, {}  # перебивать (ревью 13.12.2026); новая сессия — в списке, черновик
+            self._sess_list_render()           # запущенной — не повторять
+            self._sess_say(T("Сессия запущена"), FAINT)
+            return None
         if self._sess_input.get("1.0", "end").strip() == text:
             self._sess_input.delete("1.0", "end")
         self._new, self._new_open, self._new_w = None, False, {}
