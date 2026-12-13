@@ -144,6 +144,8 @@ def claude_ide_email():
     try:
         import claude_switch
         st = claude_switch.desktop_state()
+        if st is not None and not st["signed_in"] and claude_switch.cleared_by_switch():
+            st = None  # вход приложения очистила смена аккаунта — метка по входу Claude Code
     except Exception:
         st = None
     if st is not None:
@@ -161,7 +163,8 @@ def claude_ide_email():
     except (OSError, ValueError):
         return None
     try:
-        with open(os.path.join(os.path.expanduser("~"), ".claude.json"), encoding="utf-8") as f:
+        import claude_switch
+        with open(claude_switch.config_path(), encoding="utf-8") as f:  # ~/.claude.json
             return (json.load(f).get("oauthAccount") or {}).get("emailAddress")
     except (OSError, ValueError):
         return None

@@ -737,6 +737,15 @@ def test_claude_switch():
     before = accounts.load_profiles()
     accounts.save_profiles(before + [target])
     try:
+        # ревью 13.12.2026: профиль, добавленный через окно, — UUID только в .claude.json его папки
+        p2 = {"kind": "claude", "dir": "claude-uuid", "email": "u@example.com"}
+        os.makedirs(os.path.join(accounts.profiles_dir(), p2["dir"]), exist_ok=True)
+        accounts.write_secret(p2, {"claudeAiOauth": oauth("u@example.com")})
+        storage.atomic_write_json(accounts.profile_path(p2, ".claude.json"),
+                                  {"oauthAccount": {"emailAddress": "u@example.com", "accountUuid": "u-dot"}})
+        accounts.save_profiles(accounts.load_profiles() + [p2])
+        assert (claude_switch._find_profile_by_uuid("u-dot") or {}).get("dir") == "claude-uuid"
+        accounts.remove_profile(p2)
         r = claude_switch.switch(target)
         cfg = json.load(open(claude_switch.config_path(), encoding="utf-8"))
         creds = json.load(open(storage.CLAUDE_CREDS, encoding="utf-8"))
@@ -794,7 +803,7 @@ def test_claude_switch():
         claude_switch.desktop_pids = lambda: []
         real_wp, claude_switch.LAUNCH_WAIT = winapi._win_window_pids, 0.2
         claude_switch.stop_desktop = lambda timeout=10: None
-        claude_switch.start_desktop = lambda fam=None: started.append(fam)
+        claude_switch.start_desktop = lambda fam=None, exe=None: started.append(fam)
         try:
             assert not cloud.claude_installed() and accounts.claude_ide_email() is None  # Desktop разлогинен -> нет плитки и метки
             assert claude_switch.desktop_state(ddir) == {"signed_in": False, "account_uuid": ""}
@@ -818,6 +827,9 @@ def test_claude_switch():
             winapi._win_window_pids = lambda: {1}
             r = claude_switch.switch(kept)
             assert started == ["Claude_pzs8test"] and r["restarted"] and not r["not_started"], (started, r)
+            # ревью 13.12.2026: у kept нет входа приложения — смена его очистила; плитка и метка — по Claude Code
+            assert claude_switch.desktop_state(ddir)["signed_in"] is False and claude_switch.cleared_by_switch()
+            assert cloud.claude_installed() and accounts.claude_ide_email() == "main@example.com"
             win = {"n": 0}
             def wins():  # окно есть до закрытия (проверка «открыто»), после запуска — нет
                 win["n"] += 1
@@ -826,6 +838,22 @@ def test_claude_switch():
             started.clear()
             r = claude_switch.switch(target)
             assert started == ["Claude_pzs8test"] and r["not_started"], (started, r)  # одна попытка
+            assert not claude_switch.cleared_by_switch()                   # у target вход приложения есть
+            # ручной выход в приложении (отметки нет) — плитки по-прежнему нет
+            storage.atomic_write_json(os.path.join(ddir, "config.json"), {"windowSizeWasSignedIn": True})
+            assert not cloud.claude_installed() and accounts.claude_ide_email() is None
+            # обычная установка (не Store): семейства пакета нет — запуск тем exe, что работал
+            launched, real_popen = [], claude_switch.subprocess.Popen
+            claude_switch.desktop_data_dir = lambda: os.path.join(TMP, "Claude")
+            exe = os.path.join(TMP, "AnthropicClaude", "app-1.0", "claude.exe")
+            os.makedirs(os.path.dirname(exe), exist_ok=True)
+            open(exe, "wb").close()
+            claude_switch.subprocess.Popen = lambda args, **kw: launched.append(args)
+            try:
+                real_start(None, exe)
+            finally:
+                claude_switch.subprocess.Popen = real_popen
+            assert launched == [[exe]], launched
         finally:
             claude_switch._desktop_procs, claude_switch.desktop_pids, claude_switch.stop_desktop, claude_switch.start_desktop = (
                 real_procs, real_pids, real_stop, real_start

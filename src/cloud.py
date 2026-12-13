@@ -424,6 +424,8 @@ def claude_installed():
     try:
         import claude_switch
         st = claude_switch.desktop_state()
+        if st is not None and not st["signed_in"] and claude_switch.cleared_by_switch():
+            st = None  # вход приложения очистила смена аккаунта — плитка по входу Claude Code
     except Exception:
         st = None
     if st is not None and not st["signed_in"]:

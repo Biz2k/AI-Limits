@@ -119,10 +119,20 @@ def stop_desktop(timeout=10):
     time.sleep(0.8)
 
 
-def start_desktop(family=None):
+def desktop_exe():
+    """Путь к exe запущенного приложения — для обычной (не Store) установки, где семейства пакета нет."""
+    procs = _desktop_procs()
+    return procs[0][1] if procs else None
+
+
+def start_desktop(family=None, exe=None):
+    """Запуск приложения: из Store — через семейство пакета; обычная установка (%LOCALAPPDATA%\\AnthropicClaude) —
+    тем exe, что работал до закрытия (ревью 13.12.2026: её закрывали, а запустить обратно не могли)."""
     fam = family or desktop_family()
     if fam:
         subprocess.Popen(["explorer.exe", f"shell:AppsFolder\\{fam}!Claude"], creationflags=0x08000000)
+    elif exe and os.path.isfile(exe):
+        subprocess.Popen([exe], cwd=os.path.dirname(exe), creationflags=0x00000008 | 0x00000200)  # DETACHED, NEW_GROUP
 
 
 def desktop_window():
@@ -133,11 +143,11 @@ def desktop_window():
 LAUNCH_WAIT = 10  # с: ждать окна приложения после запуска (владелец 01.12.2026: одна попытка, 10 с)
 
 
-def ensure_desktop_started(family=None, tries=1):
+def ensure_desktop_started(family=None, tries=1, exe=None):
     """Запустить приложение и дождаться его окна LAUNCH_WAIT секунд (01.12.2026: первый запуск после закрытия
     однажды пропал). True — окно есть; нет — окно AI Limits просит запустить приложение самому."""
     for _ in range(tries):
-        start_desktop(family)
+        start_desktop(family, exe)
         end = time.time() + LAUNCH_WAIT
         while time.time() < end:
             time.sleep(0.5)
@@ -229,17 +239,49 @@ def _write_desktop_session(data_dir, snap):
     storage.atomic_write_json(cfg_path, cfg)
 
 
+CLEARED_FILE = "desktop_cleared.json"
+
+
+def _cleared_path():
+    return os.path.join(backups_dir(), CLEARED_FILE)
+
+
+def _mark_cleared(email):
+    """Вход приложения очистил сам AI Limits (у профиля нет сохранённого входа приложения) — запомнить, для какого
+    аккаунта Claude Code; None — отметку снять (приложение получило настоящий вход)."""
+    try:
+        if email:
+            os.makedirs(backups_dir(), exist_ok=True)
+            storage.atomic_write_json(_cleared_path(), {"email": email})
+        elif os.path.exists(_cleared_path()):
+            os.remove(_cleared_path())
+    except OSError:
+        pass
+
+
+def cleared_by_switch():
+    """Приложение без входа, потому что его очистила смена аккаунта, а Claude Code вошёл в тот же аккаунт: плитка и
+    метка — по входу Claude Code (ревью 13.12.2026: после тихой смены на профиль без входа приложения пропадала
+    метка «● Claude»). Выход самого владельца в приложении (отметки нет) по-прежнему убирает плитку."""
+    mark = (_load(_cleared_path()) or {}).get("email") if os.path.exists(_cleared_path()) else None
+    if not mark:
+        return False
+    cur = ((_load(config_path()) or {}).get("oauthAccount") or {}).get("emailAddress") or ""
+    return cur.lower() == mark.lower()
+
+
 def _find_profile_by_uuid(account_uuid):
+    """Профиль Claude по UUID аккаунта: из входа профиля, иначе из .claude.json в его папке (так у профилей,
+    добавленных через окно: finish_login сохраняет только токены — ревью 13.12.2026)."""
     if not account_uuid:
         return None
     for p in accounts.load_profiles():
         if p["kind"] != "claude":
             continue
         try:
-            sec = accounts.read_secret(p)
+            oa = _profile_account(p, accounts.read_secret(p))
         except Exception:
             continue
-        oa = sec.get("oauthAccount") or {}
         if (oa.get("accountUuid") or "").strip() == account_uuid:
             return p
     return None
@@ -381,10 +423,12 @@ def switch(profile, on_status=lambda s: None, transfer=None):
     was_running = had_window = started = False
     tres = None
     cur_desktop = None
+    exe = None
     if d_dir:
         was_running = bool(desktop_pids())
         had_window = was_running and desktop_window()  # открыто окно — после смены запустить снова; в трее или
-        if was_running:                                  # закрыто — смена тихая, без запуска (владелец 01.12.2026)
+        exe = desktop_exe()                              # закрыто — смена тихая, без запуска (владелец 01.12.2026)
+        if was_running:
             on_status(T("Claude: закрываю приложение…"))
             stop_desktop()
         cur_desktop = capture_desktop_session(d_dir)
@@ -410,19 +454,22 @@ def switch(profile, on_status=lambda s: None, transfer=None):
         if d_dir:
             target_desktop = load_desktop_session(profile)
             _write_desktop_session(d_dir, target_desktop)
+            _mark_cleared(None if target_desktop and target_desktop.get("signed_in") else t_email)
             if transfer and transfer.get("dst"):
                 import desktop_sessions
                 on_status(T("Claude: переношу сессии…"))
                 tres = desktop_sessions.move(transfer["groups"], transfer["dst"], transfer.get("replace", ()))
             if had_window:
                 on_status(T("Claude: запускаю приложение…"))
-                started = ensure_desktop_started(desktop_family(d_dir))
+                started = ensure_desktop_started(desktop_family(d_dir), exe=exe)
     except Exception:
         if cur_oauth is not None or cur_account is not None:
             _write(cur_oauth, cur_account)
         if d_dir and cur_desktop is not None:
             try:
                 _write_desktop_session(d_dir, cur_desktop)
+                if cur_desktop.get("signed_in"):
+                    _mark_cleared(None)
             except Exception:
                 pass
         raise
@@ -437,6 +484,7 @@ def transfer_now(groups=None, dst=None, replace=(), undo=False, on_status=lambda
     d_dir = desktop_data_dir()
     running = bool(desktop_pids())
     win = running and desktop_window()
+    exe = desktop_exe()
     if running:
         on_status(T("Claude: закрываю приложение…"))
         stop_desktop()
@@ -450,6 +498,6 @@ def transfer_now(groups=None, dst=None, replace=(), undo=False, on_status=lambda
     finally:
         if win:
             on_status(T("Claude: запускаю приложение…"))
-            started = ensure_desktop_started(desktop_family(d_dir))
+            started = ensure_desktop_started(desktop_family(d_dir), exe=exe)
     res["not_started"] = bool(win and not started)
     return res
