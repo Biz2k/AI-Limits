@@ -1243,6 +1243,22 @@ def main():
         yield wait(0.3)
         ft = texts(app._new_form)
         assert "Навыки" in ft and "Разрешено" in ft and "Где работать" in ft and "Заготовка" in ft, ft
+        # прокрутка формы (владелец 13.12.2026): в низком окне поле задания и ➤ на месте, форма прокручивается
+        old_geo = app.sessions_win.geometry()
+        app.sessions_win.geometry("980x480")
+        yield wait(0.5)
+        sw = app.sessions_win
+        inp_bottom = app._sess_input.winfo_rooty() + app._sess_input.winfo_height()
+        assert app._sess_input.winfo_ismapped() and inp_bottom <= sw.winfo_rooty() + sw.winfo_height() + 2, \
+            "поле задания ушло за край окна"
+        first, last = app._new_cv.yview()
+        assert last - first < 0.999, (first, last)                          # форма не помещается — прокрутка
+        app._new_cv.yview_moveto(1.0)
+        yield wait(0.2)
+        assert app._new_cv.yview()[1] > 0.999
+        app._new_cv.yview_moveto(0.0)
+        sw.geometry(old_geo)
+        yield wait(0.4)
         app._new_w["allow"].insert(0, "command(git *); read_file(D:\\Work)")
         app._sess_input.delete("1.0", "end")
         app._sess_do_send()                                                 # без задания — не запускается

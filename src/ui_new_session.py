@@ -62,9 +62,33 @@ class NewSessionMixin:
         self._new_btn = FlatButton(left_top.master, T("+  Новая сессия"), self.new_session, fg=BLUE)
         self._new_btn.pack(fill="x", padx=14, pady=(0, 8), after=left_top)
         Tooltip(self._new_btn, lambda: T("Открыть сессию самому: аккаунт, папка, модель, задание"))
+        # форма прокручивается (владелец 13.12.2026, ревью): с раскрытым «Ещё» в окне 980×620 она выталкивала поле
+        # задания и ➤ за край. Холст просит высоту 1 — поле задания внизу всегда на месте, форма берёт остаток.
         self._new_form = tk.Frame(right, bg=BG)
+        cv = self._new_cv = tk.Canvas(self._new_form, bg=BG, highlightthickness=0, bd=0, height=1)
+        cv.pack(fill="both", expand=True, padx=(0, 12))  # справа — место полосы прокрутки (не поверх «Отмена»)
+        self._new_inner = tk.Frame(cv, bg=BG)
+        item = cv.create_window(0, 0, window=self._new_inner, anchor="nw")
+        self._new_inner.bind("<Configure>", lambda e: cv.configure(scrollregion=(0, 0, e.width, e.height)))
+        cv.bind("<Configure>", lambda e: cv.itemconfigure(item, width=e.width))
+        sb = ThinScrollbar(self._new_form, cv, x=-3, bg=BG)
+        cv.configure(yscrollcommand=sb.set)
         self._new_row = None
         self._new_w = {}
+
+    def _new_wheel(self, e):
+        """Колесо над формой — прокрутка, если она не помещается (поле «Инструкции» листает себя само)."""
+        cv = self._new_cv
+        first, last = cv.yview()
+        if last - first < 0.999:
+            cv.yview_scroll(-1 if e.delta > 0 else 1, "units")
+        return "break"
+
+    def _new_bind_wheel(self, w):
+        if not isinstance(w, tk.Text):
+            w.bind("<MouseWheel>", self._new_wheel)
+        for c in w.winfo_children():
+            self._new_bind_wheel(c)
 
     # ------------------------------------------------ открыть и закрыть форму
     def new_session(self, from_sid=None):
@@ -146,7 +170,7 @@ class NewSessionMixin:
             self._sess_input_state(True)
             self._new_render()
             if not self._new_form.winfo_manager():
-                self._new_form.pack(fill="both", expand=True, padx=16, pady=(12, GAP), before=self._sess_inp_row)
+                self._new_form.pack(fill="both", expand=True, padx=(16, 4), pady=(12, GAP), before=self._sess_inp_row)
             return
         if self._new_form.winfo_manager():
             self._new_form.pack_forget()
@@ -191,10 +215,10 @@ class NewSessionMixin:
         if not self._new:
             return
         d = self._new_collect() if self._new_w else self._new
-        for c in self._new_form.winfo_children():
+        for c in self._new_inner.winfo_children():
             c.destroy()
         self._new_w = {}
-        f = self._new_form
+        f = self._new_inner
         hd = tk.Frame(f, bg=BG)
         hd.pack(fill="x")
         FlatButton(hd, T("Отмена"), self._new_cancel).pack(side="right")
@@ -227,6 +251,8 @@ class NewSessionMixin:
         self._new_r += 1
         if d["more"]:
             self._new_render_more(d, acc)
+        self._new_cv.bind("<MouseWheel>", self._new_wheel)
+        self._new_bind_wheel(self._new_inner)
         self._new_row_sync()
 
     def _new_render_more(self, d, acc):
