@@ -315,7 +315,9 @@ def inner_command(cmd):
     """Команда без оболочки: Codex на Windows присылает «"…pwsh.exe" -Command whoami»."""
     m = _PWSH.match(cmd or "")
     out = m.group(1).strip() if m else (cmd or "").strip()
-    if len(out) >= 2 and out[0] == out[-1] and out[0] in "'\"":
+    # кавычки вокруг всей команды — только если это одна строка: «"echo" ; Set-Content … ; "echo"» — три части
+    # (ревью 13.12.2026: срезанные крайние кавычки прятали середину внутрь строки), «"…\git.exe" log» — тоже не одна
+    if len(out) >= 2 and out[0] == out[-1] and out[0] in "'\"" and out[0] not in out[1:-1]:
         out = out[1:-1]
     return out
 

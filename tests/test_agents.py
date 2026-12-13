@@ -424,6 +424,36 @@ def test_hub():
           and H.rule_allows(["mcp(siemens-toolkit/*)"], {"name": "siemens-toolkit__tia_read"})
           and not H.rule_allows(["read_file(D:\\Work)"], {"kind": "read", "rawInput": {"AbsolutePath": "C:\\x"}}),
           "правила: команда со звёздочкой, точное начало, MCP, папка")
+    # ревью 13.12.2026: разбор команд и границы папок
+    import codex_sessions as C_
+    import claude_sessions as CL_
+    t0 = time.time()
+    H.unwrap_reads("(Get-Content D:\\dir\\file" + "x" * 300 + ".py | Select-Object -First 10)")
+    check(time.time() - t0 < 1 and H.unwrap_reads("$x = (gc 'a b.txt')[0]; $x") == "$x = gc 'a b.txt'; $x"
+          and H.split_command("Remove-Item tmp\\a (Get-Content targets.txt)[0]") is None
+          and not H.rule_allows(["command(Remove-Item tmp\\*)"], ex("Remove-Item tmp\\a (Get-Content targets.txt)[0]")),
+          "(Get-Content …)[a..b]: без экспоненциального разбора; только в начале части команды")
+    check(H.split_command('echo "`"" ; Set-Content pwn.txt 1 # "') is None
+          and not H.rule_allows(["command(echo *)"], ex('echo hi # "\nSet-Content pwn.txt 1 # "'))
+          and not H.safe_command('echo \\" ; Set-Content pwn.txt 1 ; echo \\"')
+          and H.split_command('echo "a\\"" ; Set-Content x 1') is None
+          and H.split_command("Write-Output data >$null.txt") is None
+          and H.split_command("git status 2>&1 >$null") == ["git status 2>&1 >$null"]
+          and H.split_command("git log --grep=fix#5") == ["git log --grep=fix#5"]
+          and C_.inner_command('"echo" ; Set-Content pwn.txt 1 ; "echo"') == '"echo" ; Set-Content pwn.txt 1 ; "echo"'
+          and C_.inner_command('"git status"') == "git status",
+          "кавычки с `\" и \\\", комментарий #, >$null.txt, крайние кавычки разных частей — не одна безопасная команда")
+    check(H.dangerous("Remove-Item D:\\repo_secret\\x", "D:\\repo") and H.dangerous("Remove-Item -Path:D:\\o\\x", "D:\\repo")
+          and H.dangerous("Remove-Item \\Users\\x", "D:\\repo") and H.dangerous("Remove-Item $env:TEMP\\x", "D:\\repo")
+          and not H.dangerous("Remove-Item tmp\\x.txt -Force", "D:\\repo")
+          and not H.rule_allows(["read_file(D:\\repo)"], {"kind": "read", "rawInput": {"path": "D:\\repo_secret\\a"}})
+          and H.rule_allows(["read_file(D:\\repo)"], {"kind": "read", "rawInput": {"path": "a.txt"}}, "D:\\repo")
+          and not H.rule_allows(["read_file(D:\\repo)"], {"kind": "read", "rawInput": {"path": "..\\x\\a"}}, "D:\\repo")
+          and H.rule_allows(["read_file(D:\\repo)"], CL_.tool_view("Glob", {"pattern": "**/*.py"})[1], "D:\\repo")
+          and not H.rule_allows(["read_file(D:\\repo)"], CL_.tool_view("Glob", {"pattern": "D:/other/**"})[1], "D:\\repo")
+          and not H.rule_allows(["read_file(D:\\repo)"], CL_.tool_view("Glob", {"pattern": "../x/*"})[1], "D:\\repo")
+          and H.rule_allows(["read_file(D:\\repo)"], CL_.tool_view("Grep", {"pattern": "def x"})[1], "D:\\repo"),
+          "границы папок: соседняя папка, -Path:, путь от корня, переменные; относительное — от папки сессии; Glob/Grep")
 
 
 def test_mcp_tools():

@@ -288,13 +288,18 @@ _DELETE = re.compile(r"^\s*(remove-item|rm|del|erase|rd|rmdir|ri)\b", re.I)
 # Кусок файла по строкам — так читает Codex: (Get-Content файл)[10..80] — только чтение (замечание оркестратора
 # 02.12.2026: со скобками команда не проходила ни «Авто», ни allow, каждое чтение ждало ручного разрешения).
 # Внутри скобок — одна команда чтения без переменных, подстановок и разделителей; индекс — числа.
-_READ_SLICE = re.compile(r"\(\s*((?:get-content|gc|cat|type)(?:\.exe)?\s+(?:\"[^\"$`]*\"|'[^']*'|[^()\[\]{}$`;|&<>@\"'\s]+|\s+)+?)"
-                         r"\s*\)\s*\[\s*-?\d+\s*(?:\.\.\s*-?\d+\s*)?\]", re.I)
+# Слова разделены пробелами и не пересекаются друг с другом: без вложенных повторов, иначе на длинном пути без [a..b]
+# разбор шёл экспоненциально долго (ревью 13.12.2026: 12 знаков — 5 с, сессия Codex висела на 100 % CPU). Только в
+# начале части команды (после ; | & или перевода строки, можно «$x =»): в середине это аргумент другой команды —
+# «Remove-Item tmp\a (Get-Content list.txt)[0]» удаляет путь из файла.
+_READ_WORD = r"(?:\"[^\"$`]*\"|'[^']*'|[^()\[\]{}$`;|&<>@\"'\s]+)"
+_READ_SLICE = re.compile(r"(^|[;|&\n])(\s*(?:\$[\w:]+\s*=\s*)?)\(\s*((?:get-content|gc|cat|type)(?:\.exe)?"
+                         r"(?:\s+" + _READ_WORD + r")+)\s*\)\s*\[\s*-?\d+\s*(?:\.\.\s*-?\d+\s*)?\]", re.I)
 
 
 def unwrap_reads(cmd):
     """(Get-Content файл)[a..b] → Get-Content файл: для разбора и правил это обычное чтение файла."""
-    return _READ_SLICE.sub(lambda m: m.group(1).strip(), cmd or "")
+    return _READ_SLICE.sub(lambda m: m.group(1) + m.group(2) + m.group(3), cmd or "")
 
 
 def split_command(cmd):
@@ -309,7 +314,13 @@ def split_command(cmd):
                 q = None
             elif c == "$" and q == '"' and s[i + 1:i + 2] == "(":
                 return None
+            elif (c == "`" and q == '"') or (c == "\\" and s[i + 1:i + 2] == q):
+                return None  # "`"" (PowerShell) и "\"" (bash): где кончается строка, зависит от оболочки — не угадать
             cur.append(c)
+        elif c == "\\" and s[i + 1:i + 2] in ("'", '"'):  # \" — в bash и cmd это не конец строки
+            return None
+        elif c == "#" and (not cur or cur[-1].isspace()):
+            return None  # комментарий: в нём кавычка ломала бы разбор («echo hi # "» + перевод строки + команда)
         elif c in "'\"":
             q = c
             cur.append(c)
@@ -322,7 +333,7 @@ def split_command(cmd):
             continue
         elif c == ">":
             rest = s[i + 1:].lstrip()
-            m = re.match(r"(\$null|&1)", rest, re.I)
+            m = re.match(r"(\$null|&1)(?=$|[\s;|])", rest, re.I)  # не «>$null.txt»
             if not m:
                 return None
             cur.append(c + rest[:m.end()])
@@ -382,16 +393,25 @@ def dangerous(cmd, cwd=None):
     if any(r.search(cmd or "") for r in DANGER):
         return True
     if cwd:
-        base = os.path.normcase(os.path.abspath(cwd))
         for part in split_command(cmd) or [cmd or ""]:
             if _DELETE.match(part):
                 for w in _words(part)[1:]:
-                    if w.startswith("-"):
-                        continue
-                    if ".." in w.replace("\\", "/").split("/") or \
-                            (os.path.isabs(w) and not os.path.normcase(os.path.abspath(w)).startswith(base)):
+                    if w.startswith("-"):  # -Path:D:\x — значение после двоеточия; прочие ключи пропускаем
+                        w = w.split(":", 1)[1] if re.match(r"-\w+:.", w) else ""
+                        if not w:
+                            continue
+                    # $env:TEMP\x, %TEMP%, ~ — куда укажет, не знаем; \Users\x — от корня диска (ревью 13.12.2026)
+                    if ".." in w.replace("\\", "/").split("/") or re.search(r"[$%~]", w) or not within(w, cwd):
                         return True
     return False
+
+
+def within(path, base):
+    """Путь (относительный — от base) — сама папка base или внутри неё. Граница — по разделителю: D:\\repo_secret
+    не внутри D:\\repo (до 13.12.2026 сравнение было по началу строки)."""
+    b = os.path.normcase(os.path.abspath(base)).rstrip("\\/")
+    p = os.path.normcase(os.path.abspath(os.path.join(base, path)))
+    return p == b or p.startswith(b + os.sep)
 
 
 def inside(paths, cwd):
@@ -464,8 +484,9 @@ def _rule_matches(rules, tool, cwd, safe):
             continue
         elif what in ("read_file", "write_file") and paths:
             ok_kind = kind in ("read", "search") if what == "read_file" else kind in ("edit", "delete", "move", "read")
-            base = os.path.normcase(os.path.abspath(arg))
-            if ok_kind and all(os.path.normcase(os.path.abspath(p)).startswith(base) for p in paths):
+            # относительный путь — от рабочей папки сессии (не от папки AI Limits); её нет — не разрешаем
+            full = [p if os.path.isabs(p) else os.path.join(cwd, p) if cwd else None for p in paths]
+            if ok_kind and all(f and within(f, arg) for f in full):
                 return True
         elif what == "mcp" and _mcp_match(tool, arg):
             return True

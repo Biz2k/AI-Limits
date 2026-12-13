@@ -280,8 +280,16 @@ def tool_view(name, inp):
         p = str(inp.get(EDIT_TOOLS[name]) or "")
         return f"правка: {p}", {"kind": "edit", "rawInput": {"path": p}}
     if name in READ_TOOLS:
-        p = str(inp.get(READ_TOOLS[name]) or inp.get("pattern") or "")
-        return f"{name}: {p}", {"kind": "read", "rawInput": {"path": p}}
+        # Glob и Grep без path ищут в рабочей папке («.»), шаблон — не путь (ревью 13.12.2026: «*.py» проверялся как
+        # путь); у Glob шаблон может быть абсолютным — тогда он тоже путь для правил
+        p = str(inp.get(READ_TOOLS[name]) or ("" if name == "Read" else "."))
+        raw = {"path": p}
+        pat = str(inp.get("pattern") or "")
+        if name == "Glob" and re.match(r"^([A-Za-z]:)?[\\/]", pat):
+            raw["pattern_path"] = pat
+        elif name == "Glob" and ".." in re.split(r"[\\/]", pat):  # ../secret/* — выходит из папки поиска
+            raw["pattern_path"] = os.path.join(p, pat)
+        return f"{name}: {inp.get(READ_TOOLS[name]) or pat}", {"kind": "read", "rawInput": raw}
     if name.startswith("mcp__"):
         rest = name[5:]
         return rest.replace("__", "/", 1), {"kind": "mcp", "name": rest}
