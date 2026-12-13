@@ -356,16 +356,20 @@ class CodexSession(H.AcpSession):
         return find_account(self.info["key"])
 
     def start(self, resume=False, configure=True):
-        acc = self._account()
-        if self.home is None:
-            self.home = os.path.join(S.session_dir(self.id), "home")
-            build_home(self.home, self.spec)
-        self.info.update(pid=os.getpid(), ended=None)
         self._set_state("starting")
-        env = dict(os.environ, CODEX_HOME=self.home)
-        proc = subprocess.Popen(codex_command() + ["app-server"], cwd=self.spec["cwd"], env=env,
-                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                                creationflags=S.NO_WINDOW)
+        try:  # сбой до запуска процесса — в ленту и «приостановлена» (ревью 13.12.2026)
+            acc = self._account()
+            if self.home is None:
+                self.home = os.path.join(S.session_dir(self.id), "home")
+                build_home(self.home, self.spec)
+            self.info.update(pid=os.getpid(), ended=None)
+            env = dict(os.environ, CODEX_HOME=self.home)
+            proc = subprocess.Popen(codex_command() + ["app-server"], cwd=self.spec["cwd"], env=env,
+                                    stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                    creationflags=S.NO_WINDOW)
+        except Exception as e:
+            self._start_failed(e)
+            raise
         with self.lock:
             self.proc = proc
         threading.Thread(target=self._reader, args=(proc,), name=f"codex-{self.id}", daemon=True).start()
@@ -388,8 +392,7 @@ class CodexSession(H.AcpSession):
             if configure:
                 self._open_thread(resume)
         except Exception as e:
-            self._event("error", str(e))
-            self.stop(suspend=True)
+            self._start_failed(e)
             raise
         self._set_state("idle")
         return self

@@ -649,7 +649,7 @@ class AcpSession:
             for slot in list(self.waiting.values()):
                 slot.setdefault("error", {"message": "процесс агента завершился"})
                 slot["done"].set()
-            self.turn, self.pending, self.asks = None, None, []
+            self.turn, self.pending, self.asks, self.rejects, self.nudged = None, None, [], [], False
             self._event("error", "процесс агента завершился")
             self._set_state("suspended")
             self._release()
@@ -795,12 +795,16 @@ class AcpSession:
         self._set_state("permission")
 
     def _take(self):
-        """Забрать ожидающий запрос для ответа (нет — ошибка)."""
+        """Забрать ожидающий запрос для ответа (нет — ошибка). Запрос остаётся ожидающим (с пометкой taken), пока
+        ответ не отправлен (_answered): иначе следующий запрос агента, пришедший между ними, вставал ожидающим мимо
+        очереди, а _answered первого затирал «permission» на «working» — второй запрос не видел никто (ревью
+        13.12.2026)."""
         with self.lock:
-            p, self.pending = self.pending, None
-        if not p:
-            raise S.SessionError("нет запроса разрешения — его уже решили или он не приходил")
-        return p
+            p = self.pending
+            if p and not p.get("taken"):
+                p["taken"] = True
+                return p
+        raise S.SessionError("нет запроса разрешения — его уже решили или он не приходил")
 
     def _rejected_by_rule(self, title):
         """Вызов отклонён правилом deny(…) без вопроса: в ленту и в отказы хода."""
@@ -816,6 +820,8 @@ class AcpSession:
         with self.lock:
             if not allow:
                 self.rejects.append((p["title"], reason))
+            if self.pending is p:
+                self.pending = None
             nxt = self.asks.pop(0) if self.asks and not self.pending else None
         if nxt:
             self._ask(nxt)
@@ -825,7 +831,7 @@ class AcpSession:
     def _drop_asks(self):
         """Все неотвеченные запросы (ожидающий и очередь) — для отказа при прерывании хода."""
         with self.lock:
-            ps = [p for p in [self.pending] + self.asks if p]
+            ps = [p for p in [self.pending] + self.asks if p and not p.get("taken")]  # на taken ответ уже ушёл
             self.pending, self.asks = None, []
         return ps
 
@@ -880,20 +886,26 @@ class AcpSession:
     # ---------------- действия
     def start(self, resume=False, configure=True):
         """Запуск процесса: initialize → session/new или session/load → модель, уровень, режим (configure)."""
-        acc = S.find_account(self.info["email"])
-        if self.home is None:  # продолжение: дом и вход заново (open_session с --session)
-            info, self.home, _ = S.open_session(_ns(account=acc["email"], session=self.id), "acp")
-            self.info.update(pid=info["pid"], ended=None)
-        elif not os.path.exists(os.path.join(self.home, S.TOKEN_FILE)):
-            # закрыта (или процесс вышел) в этом запуске окна: файл входа удалён при закрытии — без него session/load
-            # отвечал «Authentication required» (тестировщик 29.11.2026); вход — заново
-            S.write_token(self.home, acc, S.fetch_access_token(acc))
-            self.info.update(pid=os.getpid(), ended=None)
+        # «запускается» — сразу, до входа (сетевой запрос токена): иначе wait_sessions видел приостановленную сессию
+        # связки, которую пересылка уже начала будить, и отпускал оркестратора раньше времени (ревью 13.12.2026)
         self._set_state("starting")
-        launched = time.time()
-        proc = subprocess.Popen(S.agy_command() + ["acp"], cwd=self.spec["cwd"], env=S.agy_env(self.home),
-                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                                creationflags=S.NO_WINDOW)
+        try:  # сбой входа или запуска процесса — в ленту и «приостановлена», а не вечное «запускается»
+            acc = S.find_account(self.info["email"])
+            if self.home is None:  # продолжение: дом и вход заново (open_session с --session)
+                info, self.home, _ = S.open_session(_ns(account=acc["email"], session=self.id), "acp")
+                self.info.update(pid=info["pid"], ended=None)
+            elif not os.path.exists(os.path.join(self.home, S.TOKEN_FILE)):
+                # закрыта (или процесс вышел) в этом запуске окна: файл входа удалён при закрытии — без него
+                # session/load отвечал «Authentication required» (тестировщик 29.11.2026); вход — заново
+                S.write_token(self.home, acc, S.fetch_access_token(acc))
+                self.info.update(pid=os.getpid(), ended=None)
+            launched = time.time()
+            proc = subprocess.Popen(S.agy_command() + ["acp"], cwd=self.spec["cwd"], env=S.agy_env(self.home),
+                                    stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                    creationflags=S.NO_WINDOW)
+        except Exception as e:
+            self._start_failed(e)
+            raise
         with self.lock:
             self.proc = proc
         threading.Thread(target=self._reader, args=(proc,), name=f"acp-{self.id}", daemon=True).start()
@@ -923,8 +935,7 @@ class AcpSession:
             if configure:
                 self._wait_mcp(launched)
         except Exception as e:
-            self._event("error", str(e))
-            self.stop(suspend=True)
+            self._start_failed(e)
             raise
         self.cfg_dirty = set()  # при запуске модель, уровень и режим взяты из набора
         self._set_state("idle")
@@ -1167,11 +1178,17 @@ class AcpSession:
         self._send({"jsonrpc": "2.0", "method": "session/cancel", "params": {"sessionId": self.info["acp_session"]}})
         self._event("note", "ход прерван", who=who)
 
+    def _start_failed(self, e):
+        """Запуск не удался: ошибка в ленту, сессия приостановлена (её можно продолжить)."""
+        self._event("error", str(e))
+        self.stop(suspend=True)
+
     def stop(self, suspend=False):
         """Остановить процесс. suspend — сессию можно продолжить (выход из AI Limits); иначе — закрыта."""
         with self.lock:
             proc, self.proc = self.proc, None
             self.turn, self.pending, self.queue, self.asks = None, None, [], []
+            self.rejects, self.nudged = [], False  # отказы и «подтолкнули» прежнего хода не переходят в следующий
         if proc and proc.poll() is None:
             try:
                 proc.stdin.close()

@@ -14,6 +14,7 @@ import shutil
 import subprocess
 import sys
 import time
+import types
 import urllib.error
 import urllib.request
 
@@ -454,6 +455,35 @@ def test_hub():
           and not H.rule_allows(["read_file(D:\\repo)"], CL_.tool_view("Glob", {"pattern": "../x/*"})[1], "D:\\repo")
           and H.rule_allows(["read_file(D:\\repo)"], CL_.tool_view("Grep", {"pattern": "def x"})[1], "D:\\repo"),
           "границы папок: соседняя папка, -Path:, путь от корня, переменные; относительное — от папки сессии; Glob/Grep")
+    # ревью 13.12.2026: сбой до запуска процесса — ошибка в ленте и «приостановлена», а не вечное «запускается»
+    s3 = hub.start(H._ns(account="alpha", cwd=WORK), owner="Orch")
+    s3.stop(suspend=True)
+    real_cmd = S.agy_command
+
+    def no_agy():
+        raise S.SessionError("agy не найден (проверка)")
+    S.agy_command = no_agy
+    try:
+        try:
+            s3.send("hello", "Orch")
+            failed = False
+        except S.SessionError:
+            failed = True
+    finally:
+        S.agy_command = real_cmd
+    check(failed and s3.state == "suspended" and s3.events[-1]["kind"] == "error"
+          and "проверка" in s3.events[-1]["text"], f"запуск не удался — ошибка в ленте, сессия приостановлена ({s3.state})")
+    s3.close("Orch")
+    # связка: пока пересылка будит проверяющего, wait_sessions не отпускает оркестратора
+    import agent_links as LK
+    st = {"a": "idle", "b": "suspended"}
+    lk = LK.Links(types.SimpleNamespace(get=lambda sid: types.SimpleNamespace(id=sid, state=st[sid])))
+    lk.loaded, lk.items = True, {"link-t": {"id": "link-t", "sessions": ["a", "b"], "state": "active", "expect": "b"}}
+    a_ = types.SimpleNamespace(id="a")
+    free = lk.busy(a_)
+    lk.sending.add("link-t")
+    held = lk.busy(a_)
+    check(not free and held, "связка: пересылка ещё будит сессию — «работает»; без пересылки приостановленная — остановка")
 
 
 def test_mcp_tools():
@@ -1289,6 +1319,26 @@ def test_codex():
         ps = sess._drop_asks()
         check([p["rid"] for p in ps] == [903, 904] and sess.pending is None and not sess.asks,
               "прерывание хода забирает и ожидающий, и очередь")
+        # ревью 13.12.2026: агент прислал следующий запрос, пока ответ на прежний ещё отправлялся
+        sess._set_state("working")
+        sess._on_request(905, "item/commandExecution/requestApproval", {"command": "Remove-Item e"})
+
+        def send_and_ask(m):
+            sent.append(m)
+            if m.get("id") == 905:
+                sess._on_request(906, "item/commandExecution/requestApproval", {"command": "Remove-Item f"})
+        sess._send = send_and_ask
+        sess.answer(True, "Orch")
+        st = sess.snapshot()
+        check(st["state"] == "permission" and st["pending_permission"]["title"] == "Remove-Item f"
+              and [m["id"] for m in sent if "id" in m] == [905], f"запрос во время ответа — ждёт решения ({st['state']})")
+        try:
+            sess.answer(True, "Orch")
+            sess.answer(True, "владелец")
+            twice = True
+        except S.SessionError:
+            twice = False
+        check(not twice and [m["id"] for m in sent if "id" in m] == [905, 906], "второй ответ на тот же запрос — ошибка")
     finally:
         sess._send, sess.turn = real_send, None
         sess.pending, sess.asks = None, []

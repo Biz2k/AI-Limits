@@ -36,6 +36,7 @@ def _has(text, marker):
 class Links:
     def __init__(self, hub):
         self.hub, self.lock, self.items, self.loaded = hub, threading.RLock(), {}, False
+        self.sending = set()  # связки, чья пересылка ещё будит сессию (в памяти: после перезапуска пересылок нет)
 
     # ---------------- хранение
     def _load(self):
@@ -73,6 +74,9 @@ class Links:
         link = self.active_for(sess.id)
         if not link:
             return False
+        with self.lock:
+            if link["id"] in self.sending:  # пересылка будит проверяющего (вход, запуск) — связка ещё идёт
+                return True               # (ревью 13.12.2026: до этого wait_sessions отпускал оркестратора)
         for sid in link["sessions"]:
             try:
                 st = self.hub.get(sid).state
@@ -193,8 +197,10 @@ class Links:
         else:
             tail = f"[Continue your task with it. If you cannot continue, start your answer with {BLOCKED}.]"
         text = f"{head}\n\n{(src.last_response or '').strip()}\n\n{tail}"
-        x["expect"], x["forwarded"] = dst_id, x["forwarded"] + 1
-        x["history"].append({"t": time.strftime("%H:%M:%S"), "from": src.id, "to": dst_id, "round": x["round"]})
+        with self.lock:
+            x["expect"], x["forwarded"] = dst_id, x["forwarded"] + 1
+            x["history"].append({"t": time.strftime("%H:%M:%S"), "from": src.id, "to": dst_id, "round": x["round"]})
+            self.sending.add(x["id"])
         self._save()
         src._event("note", f"ответ переслан в «{self._title(dst)}» (связка {x['id']}, круг {x['round']})")
         threading.Thread(target=self._send, args=(x, dst, text), name=f"link-{x['id']}", daemon=True).start()
@@ -204,6 +210,9 @@ class Links:
             dst.send(text, LINK_WHO)
         except Exception as e:  # noqa: BLE001 — сессия не запустилась и т. п.
             self._finish(x, "stopped", f"не удалось переслать в {self._title(dst)}: {e}")
+        finally:
+            with self.lock:
+                self.sending.discard(x["id"])
 
     def _finish(self, x, state, reason):
         with self.lock:

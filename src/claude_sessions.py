@@ -353,14 +353,23 @@ class ClaudeSession(H.AcpSession):
 
     def start(self, resume=False, configure=True, keep=False):
         """keep — перезапуск посреди хода (`_relogin`): состояние «работает» не меняется."""
+        if not keep:
+            self._set_state("starting")
+        try:  # сбой входа или запуска — в ленту и «приостановлена»; до 13.12.2026 после _relogin сессия оставалась
+            launched = self._launch(resume)  # «работает» навсегда (ревью)
+        except Exception as e:
+            self._start_failed(e)
+            raise
+        return self._started(launched, keep)
+
+    def _launch(self, resume):
+        """Вход и запуск процесса Claude Code с флагами набора."""
         acc = self._account()
         if self.home is None:
             self.home = os.path.join(S.session_dir(self.id), "home")
         if not os.path.exists(os.path.join(self.home, "mcp.json")):  # без него Claude Code сразу выходит (--mcp-config)
             build_home(self.home, self.spec)
         self.info.update(pid=os.getpid(), ended=None)
-        if not keep:
-            self._set_state("starting")
         self.token = token(acc)
         model, effort = self._choose()
         mode = MODES[self.spec.get("mode") or "default"]
@@ -383,6 +392,11 @@ class ClaudeSession(H.AcpSession):
                    CLAUDE_CODE_USE_POWERSHELL_TOOL="1")
         proc = subprocess.Popen(args, cwd=self.spec["cwd"], env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                 stderr=subprocess.DEVNULL, creationflags=S.NO_WINDOW)
+        return proc, model, effort
+
+    def _started(self, launched, keep):
+        """Процесс запущен: initialize, модели аккаунта, нынешние настройки."""
+        proc, model, effort = launched
         with self.lock:
             self.proc = proc
         threading.Thread(target=self._reader, args=(proc,), name=f"claude-{self.id}", daemon=True).start()
@@ -396,8 +410,7 @@ class ClaudeSession(H.AcpSession):
                                        "mode": self.spec.get("mode") or "default"}
                 self.info["agy_model"] = ["Claude Code", model or "default", effort or ""]
         except Exception as e:
-            self._event("error", str(e))
-            self.stop(suspend=True)
+            self._start_failed(e)
             raise
         self.cfg_dirty = set()  # модель, уровень и режим — флагами этого запуска
         if not keep:
