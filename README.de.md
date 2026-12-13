@@ -58,12 +58,12 @@ angemeldet sind, und verwaltet und wechselt die Konten aller drei Programme in e
 - **Schaltfläche „→ in Antigravity“**: meldet Antigravity ohne Google-Anmeldeseite bei einem anderen gespeicherten
   Konto an (Antigravity wird neu gestartet; die bisherigen Anmeldedaten werden gesichert und bei einem Fehler
   wiederhergestellt).
-- Funktioniert auch bei geschlossener Antigravity: sie wird gestartet (oder die Konsole `agy`, wenn Antigravity nicht
-  installiert ist); ist Antigravity schon mit diesem Konto angemeldet, entfällt der Wechsel.
+- Funktioniert auch bei geschlossener Antigravity: Nur die Anmeldung wird geändert, Antigravity wird nicht gestartet
+  (ist sie schon mit diesem Konto angemeldet, ändert sich nichts). Ohne Antigravity wird die Anmeldung der Konsole `agy` geändert.
 
 **Codex-Konto**
-- **Schaltfläche „→ in Codex“** bei hinzugefügten ChatGPT-Konten: Codex nutzt dieses Konto. Die Codex-App wird
-  geschlossen und neu gestartet; die aktuelle Codex-Anmeldung wird gesichert und in AI Limits als Konto behalten, zu
+- **Schaltfläche „→ in Codex“** bei hinzugefügten ChatGPT-Konten: Codex nutzt dieses Konto. Eine geöffnete
+  Codex-App wird geschlossen und neu gestartet (eine geschlossene wird nicht gestartet); die aktuelle Codex-Anmeldung wird gesichert und in AI Limits als Konto behalten, zu
   dem Sie zurückwechseln können (es wird automatisch hinzugefügt). Codex in einem Terminal wird nicht geschlossen —
   Sie werden gebeten, es zu schließen.
 
@@ -245,7 +245,7 @@ Alles liegt in `%APPDATA%\ai-limits\`:
 | Datei | Inhalt |
 | --- | --- |
 | `accounts.json` | Google-Refresh-Token der hinzugefügten Konten (verschlüsselt) |
-| `profiles.json`, `profiles\` | hinzugefügte Claude- und ChatGPT-Konten: je ein Ordner, die Anmeldung in `creds.dat` (verschlüsselt) |
+| `profiles.json`, `profiles\` | hinzugefügte Claude- und ChatGPT-Konten: je ein Ordner, die Anmeldung in `creds.dat`, die Anmeldung der Claude-App in `desktop.dat` (beide verschlüsselt) |
 | `keys.dat` | OAuth-Schlüssel (Client-ID und -Secret von Antigravity, automatisch aus der installierten Antigravity; verschlüsselt) |
 | `cache.json` | zuletzt gesehene Limitwerte (bis zur jeweiligen Zurücksetzung) |
 | `gui.json` | Fenstereinstellungen, Kontonamen |
@@ -253,7 +253,8 @@ Alles liegt in `%APPDATA%\ai-limits\`:
 | `ide_backups\` | Kopien der Antigravity-Anmeldedaten vor jedem Kontowechsel (letzte 5, verschlüsselt) |
 | `ide_switch.log` | Protokoll des Kontowechsels (Token maskiert) |
 | `codex_backups\` | Kopien der Codex-Anmeldung vor jedem „→ in Codex“ (letzte 5, verschlüsselt) |
-| `claude_backups\` | Kopien der Claude-Code-Anmeldung vor jedem „→ in Claude“ (letzte 5, verschlüsselt) |
+| `claude_backups\` | Kopien der Anmeldung von Claude Code und der Claude-App vor jedem „→ in Claude“ (letzte 5, verschlüsselt); Kopien der Sitzungsordner vor jedem Verschieben von Claude-Sitzungen (`sessions_*`, letzte 5) und das Protokoll des letzten Verschiebens |
+| `agents\` | Sitzungen der Subagenten: Home-Ordner, Verlauf (`events.jsonl`) und Einstellungen jeder Sitzung; geschlossene werden nach 7 Tagen gelöscht |
 | `app.log` | unbehandelte Fehler mit App-Version (tokenartige Zeichenketten maskiert) |
 
 Token, Schlüssel und die Kopien der Anmeldedaten werden mit Windows DPAPI verschlüsselt: nur Ihr Windows-Konto auf
@@ -271,9 +272,9 @@ Windows-Anmeldeinformationsverwaltung (`gemini:antigravity`) und in zwei Dateien
 startet Antigravity neu und prüft über deren lokalen Server, dass das richtige Konto angemeldet ist. Zeigt
 Antigravity ein anderes oder kein Konto, wird die Sicherung wiederhergestellt.
 
-Ist Antigravity geschlossen und gehört ihre gespeicherte Anmeldung schon zum gewählten Konto, startet die App sie nur.
-Ist Antigravity nicht installiert, wird stattdessen die Konsole `agy` gestartet (sie nutzt denselben Eintrag der
-Anmeldeinformationsverwaltung); einen Antigravity-Server zum Prüfen des Kontos gibt es dann nicht.
+Ist Antigravity geschlossen, wird nur die Anmeldung geschrieben und Antigravity nicht gestartet (gehört die gespeicherte
+Anmeldung schon zum gewählten Konto, ändert sich nichts). Ist Antigravity nicht installiert, nutzt die Konsole `agy`
+denselben Eintrag der Anmeldeinformationsverwaltung; einen Antigravity-Server zum Prüfen des Kontos gibt es dann nicht.
 
 Das ist kein offizieller Mechanismus. Er kann nach einem Update von Antigravity aufhören zu funktionieren; die Nutzung
 erfolgt auf eigenes Risiko.

@@ -58,12 +58,12 @@ sont déjà connectées et permet de gérer et de changer les comptes des trois 
 **Compte Antigravity**
 - **Bouton « → vers Antigravity »** : connecte Antigravity à un autre compte enregistré sans la page de connexion
   Google (Antigravity redémarre ; les identifiants précédents sont sauvegardés et restaurés en cas d’échec).
-- Fonctionne aussi quand Antigravity est fermée : elle est lancée (ou la console `agy` si Antigravity n’est pas
-  installée), et le changement est ignoré si Antigravity est déjà connectée à ce compte.
+- Fonctionne aussi quand Antigravity est fermée : seule la connexion change, Antigravity n’est pas lancée (rien ne
+  change si elle est déjà connectée à ce compte). Sans Antigravity, c’est la connexion de la console `agy` qui change.
 
 **Compte Codex**
-- **Bouton « → vers Codex »** sur les comptes ChatGPT ajoutés : Codex utilise ce compte. L’application Codex est
-  fermée et relancée ; la connexion actuelle de Codex est sauvegardée et gardée dans AI Limits comme compte vers lequel
+- **Bouton « → vers Codex »** sur les comptes ChatGPT ajoutés : Codex utilise ce compte. L’application Codex ouverte est
+  fermée et relancée (fermée, elle n’est pas lancée) ; la connexion actuelle de Codex est sauvegardée et gardée dans AI Limits comme compte vers lequel
   revenir (ajouté automatiquement s’il ne l’était pas). Un Codex lancé dans un terminal n’est pas fermé — on vous
   demande de le fermer.
 
@@ -248,7 +248,7 @@ Tout se trouve dans `%APPDATA%\ai-limits\` :
 | Fichier | Contenu |
 | --- | --- |
 | `accounts.json` | jetons d’actualisation Google des comptes ajoutés (chiffrés) |
-| `profiles.json`, `profiles\` | comptes Claude et ChatGPT ajoutés : un dossier chacun, la connexion dans `creds.dat` (chiffrée) |
+| `profiles.json`, `profiles\` | comptes Claude et ChatGPT ajoutés : un dossier chacun, la connexion dans `creds.dat`, celle de l’application Claude dans `desktop.dat` (chiffrées) |
 | `keys.dat` | clés OAuth (identifiant et secret du client Antigravity, repris automatiquement de l’Antigravity installée ; chiffrés) |
 | `cache.json` | dernières valeurs de limites vues (jusqu’à la réinitialisation de chacune) |
 | `gui.json` | paramètres de la fenêtre, noms des comptes |
@@ -256,7 +256,8 @@ Tout se trouve dans `%APPDATA%\ai-limits\` :
 | `ide_backups\` | copies des identifiants d’Antigravity faites avant chaque changement de compte (5 dernières, chiffrées) |
 | `ide_switch.log` | journal des changements de compte (jetons masqués) |
 | `codex_backups\` | copies de la connexion de Codex faites avant chaque « → vers Codex » (5 dernières, chiffrées) |
-| `claude_backups\` | copies de la connexion de Claude Code faites avant chaque « → vers Claude » (5 dernières, chiffrées) |
+| `claude_backups\` | copies de la connexion de Claude Code et de l’application Claude faites avant chaque « → vers Claude » (5 dernières, chiffrées) ; copies des dossiers de sessions avant chaque déplacement de sessions Claude (`sessions_*`, 5 dernières) et le journal du dernier déplacement |
+| `agents\` | sessions des sous-agents : dossier personnel, fil (`events.jsonl`) et réglages de chaque session ; les sessions fermées sont supprimées après 7 jours |
 | `app.log` | erreurs non gérées avec la version de l’application (chaînes ressemblant à des jetons masquées) |
 
 Les jetons, les clés et les copies d’identifiants sont chiffrés avec Windows DPAPI : seul votre compte Windows sur cet
@@ -274,9 +275,9 @@ Gestionnaire d’identification Windows (`gemini:antigravity`) et dans deux fich
 relance Antigravity et vérifie via son serveur local que le bon compte est connecté. Si Antigravity affiche un autre
 compte ou aucun, la sauvegarde est restaurée.
 
-Si Antigravity est fermée et que sa connexion enregistrée appartient déjà au compte choisi, l’application se contente
-de la lancer. Si Antigravity n’est pas installée, c’est la console `agy` qui est lancée (elle utilise la même entrée du
-Gestionnaire d’identification) ; il n’y a alors pas de serveur Antigravity pour vérifier le compte.
+Si Antigravity est fermée, seule la connexion est écrite et Antigravity n’est pas lancée (rien ne change si sa connexion
+enregistrée appartient déjà au compte choisi). Si Antigravity n’est pas installée, la console `agy` utilise la même entrée
+du Gestionnaire d’identification ; il n’y a alors pas de serveur Antigravity pour vérifier le compte.
 
 Ce n’est pas un mécanisme officiel. Il peut cesser de fonctionner après une mise à jour d’Antigravity ; vous
 l’utilisez à vos risques.

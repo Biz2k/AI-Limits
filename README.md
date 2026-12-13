@@ -56,12 +56,12 @@ window.
 **Antigravity account**
 - **"→ to Antigravity" button**: signs Antigravity in to another saved account without the Google sign-in page
   (Antigravity is restarted; the previous credentials are backed up and restored if the switch fails).
-- Works when Antigravity is closed too: it starts Antigravity (or the `agy` CLI if Antigravity is not installed) and skips the
-  switch when Antigravity is already signed in to that account.
+- Works when Antigravity is closed too: only its sign-in is changed and Antigravity is not started (nothing is done
+  if it is already signed in to that account). Without Antigravity the switch changes the sign-in of the `agy` CLI.
 
 **Codex account**
-- **"→ to Codex" button** on added ChatGPT accounts: makes Codex use that account. The Codex app is closed and
-  started again; the current Codex sign-in is backed up and kept in AI Limits as an account you can switch back to
+- **"→ to Codex" button** on added ChatGPT accounts: makes Codex use that account. An open Codex app is closed and
+  started again (a closed one is not started); the current Codex sign-in is backed up and kept in AI Limits as an account you can switch back to
   (added automatically if it was not). Codex running in a terminal is not closed — you are asked to close it.
 
 **Claude Code account**
@@ -228,7 +228,7 @@ Everything lives in `%APPDATA%\ai-limits\`:
 | File | Contents |
 | --- | --- |
 | `accounts.json` | Google refresh tokens of the accounts you added (encrypted) |
-| `profiles.json`, `profiles\` | Claude and ChatGPT accounts you added: one folder each, the sign-in in `creds.dat` (encrypted) |
+| `profiles.json`, `profiles\` | Claude and ChatGPT accounts you added: one folder each, the sign-in in `creds.dat`, the Claude app's sign-in in `desktop.dat` (both encrypted) |
 | `keys.dat` | OAuth keys (Antigravity client id and secret, filled automatically from installed Antigravity; encrypted) |
 | `cache.json` | last seen limit values (kept until each limit resets) |
 | `gui.json` | window settings, account names |
@@ -236,7 +236,8 @@ Everything lives in `%APPDATA%\ai-limits\`:
 | `ide_backups\` | copies of Antigravity credentials taken before each account switch (last 5, encrypted) |
 | `ide_switch.log` | account switch log (tokens are masked) |
 | `codex_backups\` | copies of the Codex sign-in taken before each "→ to Codex" (last 5, encrypted) |
-| `claude_backups\` | copies of the Claude Code sign-in taken before each "→ to Claude" (last 5, encrypted) |
+| `claude_backups\` | copies of the Claude Code and Claude app sign-in taken before each "→ to Claude" (last 5, encrypted); copies of the session folders before each move of Claude sessions (`sessions_*`, last 5) and the journal of the last move |
+| `agents\` | sub-agent sessions: a home folder, the feed (`events.jsonl`) and the settings of each session; closed sessions are deleted after 7 days |
 | `app.log` | unhandled errors with the app version (token-like strings are masked) |
 
 Tokens, keys and the credential copies are encrypted with Windows DPAPI: only your Windows account on this
@@ -253,9 +254,9 @@ credentials, closes Antigravity, writes the token into Antigravity's entry in Wi
 local server that the right account is signed in. If Antigravity shows another account or no account, the backup is
 restored.
 
-If Antigravity is closed and its saved sign-in already belongs to the chosen account, the app just starts Antigravity.
-If Antigravity is not installed, the `agy` CLI is started instead (it uses the same Credential Manager entry); there
-is no Antigravity server to check the account against in that case.
+If Antigravity is closed, only the sign-in is written and Antigravity is not started (nothing is done if its saved
+sign-in already belongs to the chosen account). If Antigravity is not installed, the `agy` CLI uses the same Credential
+Manager entry; there is no Antigravity server to check the account against in that case.
 
 This is not an official mechanism. It may stop working after Antigravity update, and you use it at your own risk.
 

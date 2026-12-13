@@ -48,11 +48,11 @@
 **Antigravity 账号**
 - **「→ 用于 Antigravity」按钮**：无需 Google 登录页，即可让 Antigravity 登录另一个已保存的账号（Antigravity 会重启；
   之前的凭据会先备份，切换失败时恢复）。
-- Antigravity 关闭时也可使用：会启动 Antigravity（若未安装 Antigravity，则启动控制台 `agy`）；如果 Antigravity
-  已登录该账号，则跳过切换。
+- Antigravity 关闭时也可使用：只更换登录，不启动 Antigravity（如果它已登录该账号，则不做任何更改）。未安装 Antigravity
+  时，更换的是控制台 `agy` 的登录。
 
 **Codex 账号**
-- 已添加的 ChatGPT 账号上的 **「→ 用于 Codex」按钮**：让 Codex 使用该账号。Codex 应用会关闭并重新启动；当前的 Codex
+- 已添加的 ChatGPT 账号上的 **「→ 用于 Codex」按钮**：让 Codex 使用该账号。已打开的 Codex 应用会关闭并重新启动（已关闭的不会启动）；当前的 Codex
   登录会备份，并作为可切换回去的账号保存在 AI Limits 中（如果之前没有添加，会自动添加）。在终端中运行的 Codex 不会被
   关闭——会提示你自行关闭。
 
@@ -207,7 +207,7 @@ src\build_exe.cmd
 | 文件 | 内容 |
 | --- | --- |
 | `accounts.json` | 已添加账号的 Google 刷新令牌（加密） |
-| `profiles.json`、`profiles\` | 已添加的 Claude 和 ChatGPT 账号：每个账号一个文件夹，登录信息在 `creds.dat` 中（加密） |
+| `profiles.json`、`profiles\` | 已添加的 Claude 和 ChatGPT 账号：每个账号一个文件夹，登录信息在 `creds.dat` 中，Claude 应用的登录在 `desktop.dat` 中（均加密） |
 | `keys.dat` | OAuth 密钥（Antigravity 客户端 ID 和密钥，自动从已安装的 Antigravity 获取；加密） |
 | `cache.json` | 最近一次看到的限额数值（保留到各自重置为止） |
 | `gui.json` | 窗口设置、账号名称 |
@@ -215,7 +215,8 @@ src\build_exe.cmd
 | `ide_backups\` | 每次切换账号前 Antigravity 凭据的副本（最近 5 份，加密） |
 | `ide_switch.log` | 账号切换日志（令牌已遮盖） |
 | `codex_backups\` | 每次「→ 用于 Codex」前 Codex 登录的副本（最近 5 份，加密） |
-| `claude_backups\` | 每次「→ 用于 Claude」前 Claude Code 登录的副本（最近 5 份，加密） |
+| `claude_backups\` | 每次「→ 用于 Claude」前 Claude Code 和 Claude 应用登录的副本（最近 5 份，加密）；每次转移 Claude 会话前会话文件夹的副本（`sessions_*`，最近 5 份）和上一次转移的日志 |
+| `agents\` | 子智能体会话：每个会话的主文件夹、动态（`events.jsonl`）和设置；已关闭的会话 7 天后删除 |
 | `app.log` | 未处理的错误及应用版本（类似令牌的字符串已遮盖） |
 
 令牌、密钥和凭据副本都用 Windows DPAPI 加密：只有这台电脑上你的 Windows 账号能解密，因此该文件夹在其他机器上或对其他
@@ -229,8 +230,8 @@ src\build_exe.cmd
 Windows 凭据管理器中 Antigravity 的条目（`gemini:antigravity`）以及 `%APPDATA%\Antigravity\` 中的两个文件，再重新启动
 Antigravity，并通过它的本地服务器确认登录的是正确的账号。如果 Antigravity 显示的是其他账号或没有登录，就恢复备份。
 
-如果 Antigravity 已关闭，且其保存的登录已属于所选账号，应用只会启动 Antigravity。如果没有安装 Antigravity，则改为启动控制台
-`agy`（它使用凭据管理器中的同一条目）；此时没有 Antigravity 服务器可用来核对账号。
+如果 Antigravity 已关闭，只写入登录，不启动 Antigravity（如果其保存的登录已属于所选账号，则不做任何更改）。如果没有安装
+Antigravity，控制台 `agy` 使用凭据管理器中的同一条目；此时没有 Antigravity 服务器可用来核对账号。
 
 这不是官方机制，Antigravity 更新后可能失效，使用风险自负。
 
