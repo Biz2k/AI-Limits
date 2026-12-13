@@ -622,7 +622,25 @@ class SessionsMixin:
             self._sess_view_render()
         ent.bind("<Return>", lambda e: (done(True), "break")[1])
         ent.bind("<Escape>", lambda e: (done(False), "break")[1])
-        ent.bind("<FocusOut>", lambda e: done(True))
+        def focus_out(_e):
+            """Щелчок мимо — сохранить. Фокус ушёл в меню правой кнопки этого же поля — не закрывать: до 13.12.2026
+            (ревью) меню забирало фокус, поле закрывалось и уничтожало меню вместе с собой. Меню закрылось — фокус
+            обратно в поле."""
+            def later():
+                if not ent.winfo_exists():
+                    return
+                pop = getattr(ent, "_popup", None)
+                if pop is not None and pop.winfo_exists():
+                    pop.bind("<Destroy>", lambda e: e.widget is pop and ent.winfo_exists() and ent.focus_set(), add="+")
+                    return
+                try:
+                    here = ent.focus_get() is ent
+                except (KeyError, tk.TclError):
+                    here = False
+                if not here:
+                    done(True)
+            ent.after(50, later)
+        ent.bind("<FocusOut>", focus_out)
         ent._done = done  # для проверок
         ent.focus_set()
         return ent

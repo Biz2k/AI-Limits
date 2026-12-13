@@ -155,12 +155,38 @@ def popup_shell(w):
     return p, box, close
 
 
+def work_area(x, y, w=None):
+    """Рабочая область (без панели задач) монитора, на котором точка (x, y); w — виджет для запасного ответа
+    (главный экран), если Windows не ответила."""
+    if os.name == "nt":
+        try:
+            import ctypes
+            import ctypes.wintypes as wt
+
+            class MONITORINFO(ctypes.Structure):
+                _fields_ = [("cbSize", wt.DWORD), ("rcMonitor", wt.RECT), ("rcWork", wt.RECT), ("dwFlags", wt.DWORD)]
+            u32 = ctypes.windll.user32
+            u32.MonitorFromPoint.restype = ctypes.c_void_p
+            u32.MonitorFromPoint.argtypes = [wt.POINT, wt.DWORD]
+            u32.GetMonitorInfoW.argtypes = [ctypes.c_void_p, ctypes.POINTER(MONITORINFO)]
+            mi = MONITORINFO()
+            mi.cbSize = ctypes.sizeof(mi)
+            mon = u32.MonitorFromPoint(wt.POINT(int(x), int(y)), 2)  # MONITOR_DEFAULTTONEAREST
+            if mon and u32.GetMonitorInfoW(mon, ctypes.byref(mi)):
+                r = mi.rcWork
+                return r.left, r.top, r.right, r.bottom
+        except Exception:
+            pass
+    return 0, 0, (w.winfo_screenwidth() if w else 1920), (w.winfo_screenheight() if w else 1080)
+
+
 def popup_show(p, x, y, close):
-    """Меню popup_shell — у точки (x, y) экрана, в пределах экрана; закрывается Esc, щелчком мимо, уходом фокуса."""
+    """Меню popup_shell — у точки (x, y) экрана, в пределах монитора этой точки (ревью 13.12.2026: на втором мониторе
+    winfo_screenwidth — размер главного, и меню уезжали на его край); закрывается Esc, щелчком мимо, уходом фокуса."""
     p.update_idletasks()
     pw, ph = p.winfo_reqwidth(), p.winfo_reqheight()
-    sw, sh = p.winfo_screenwidth(), p.winfo_screenheight()
-    p.geometry(f"+{max(0, min(x, sw - pw - 4))}+{max(0, min(y, sh - ph - 4))}")
+    left, top, right, bottom = work_area(x, y, p)
+    p.geometry(f"+{max(left, min(x, right - pw - 4))}+{max(top, min(y, bottom - ph - 4))}")
     p.lift()
     _topmost_noactivate(p)
 

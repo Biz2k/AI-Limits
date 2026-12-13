@@ -705,6 +705,7 @@ ROWS = {
     'Sessions moved, but the Claude app did not open — start it yourself': ('Sitzungen verschoben, aber die Claude-App hat sich nicht geöffnet — starten Sie sie selbst', 'Sessions déplacées, mais l’application Claude ne s’est pas ouverte — lancez-la vous-même', '会话已转移，但 Claude 应用未打开——请自行启动'),
     'Moving sessions failed: {error}': ('Verschieben der Sitzungen fehlgeschlagen: {error}', 'Échec du déplacement des sessions : {error}', '转移会话失败：{error}'),
     'Nothing was moved': ('Nichts wurde verschoben', 'Rien n’a été déplacé', '没有转移任何内容'),
+    'Cancelled — nothing was moved or switched': ('Abgebrochen — nichts wurde verschoben oder umgeschaltet', 'Annulé — rien n’a été déplacé ni basculé', '已取消——没有转移或切换任何内容'),
     'Undo the last move?': ('Letztes Verschieben rückgängig machen?', 'Annuler le dernier déplacement ?', '撤销上一次转移？'),
     'Sessions to return: {n}. Work done in them after the move is kept.': ('Zurück kommen Sitzungen: {n}. Die Arbeit darin nach dem Verschieben bleibt erhalten.', 'Sessions à rendre : {n}. Le travail fait après le déplacement est conservé.', '将退回会话：{n}。转移后在其中的工作会保留。'),
     'Claude: moving sessions…': ('Claude: Sitzungen werden verschoben…', 'Claude : déplacement des sessions…', 'Claude：正在转移会话…'),

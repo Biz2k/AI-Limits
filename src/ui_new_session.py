@@ -445,11 +445,22 @@ class NewSessionMixin:
         self._sess_say(T("…"), FAINT)
         threading.Thread(target=work, name="new-probe", daemon=True).start()
 
-    def _new_after(self, fn):
+    def _new_after(self, fn, always=None):
+        """fn — в потоке окна, если окно сессий ещё открыто; always — в любом случае (до fn)."""
+        def run():
+            if always:
+                always()
+            if self.sessions_win and self.sessions_win.winfo_exists():
+                fn()
         try:
-            self.root.after(0, lambda: self.sessions_win and self.sessions_win.winfo_exists() and fn())
+            self.root.after(0, run)
         except (RuntimeError, tk.TclError):
             pass
+
+    def _new_free(self):
+        """Запуск сессии закончился: кнопка снова работает, даже если окно сессий закрыли во время запуска (ревью
+        13.12.2026: флаг оставался, и до перезапуска AI Limits новую сессию было не запустить)."""
+        self._new_busy = False
 
     def _new_catalog(self, acc):
         """Каталог навыков, MCP и плагинов агента аккаунта (agy — свой; Codex и Claude Code — свои, без плагинов)."""
@@ -610,7 +621,7 @@ class NewSessionMixin:
                 sess, err = mcp_server.owner_start(args, text), None
             except Exception as e:
                 sess, err = None, str(e)
-            self._new_after(lambda: self._new_started(sess, err, text, args))
+            self._new_after(lambda: self._new_started(sess, err, text, args), always=self._new_free)
         threading.Thread(target=work, name="new-session", daemon=True).start()
         return None
 

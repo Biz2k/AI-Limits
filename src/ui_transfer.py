@@ -311,9 +311,15 @@ class TransferMixin:
                            "различаются название, модель и режим.",
                            a=_when(DS.last_activity(dst, sid)) or "—", b=_when(DS.last_activity(fold, sid)) or "—"),
                          lambda: decide(True), at_pointer=True, extra=extra, yes_text="Заменить",
-                         no_text="Пропустить", on_no=lambda: decide(False))
+                         no_text="Пропустить", on_no=lambda: decide(False), on_cancel=cancelled)
             if _short(title) != title:  # название укорочено — полное в подсказке (владелец 02.12.2026)
                 Tooltip(self.confirm_win._title, title)
+
+        def cancelled():
+            """Окно совпадения закрыли не кнопкой (Esc, щелчок мимо) — ничего не начато; сказать об этом (до
+            13.12.2026 смена аккаунта или перенос обрывались молча — ревью)."""
+            self.root.after(10, lambda: self.notify(T("Отменено — ничего не перенесено и не переключено"), YELLOW,
+                                                    hold=10))
         ask(0)
 
     def transfer_message(self, res):
@@ -370,11 +376,18 @@ class TransferMixin:
                      extra=listen, yes_text="Перенести", no_text="Отмена", left=left)
 
     def _claude_transfer_go(self, dst, undo=False):
+        if getattr(self, "prog_switching", False):
+            return
         sel = {} if undo else self._picker.selected()
         if not undo and not sel:
             return
 
         def run(replace=()):
+            # смена аккаунта или другой перенос уже идут — второй разом не запускать (оба закрывают приложение и
+            # пишут его файлы; ревью 13.12.2026)
+            if getattr(self, "prog_switching", False):
+                return
+            self.prog_switching = True
             self.say(T("Claude: подготовка…"), CLAUDE)
 
             def work():
@@ -382,12 +395,16 @@ class TransferMixin:
                     res = CL.transfer_now(sel, dst, replace, undo=undo,
                                           on_status=lambda s: self.root.after(0, lambda: self.say(s, CLAUDE)))
                     msg, col = self.transfer_message(res)
-                    if res.get("not_started"):
+                    if res.get("not_started") and not res.get("failed"):  # ошибка переноса важнее (красная)
                         msg, col = T("Сессии перенесены, но приложение Claude не открылось — запустите его сами"), YELLOW
                 except Exception as e:
                     msg, col = T("Перенос сессий не удался: {error}", error=e), RED
-                self.root.after(0, lambda: (self.notify(msg or T("Ничего не перенесено"), col, hold=20),
-                                            self.refresh()))
+
+                def done():
+                    self.prog_switching = False
+                    self.notify(msg or T("Ничего не перенесено"), col, hold=20)
+                    self.refresh()
+                self.root.after(0, done)
             threading.Thread(target=work, daemon=True).start()
         if undo:
             run()

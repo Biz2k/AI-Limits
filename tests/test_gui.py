@@ -225,6 +225,21 @@ def main():
     yield wait()
     assert any("Прогноза нет" in t for t in texts(app.confirm_win))
     app.close_confirm()
+    # ревью 13.12.2026: закрыли не кнопкой — on_cancel; кнопкой — нет
+    cancels = []
+    app.confirm(None, "t", "x", lambda: None, on_no=lambda: None, on_cancel=lambda: cancels.append(1))
+    yield wait()
+    app.confirm_win.event_generate("<Escape>")
+    yield wait()
+    app.confirm(None, "t", "x", lambda: None, on_cancel=lambda: cancels.append(2))
+    yield wait()
+    app.confirm_win.event_generate("<Return>")
+    yield wait()
+    assert cancels == [1] and app.confirm_win is None, cancels
+    app._new_busy = True                                                # запуск сессии при закрытом окне сессий
+    app._new_after(lambda: None, always=app._new_free)
+    yield wait()
+    assert app._new_busy is False
     app.show_popup()
     yield wait()
     assert not any("хватит" in t for t in texts(app.popup)), texts(app.popup)

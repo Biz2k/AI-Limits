@@ -70,10 +70,13 @@ class PopupsMixin:
     def close_confirm(self, *_):
         w, self.confirm_win = getattr(self, "confirm_win", None), None
         if w:
+            cancel, w._cancel = getattr(w, "_cancel", None), None
             try:
                 w.destroy()
             except tk.TclError:
                 pass
+            if cancel:  # закрыто не кнопкой (Esc, щелчок мимо, другое окно) — confirm(on_cancel=…)
+                cancel()
 
     def _work_area(self, x, y):
         """Рабочая область (без панели задач) монитора, на котором находится точка (x, y)."""
@@ -97,7 +100,7 @@ class PopupsMixin:
         return 0, 0, self.root.winfo_screenwidth(), self.root.winfo_screenheight()
 
     def confirm(self, anchor, title, text, on_yes, at_pointer=False, near=None, warn=None, note=None, extra=None,
-                yes_text="Да", no_text="Нет", on_no=None, left=None):
+                yes_text="Да", no_text="Нет", on_no=None, left=None, on_cancel=None):
         """Своё тёмное окно подтверждения (вместо системного) рядом с виджетом anchor, в пределах экрана.
         at_pointer — рядом с указателем мыши (не вплотную) и в пределах главного окна (1.5.2: удаление аккаунта
         из меню — его кнопка исчезает вместе с меню, и окно уезжало в угол экрана).
@@ -126,7 +129,7 @@ class PopupsMixin:
         p._title.pack(fill="x")
         if left:  # отдельная кнопка под заголовком (владелец 02.12.2026: в ряду кнопок окно становилось шире)
             l_text, l_cmd, l_on = left
-            lb = FlatButton(box, T(l_text), lambda: l_on and (self.close_confirm(), l_cmd()))
+            lb = FlatButton(box, T(l_text), lambda: l_on and (setattr(p, "_cancel", None), self.close_confirm(), l_cmd()))
             lb.config(font=(FONT, 9), padx=10, pady=3)
             if not l_on:  # нечего делать — серая и не нажимается
                 lb._hover = lb._bg
@@ -152,12 +155,16 @@ class PopupsMixin:
         btns = tk.Frame(box, bg=CARD)
         btns.pack(fill="x")
 
+        p._cancel = on_cancel  # закрыли не кнопкой — on_cancel (цепочка вопросов не обрывается молча)
+
         def yes(*_):
             if getattr(p, "_yes_off", False):
                 return
+            p._cancel = None
             self.close_confirm()
             on_yes()
         def no(*_):
+            p._cancel = None
             self.close_confirm()
             if on_no:
                 on_no()
