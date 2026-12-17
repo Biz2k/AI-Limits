@@ -34,6 +34,7 @@ storage.ACCOUNTS_FILE = os.path.join(TMP, "accounts.json")
 storage.KEYS_FILE = os.path.join(TMP, "keys.dat")
 storage.IDE_BACKUP_DIR = os.path.join(TMP, "ide_backups")
 storage.ANTIGRAVITY_APPDATA = os.path.join(TMP, "Antigravity")
+storage.AGY_UNIFIED_FLAG = os.path.join(TMP, "gemini", "antigravity-unified-session")
 storage.APP_LOG = os.path.join(TMP, "app.log")
 ide_local.IDE_LOG = os.path.join(TMP, "ide_switch.log")
 limits.CACHE_FILE = os.path.join(TMP, "cache.json")
@@ -245,18 +246,21 @@ def test_winapi():
 
 # ------------------------------------------------------------------ учётные данные IDE (подменены)
 STORE = {"blob": None, "user": "antigravity", "persist": 2}
+UNI = {"blob": None, "user": "antigravity-unified", "persist": 2}  # новая запись входа (Antigravity 2.41+)
 LOG = []
 IDE = {"run": True}
 
 
 def fake_ide():
-    winapi._wincred_read = lambda t: dict(STORE) if STORE.get("blob") else None
+    def slot(t):
+        return {"gemini:antigravity": STORE, "gemini:antigravity-unified": UNI}[t]
+    winapi._wincred_read = lambda t: dict(slot(t)) if slot(t).get("blob") else None
 
     def write(t, u, b, persist=2):
-        STORE.update(blob=b, user=u, persist=persist)
+        slot(t).update(blob=b, user=u, persist=persist)
         LOG.append("write")
     winapi._wincred_write = write
-    winapi._wincred_delete = lambda t: STORE.update(blob=None)
+    winapi._wincred_delete = lambda t: slot(t).update(blob=None)
     ide_local._ide_running = lambda: IDE["run"]
     ide_local.ide_server_hidden = lambda: IDE.get("hidden", False)  # настоящую IDE владельца не трогаем
     ide_local._ide_open = lambda: IDE["run"]
@@ -398,6 +402,35 @@ def test_switch():
         del LOG[:]
         assert ide_switch.ide_switch_account("new@example.com", timeout=5) == "new@example.com"
         assert json.loads(STORE["blob"])["id_token_email"] == "new@example.com" and LOG == ["stop", "write"], LOG
+
+        # Antigravity 2.41+: действует новая запись (unified) и её флажок -> смена убирает их, откат возвращает
+        flag = storage.AGY_UNIFIED_FLAG
+
+        def unified(email):
+            os.makedirs(os.path.dirname(flag), exist_ok=True)
+            open(flag, "w").close()
+            UNI["blob"] = cred(email)
+        shown = lambda: json.loads((UNI if os.path.exists(flag) else STORE)["blob"])["id_token_email"]  # noqa: E731
+        ide_local.find_ide_servers = lambda diag=None: [(Srv(), {"email": shown()})]
+        STORE["blob"], IDE["run"] = cred("new@example.com"), True  # в прежней записи — уже нужный аккаунт, но он не действует
+        unified("uni@example.com")
+        assert ide_switch.stored_ide_account() == "uni@example.com"
+        assert ide_switch.stored_ide_login() == ("uni@example.com", None)
+        assert ide_switch.ide_switch_account("new@example.com", timeout=5) == "new@example.com"
+        assert UNI["blob"] is None and not os.path.exists(flag) and ide_switch.stored_ide_account() == "new@example.com"
+        unified("uni@example.com")
+        IDE["run"] = False  # закрытая Antigravity — тихая смена, а не «уже нужный аккаунт»
+        assert ide_switch.ide_switch_account("new@example.com") == "new@example.com"
+        assert UNI["blob"] is None and not os.path.exists(flag)
+        unified("uni@example.com")
+        IDE["run"] = True
+        ide_local.find_ide_servers = lambda diag=None: [(Srv(), {"email": "third@example.com"})]
+        err = expect_error(RuntimeError, lambda: ide_switch.ide_switch_account("new@example.com", timeout=0.05))
+        assert "uni@example.com" in err and shown() == "uni@example.com" and os.path.exists(flag), err
+        assert not WIN or not plain_secrets(), plain_secrets()
+        UNI["blob"] = None
+        os.remove(flag)
+        step("Antigravity 2.41+: смена убирает новую запись входа и флажок, откат их возвращает")
 
         ide_local.find_ide_servers = lambda diag=None: [(Srv(), {"email": "new@example.com"})]
         # IDE закрыта, а в ней и так нужный аккаунт -> ничего не делаем

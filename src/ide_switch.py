@@ -15,6 +15,8 @@ from i18n import T
 
 IDE_CRED_TARGET = "gemini:antigravity"
 IDE_CRED_USER = "antigravity"
+IDE_UNIFIED_TARGET = "gemini:antigravity-unified"  # вход через новое окно Antigravity 2.41+ (с файлом-флажком)
+IDE_UNIFIED_USER = "antigravity-unified"
 IDE_BACKUPS_KEEP = 5  # сколько последних резервных копий хранить
 
 
@@ -47,9 +49,25 @@ def _prune_ide_backups(folder=None, keep=IDE_BACKUPS_KEEP):
                 pass
 
 
+def _unified_cred():
+    """Новая запись входа (Antigravity 2.41+), если действует она (есть файл-флажок), иначе None."""
+    if not os.path.exists(storage.AGY_UNIFIED_FLAG):
+        return None
+    cred = winapi._wincred_read(IDE_UNIFIED_TARGET)
+    return cred if cred and cred.get("blob") else None
+
+
+def _drop_unified():
+    """Убирает новую запись входа и её флажок: Antigravity снова берёт вход из gemini:antigravity."""
+    if os.path.exists(storage.AGY_UNIFIED_FLAG):
+        os.remove(storage.AGY_UNIFIED_FLAG)
+    if winapi._wincred_read(IDE_UNIFIED_TARGET):
+        winapi._wincred_delete(IDE_UNIFIED_TARGET)
+
+
 def backup_ide_credentials():
     r"""Резервная копия учётных данных IDE перед изменением:
-    - запись gemini:antigravity (Credential Manager)
+    - запись gemini:antigravity (Credential Manager) и новая gemini:antigravity-unified, если действует она
     - %APPDATA%\Antigravity\app_storage.json
     - %APPDATA%\Antigravity\credential-user-scope
     Возвращает dict с метаданными (его принимает restore_ide_credentials)."""
@@ -73,6 +91,15 @@ def backup_ide_credentials():
             meta["writer_id"] = parsed.get("writer_id")
         except Exception:
             pass
+
+    uni = _unified_cred()
+    if uni:
+        uni_path = os.path.join(storage.IDE_BACKUP_DIR, f"gemini_unified_{ts}.json")
+        with open(uni_path, "wb") as f:
+            f.write(storage.protect_bytes(uni["blob"]))
+        meta["files"]["unified"] = uni_path
+        meta["unified_user"], meta["unified_persist"] = uni.get("user"), uni.get("persist")
+        meta["previous_email"] = stored_ide_account()  # в прежней записи может стоять другой аккаунт
 
     # 2. app_storage.json
     storage_file = os.path.join(storage.ANTIGRAVITY_APPDATA, "app_storage.json")
@@ -115,6 +142,15 @@ def restore_ide_credentials(meta):
                            meta.get("cred_persist") or 2)
     else:  # до переключения записи не было (в IDE никто не входил)
         winapi._wincred_delete(IDE_CRED_TARGET)
+    if files.get("unified"):
+        with open(files["unified"], "rb") as f:
+            winapi._wincred_write(IDE_UNIFIED_TARGET, meta.get("unified_user") or IDE_UNIFIED_USER,
+                                  storage.unprotect_bytes(f.read()), meta.get("unified_persist") or 2)
+        os.makedirs(os.path.dirname(storage.AGY_UNIFIED_FLAG), exist_ok=True)
+        with open(storage.AGY_UNIFIED_FLAG, "ab"):
+            pass
+    else:
+        _drop_unified()
     if files.get("app_storage"):
         with open(files["app_storage"], "rb") as fi:
             data = storage.unprotect_bytes(fi.read())
@@ -144,6 +180,9 @@ def _ide_write_account(acc, token_resp, writer_id):
     }
     winapi._wincred_write(IDE_CRED_TARGET, IDE_CRED_USER, json.dumps(cred_data, separators=(",", ":")).encode("utf-8"))
     ide_local._ide_log("Windows Credential gemini:antigravity записан для", acc["email"])
+    if os.path.exists(storage.AGY_UNIFIED_FLAG):
+        _drop_unified()  # иначе Antigravity 2.41+ останется под прежним аккаунтом
+        ide_local._ide_log("Новая запись входа (unified) убрана — действует gemini:antigravity")
 
     # app_storage.json
     os.makedirs(storage.ANTIGRAVITY_APPDATA, exist_ok=True)
@@ -169,9 +208,9 @@ def _ide_write_account(acc, token_resp, writer_id):
 
 
 def stored_ide_account():
-    """Email, под которым IDE войдёт при запуске (поле id_token_email записи gemini:antigravity), или None."""
+    """Email, под которым IDE войдёт при запуске (поле id_token_email действующей записи), или None."""
     try:
-        cred = winapi._wincred_read(IDE_CRED_TARGET)
+        cred = _unified_cred() or winapi._wincred_read(IDE_CRED_TARGET)
         return json.loads(cred["blob"].decode("utf-8")).get("id_token_email") if cred and cred.get("blob") else None
     except Exception:
         return None
@@ -179,8 +218,11 @@ def stored_ide_account():
 
 def stored_ide_login():
     """(email, refresh_token) входа, сохранённого IDE (запись gemini:antigravity), или None. Нужен, чтобы
-    показывать лимиты аккаунта закрытой IDE из облака, даже если этот аккаунт не добавлен в AI Limits."""
+    показывать лимиты аккаунта закрытой IDE из облака, даже если этот аккаунт не добавлен в AI Limits.
+    У новой записи (unified) refresh_token — None: подходит ли он нашему OAuth-клиенту, не проверено."""
     try:
+        if _unified_cred():
+            return stored_ide_account(), None
         cred = winapi._wincred_read(IDE_CRED_TARGET)
         if not (cred and cred.get("blob")):
             return None

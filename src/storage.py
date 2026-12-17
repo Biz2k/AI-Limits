@@ -17,6 +17,8 @@ CODEX_AUTH = os.path.join(os.environ.get("CODEX_HOME") or os.path.join(os.path.e
                           "auth.json")
 ANTIGRAVITY_APPDATA = os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~/.config"), "Antigravity")
 IDE_BACKUP_DIR = os.path.join(APPDIR, "ide_backups")
+# Antigravity 2.41+: есть этот (пустой) файл — вход берётся из записи gemini:antigravity-unified, нет — из прежней
+AGY_UNIFIED_FLAG = os.path.join(os.path.expanduser("~"), ".gemini", "antigravity-unified-session")
 APP_LOG = os.path.join(APPDIR, "app.log")  # необработанные ошибки
 APP_LOG_MAX = 512 * 1024                   # больше — файл уходит в app.log.1 (хранится один старый)
 
