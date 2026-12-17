@@ -268,6 +268,9 @@ NO_LOGIN_TIMEOUT = 20  # с: сервер IDE устойчиво отвечае�
 SWITCH_TIMEOUT = 20    # с: ожидание входа IDE после смены (было 90; владелец 30.11.2026: «20 с достаточно» — обычно 5–10 с)
 
 
+AICODE_VERSION = (2, 41, 0)  # с этой версии Antigravity выходит из аккаунта, если у токена нет права aicode
+
+
 def ide_switch_account(target_email, on_status=None, timeout=SWITCH_TIMEOUT, bad_token=False):
     r"""Смена аккаунта IDE Antigravity на target_email без окна Google:
     1. Находит refresh_token выбранного аккаунта в accounts.json и получает свежий access_token
@@ -331,6 +334,11 @@ def ide_switch_account(target_email, on_status=None, timeout=SWITCH_TIMEOUT, bad
         if problem:
             ide_local._ide_log("Переключение отменено:", problem)
             raise RuntimeError(problem)
+        ver = ide_local.ide_version() if exe_path else None
+        if ver and ver >= AICODE_VERSION and cloud.lacks_aicode(token_resp):
+            ide_local._ide_log("Переключение отменено: у токена нет права aicode", acc["email"])
+            raise RuntimeError(T("Новой Antigravity нужен новый вход в {email} — переключение отменено. Войдите в "
+                                 "него заново кнопкой ↻ в «Управлении аккаунтами»", email=acc["email"]))
     if bad_token:
         ide_local._ide_log("ПРОВЕРКА ОТКАТА: в IDE подставляется заведомо негодный токен")
         token_resp = dict(token_resp, access_token="ai-limits-rollback-test")

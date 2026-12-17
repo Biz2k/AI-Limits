@@ -328,6 +328,12 @@ TEXTS = {
          "“Manage accounts”",
          "Google просить підтвердити акаунт {email} — перемикання скасовано. Увійдіть у нього знову кнопкою ↻ в "
          "«Керуванні акаунтами»"),
+    "Новой Antigravity нужен новый вход в {email} — переключение отменено. Войдите в него заново кнопкой ↻ в "
+    "«Управлении аккаунтами»":
+        ("The new Antigravity needs a new sign-in to {email} — the switch was cancelled. Sign in to it again with ↻ "
+         "in “Manage accounts”",
+         "Новій Antigravity потрібен новий вхід у {email} — перемикання скасовано. Увійдіть у нього знову кнопкою ↻ в "
+         "«Керуванні акаунтами»"),
     "Вход не выполнен": ("Sign-in failed", "Вхід не виконано"),
     "неверный ответ Google": ("invalid response from Google", "неправильна відповідь Google"),
     "Вход {email} получен, но Google просит подтвердить аккаунт — ссылка на странице в браузере":

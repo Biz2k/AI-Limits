@@ -383,6 +383,26 @@ def test_switch():
         assert "подтвердить" in err and "stop" not in LOG and b"old@example.com" in STORE["blob"], (err, LOG)
         cloud.account_problem = real_problem
 
+        # Antigravity 2.41+: у токена нет права aicode -> отказ до закрытия IDE; старой версии оно не нужно
+        real_ver, plain_http = ide_local.ide_version, cloud.http_json
+        granted = {"scope": "https://www.googleapis.com/auth/cloud-platform"}
+        cloud.http_json = lambda *a, **k: dict({"access_token": "a", "expires_in": 3599}, **granted)
+        ide_local.find_ide_servers = lambda diag=None: [(Srv(), {"email": json.loads(STORE["blob"])["id_token_email"]})]
+        try:
+            ide_local.ide_version = lambda: (2, 41, 1)
+            del LOG[:]
+            err = expect_error(RuntimeError, lambda: ide_switch.ide_switch_account("new@example.com", timeout=5))
+            assert "новый вход в new@example.com" in err and LOG == [] and b"old@example.com" in STORE["blob"], (err, LOG)
+            ide_local.ide_version = lambda: (2, 31, 2)
+            assert ide_switch.ide_switch_account("new@example.com", timeout=5) == "new@example.com"
+            STORE["blob"], ide_local.ide_version = cred("old@example.com"), lambda: (2, 41, 1)
+            granted["scope"] += " " + cloud.G_SCOPE_AICODE
+            assert ide_switch.ide_switch_account("new@example.com", timeout=5) == "new@example.com"
+        finally:
+            ide_local.ide_version, cloud.http_json = real_ver, plain_http
+        assert cloud.G_SCOPE_AICODE in cloud.G_SCOPES.split() and not cloud.lacks_aicode({"access_token": "a"})
+        step("Antigravity 2.41+: вход без права aicode — отказ до закрытия IDE, с ним — смена")
+
         # IDE показала другой аккаунт -> откат
         STORE["blob"] = cred("old@example.com")
         ide_local.find_ide_servers = lambda diag=None: [(Srv(), {"email": "third@example.com"})]

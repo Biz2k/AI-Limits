@@ -249,6 +249,12 @@ ROWS = {
         "Google demande de vérifier le compte {email} — le changement est annulé. Reconnectez-vous avec ↻ dans "
         "« Gérer les comptes »",
         "Google 要求验证账号 {email}——已取消切换。请在“管理账号”中用 ↻ 重新登录"),
+    "The new Antigravity needs a new sign-in to {email} — the switch was cancelled. Sign in to it again with ↻ in “Manage accounts”": (
+        "Das neue Antigravity braucht eine neue Anmeldung bei {email} — der Wechsel wurde abgebrochen. Melden Sie sich "
+        "mit ↻ unter „Konten verwalten“ erneut an",
+        "Le nouvel Antigravity demande une nouvelle connexion à {email} — le changement est annulé. Reconnectez-vous "
+        "avec ↻ dans « Gérer les comptes »",
+        "新版 Antigravity 需要重新登录 {email}——已取消切换。请在“管理账号”中用 ↻ 重新登录"),
     "invalid response from Google": ("ungültige Antwort von Google", "réponse invalide de Google", "Google 返回的响应无效"),
     "Signed in to {email}, but Google asks to verify the account — the link is on the page in the browser": (
         "Bei {email} angemeldet, aber Google verlangt eine Bestätigung — der Link steht auf der Seite im Browser",

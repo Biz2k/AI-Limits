@@ -229,7 +229,9 @@ def sync_program_keys(kind):
 
 
 load_google_keys()
-G_SCOPES = "https://www.googleapis.com/auth/cloud-platform https://www.googleapis.com/auth/userinfo.email"
+G_SCOPE_AICODE = "https://www.googleapis.com/auth/aicode"  # без него Antigravity 2.41+ сама выходит из аккаунта
+G_SCOPES = ("https://www.googleapis.com/auth/cloud-platform https://www.googleapis.com/auth/userinfo.email "
+            + G_SCOPE_AICODE)
 G_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 G_TOKEN_URL = "https://oauth2.googleapis.com/token"
 CC_BASE = "https://daily-cloudcode-pa.googleapis.com"  # этот же адрес использует IDE
@@ -785,6 +787,12 @@ def validation_links(e):
 
 def validation_url(e):
     return validation_links(e)[0]
+
+
+def lacks_aicode(token_resp):
+    """True, если Google перечислил права токена и aicode среди них нет (вход сделан до 17.12.2026)."""
+    scope = (token_resp or {}).get("scope")
+    return bool(scope) and G_SCOPE_AICODE not in scope.split()
 
 
 def account_problem(access_token, email):
