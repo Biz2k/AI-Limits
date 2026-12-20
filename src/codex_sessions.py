@@ -40,7 +40,8 @@ import storage
 import version
 
 KIND = "codex"
-EFFORTS = ("low", "medium", "high", "xhigh", "max", "ultra")
+EFFORTS = ("low", "medium", "high", "xhigh", "max", "ultra", "persistent")  # persistent — GPT-6.3 Astra (Codex 0.179)
+OWN_EFFORTS = ("ultra", "persistent")  # есть только у Codex
 DEFAULT_EFFORT = "medium"  # владелец 29.11.2026
 # Режим набора → (approvalPolicy, sandbox) Codex. Песочница Windows у сессий не настроена (windowsSandbox/readiness —
 # notConfigured; настройка — на CODEX_HOME владельца), и без вопроса Codex команды отклоняет («rejected by policy» —

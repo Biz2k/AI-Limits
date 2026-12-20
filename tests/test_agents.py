@@ -1300,7 +1300,7 @@ def test_codex():
     sid = st["session"]
     check(st["state"] == "idle" and st["last_response"] == "echo: hi" and st["agent"] == "codex" and st["number"] == 1
           and st["config"] == {"model": "gpt-6.1-terra", "thought_level": "medium", "mode": "auto",
-                               "thought_levels": ["low", "medium", "high", "xhigh", "max", "ultra"],
+                               "thought_levels": ["low", "medium", "high", "xhigh", "max", "ultra", "persistent"],
                                "mode_means": C.MODE_TEXT["auto"]} and st["rules"] == "be brief",
           "сессия Codex: ответ, модель по умолчанию, уровень medium, режим по умолчанию auto; rules в снимке")
     login = cx_reports("account/login/start")[-1]
@@ -1532,6 +1532,17 @@ def test_codex():
     check(r["isError"] and "low, medium, high, xhigh, max" in err, "у модели нет уровня — ошибка до открытия")
     r, err = tool("start_session", account="b", cwd=WORK, effort="ultra")
     check(r["isError"] and "Codex" in err, "ultra у agy — ошибка")
+    r, err = tool("start_session", account="b", cwd=WORK, effort="persistent")
+    check(r["isError"] and "persistent" in err and "Codex" in err, "persistent у agy — ошибка")
+    r, err = tool("start_session", account="p", cwd=WORK, model="gpt-6-luna", effort="persistent")
+    check(r["isError"] and "persistent" in err and "low, medium, high, xhigh, max" in err,
+          "persistent у модели без него — ошибка до открытия")
+    r, st = tool("start_session", account="p", cwd=WORK, model="gpt-6.1-terra", effort="persistent", prompt="persist",
+                 wait=True, timeout_s=20)
+    check(not r.get("isError") and any(t.get("effort") == "persistent" for t in cx_reports("turn/start")),
+          "persistent у модели с ним — уходит в Codex")
+    if not r.get("isError"):
+        tool("close_session", session=st["session"])
     r, err = tool("start_session", account="p", cwd=WORK, allow=["unsandboxed(git)"])
     check(r["isError"] and "command(" in err and "agy" not in err, "unsandboxed у Codex — ошибка без упоминания agy")
     r, err = tool("start_session", account="p", cwd=WORK, plugins=["p1"])

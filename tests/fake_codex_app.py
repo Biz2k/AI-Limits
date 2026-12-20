@@ -17,7 +17,7 @@ state = {"token": None, "thread": None, "turn": 0, "sid": 1000}
 cancelled = threading.Event()
 MODELS = [{"id": "gpt-6.1-terra", "displayName": "GPT-6.1 Terra", "isDefault": True, "hidden": False,
            "defaultReasoningEffort": "low",
-           "supportedReasoningEfforts": [{"reasoningEffort": e} for e in ("low", "medium", "high", "xhigh", "max", "ultra")]},
+           "supportedReasoningEfforts": [{"reasoningEffort": e} for e in ("low", "medium", "high", "xhigh", "max", "ultra", "persistent")]},
           {"id": "gpt-6-luna", "displayName": "GPT-6-Luna", "isDefault": False, "hidden": False,
            "description": "Fast and affordable model for easier tasks.",
            "defaultReasoningEffort": "medium",

@@ -106,9 +106,10 @@ _SET = {  # общая схема набора сессии
                              "with $( ), ( ), { }, & or a redirect to a file never match; dangerous ones always ask."},
     "model": {"type": "string", "description": "Model id from list_models: agy, e.g. gemini-4-neon; Codex, e.g. "
               "gpt-6.1-terra; Claude Code, e.g. opus or sonnet (default — list_accounts)."},
-    "effort": {"type": "string", "enum": list(S.EFFORTS) + ["ultra"],
+    "effort": {"type": "string", "enum": list(S.EFFORTS) + list(C.OWN_EFFORTS),
                "description": "Thinking level; the levels of each model — list_models (agy: max is the same as "
-                              "xhigh; ultra — Codex only)."},
+                              "xhigh; ultra and persistent — Codex only; persistent = keeps working on a long "
+                              "task, only some models)."},
     "mode": {"type": "string", "enum": list(S.MODES),
              "description": "Default auto. auto = edits and safe commands without asking (agy and Claude Code decide "
                             "themselves; Codex: AI Limits approves edits inside the working folder and read-only "
@@ -556,8 +557,8 @@ def _start_session(args, mcp_only=True):
     if acc["kind"] == C.KIND:
         C.check_model(acc, args.get("model"), args.get("effort"))
         return H.HUB.start_codex(acc, _ns(dict(args, account=acc["key"])), owner=_client(), title=args.get("title"))
-    if args.get("effort") == "ultra":
-        raise S.SessionError("уровень ultra — только у Codex")
+    if args.get("effort") in C.OWN_EFFORTS:
+        raise S.SessionError(f"уровень {args['effort']} — только у Codex")
     if acc["kind"] == CL.KIND:
         CL.check_model(acc, args.get("model"), args.get("effort"))
         return H.HUB.start_claude(acc, _ns(dict(args, account=acc["key"])), owner=_client(), title=args.get("title"))
@@ -666,8 +667,8 @@ def tool_get_session(args):
 
 def tool_configure_session(args):
     sess = _mcp_session(args["session"])
-    if args.get("effort") == "ultra" and sess.snapshot().get("agent") != "codex":
-        raise S.SessionError("уровень ultra — только у Codex")
+    if args.get("effort") in C.OWN_EFFORTS and sess.snapshot().get("agent") != "codex":
+        raise S.SessionError(f"уровень {args['effort']} — только у Codex")
     sess.reconfigure(_client(), **{k: args.get(k) for k in ("model", "effort", "mode", "allow", "rules")})
     return _snap(sess, False, 0)
 
@@ -675,8 +676,8 @@ def tool_configure_session(args):
 def tool_move_session(args):
     sess = _mcp_session(args["session"])
     acc = _mcp_account(args["account"])
-    if args.get("effort") == "ultra" and acc["kind"] != C.KIND:
-        raise S.SessionError("уровень ultra — только у Codex")
+    if args.get("effort") in C.OWN_EFFORTS and acc["kind"] != C.KIND:
+        raise S.SessionError(f"уровень {args['effort']} — только у Codex")
     sess.move(_client(), acc, args.get("model"), args.get("effort"))
     return _own_warning(sess, _snap(sess, False, 0))
 
